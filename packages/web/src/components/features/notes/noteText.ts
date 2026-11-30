@@ -1,8 +1,19 @@
 /**
- * Text and date helpers for notes (pt-BR).
+ * Text and date helpers for notes. Dates and times follow the UI language
+ * (src/i18n/format.ts); each date helper takes an optional `locale`.
  */
 
+import type { Locale } from '@jarvi/shared';
 import type { NoteTranscriptSegment } from '../../../lib/notesApi';
+// Imported from the modules, not the `src/i18n` barrel: the backend eval
+// `eval:notes-next-steps` loads this file under Node, and the barrel also
+// installs the fetch wrapper (import.meta.env), which only works in Vite.
+import {
+  formatDate,
+  formatRelativeTime as formatRelativeTimeIntl,
+  formatTime,
+} from '../../../i18n/format';
+import i18n from '../../../i18n/instance';
 
 // ── TipTap doc → plain text ───────────────────────────────────────────────────
 
@@ -13,10 +24,15 @@ interface DocNode {
   content?: DocNode[];
 }
 
+/** "[imagem]" in copied text, in the UI language (read when the text is built). */
+function imagePlaceholder(): string {
+  return i18n.t('notes:plainText.image');
+}
+
 function inlineText(node: DocNode): string {
   if (node.type === 'text') return node.text ?? '';
   if (node.type === 'hardBreak') return '\n';
-  if (node.type === 'image') return '[imagem]';
+  if (node.type === 'image') return imagePlaceholder();
   return (node.content ?? []).map(inlineText).join('');
 }
 
@@ -45,7 +61,7 @@ function blockLines(node: DocNode, indent = ''): string[] {
     case 'horizontalRule':
       return [`${indent}---`];
     case 'image':
-      return [`${indent}[imagem]`];
+      return [`${indent}${imagePlaceholder()}`];
     default:
       return children.length > 0
         ? children.flatMap((child) => blockLines(child, indent))
@@ -154,26 +170,18 @@ export function transcriptToPlainText(segments: NoteTranscriptSegment[]): string
 
 // ── Dates ─────────────────────────────────────────────────────────────────────
 
-function capitalizedShortMonth(date: Date): string {
-  return date
-    .toLocaleDateString('pt-BR', { month: 'short' })
-    .replace('.', '')
-    .replace(/^./, (s) => s.toUpperCase());
+/** Time of day in local time: pt "09:05", en "9:05 AM" */
+export function formatClock(iso: string, locale?: Locale): string {
+  return formatTime(iso, 'clock', locale);
 }
 
-/** "HH:mm" in local time */
-export function formatClock(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-}
-
-/** "19 Out" (with the year when it is not the current one), like task chips */
-export function formatDateChip(value: string | Date): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  const label = `${date.getDate()} ${capitalizedShortMonth(date)}`;
-  return date.getFullYear() === new Date().getFullYear() ? label : `${label} ${date.getFullYear()}`;
+/**
+ * pt "19 Out" / en "Oct 19" (with the year when it is not the current one),
+ * like task chips. In components, prefer `useFormat().formatDate(d, 'dayMonthAuto')`
+ * so the label re-renders when the language changes.
+ */
+export function formatDateChip(value: string | Date, locale?: Locale): string {
+  return formatDate(value, 'dayMonthAuto', locale);
 }
 
 function startOfDay(date: Date): number {
@@ -202,13 +210,14 @@ export function toNoteDateValue(date: Date): string {
 
 export type NoteDateGroup = 'upcoming' | 'today' | 'yesterday' | 'week' | 'older';
 
-export const NOTE_DATE_GROUP_LABELS: Record<NoteDateGroup, string> = {
-  upcoming: 'Próximas',
-  today: 'Hoje',
-  yesterday: 'Ontem',
-  week: 'Últimos 7 dias',
-  older: 'Mais antigas',
-};
+/** Catalog keys (notes namespace) of the list's day groups, resolved in render */
+export const NOTE_DATE_GROUP_LABEL_KEYS = {
+  upcoming: 'list.groups.upcoming',
+  today: 'list.groups.today',
+  yesterday: 'list.groups.yesterday',
+  week: 'list.groups.week',
+  older: 'list.groups.older',
+} as const satisfies Record<NoteDateGroup, string>;
 
 export function noteDateGroup(value: string | Date, now = new Date()): NoteDateGroup {
   const days = Math.round((startOfDay(now) - startOfDay(new Date(value))) / DAY_MS);
@@ -219,19 +228,11 @@ export function noteDateGroup(value: string | Date, now = new Date()): NoteDateG
   return 'older';
 }
 
-/** "Gerado {relative}" helper — e.g. "há 5 minutos", "ontem" */
-export function formatRelativeTime(iso: string, now = Date.now()): string {
-  const time = Date.parse(iso);
-  if (Number.isNaN(time)) return '';
-  const diffSeconds = Math.round((time - now) / 1000);
-  if (Math.abs(diffSeconds) < 45) return 'agora mesmo';
-
-  const rtf = new Intl.RelativeTimeFormat('pt-BR', { numeric: 'auto' });
-  const diffMinutes = Math.round(diffSeconds / 60);
-  if (Math.abs(diffMinutes) < 60) return rtf.format(diffMinutes, 'minute');
-  const diffHours = Math.round(diffMinutes / 60);
-  if (Math.abs(diffHours) < 24) return rtf.format(diffHours, 'hour');
-  const diffDays = Math.round((startOfDay(new Date(time)) - startOfDay(new Date(now))) / DAY_MS);
-  if (Math.abs(diffDays) < 7) return rtf.format(diffDays, 'day');
-  return `em ${formatDateChip(iso)}`;
+/**
+ * "Gerado {relative}" helper — pt "há 5 minutos", "ontem", "em 19 Out";
+ * en "5 minutes ago", "yesterday", "on Oct 19". Same rules as before i18n,
+ * now in src/i18n/format.ts.
+ */
+export function formatRelativeTime(iso: string, now: number = Date.now(), locale?: Locale): string {
+  return formatRelativeTimeIntl(iso, { now }, locale);
 }

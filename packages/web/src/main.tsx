@@ -1,3 +1,6 @@
+// First: picks the language, sets <html lang>/title and adds X-Jarvi-Locale
+// to API requests before anything renders or fetches.
+import { registerAnalyticsLocale } from './i18n';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles/globals.css';
@@ -30,6 +33,8 @@ if (posthogKey) {
     before_send: dropInAppBrowserExceptions,
   });
   posthog.register({ platform: 'app' });
+  // i18n starts before PostHog; later changes register it on their own.
+  registerAnalyticsLocale();
 }
 
 initMetaPixel();

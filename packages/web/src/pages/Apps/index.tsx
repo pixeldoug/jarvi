@@ -8,6 +8,7 @@
 
 import { useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { MainLayout } from '../../components/layout';
 import { Sidebar } from '../../components/layout/Sidebar';
 import {
@@ -22,6 +23,7 @@ const isAppId = (value: string | null): value is AppId =>
   APPS.some((app) => app.id === value);
 
 export function Apps() {
+  const { t } = useTranslation('apps');
   const [searchParams, setSearchParams] = useSearchParams();
   const appParam = searchParams.get('app');
   const openAppId = isAppId(appParam) ? appParam : null;
@@ -40,7 +42,7 @@ export function Apps() {
   return (
     <MainLayout
       sidebar={<Sidebar selectedList={null} />}
-      title="Apps"
+      title={t('page.title')}
       titleVariant="heading"
       hideControlBar
     >

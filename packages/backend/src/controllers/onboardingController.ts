@@ -12,9 +12,13 @@ import {
   syncOnboardingLeadWithUser,
   toPublicUser,
   getInternalTrialEndsAtIso,
+  signupLocale,
 } from './authController';
+import type { Locale } from '../i18n/locale';
+import { t } from '../i18n';
 import { composeOnboardingFollowUp, extractOnboardingTasks } from '../services/openaiService';
 import { capitalizeTaskTitle } from '../utils/taskTitle';
+import { WHATSAPP_PLACEHOLDER_NAME } from '../utils/placeholderName';
 import { identifyServer, captureServer } from '../services/posthogService';
 import { clientPlatformProperties } from '../utils/clientPlatform';
 import { getClientIp } from '../services/metaCapiService';
@@ -31,6 +35,7 @@ import {
   onboardingClosingText,
 } from '../services/agent/core/onboardingJourney';
 import { allowLocalOtpBypass } from '../config/environment';
+import { sendError } from '../i18n/http';
 
 const parseDbBoolean = (value: unknown): boolean =>
   value === true || value === 1 || value === '1';
@@ -121,19 +126,19 @@ export const trackOnboardingStep = async (req: Request, res: Response): Promise<
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'Usuário não autenticado' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     const step = parseOnboardingStep(req.body?.step);
     if (!step) {
-      res.status(400).json({ error: 'Etapa inválida.' });
+      sendError(res, req, 400, 'INVALID_STEP', 'errors.onboarding.invalidStep');
       return;
     }
 
     const user = await getUserForOnboarding(userId);
     if (!user) {
-      res.status(404).json({ error: 'Usuário não encontrado' });
+      sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
       return;
     }
 
@@ -141,7 +146,7 @@ export const trackOnboardingStep = async (req: Request, res: Response): Promise<
     res.json({ success: true });
   } catch (error) {
     console.error('trackOnboardingStep error:', error);
-    res.status(500).json({ error: 'Não foi possível registrar a etapa.' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.onboarding.stepFailed');
   }
 };
 
@@ -265,10 +270,10 @@ const buildOnboardingCompletePayload = async (params: {
   firstTasksText: string;
   completedAt: string | Date;
   alreadyCompleted: boolean;
-  aiTelemetry: { email: string; userId: string; traceId: string };
+  aiTelemetry: { email: string; userId: string; traceId: string; locale?: Locale };
 }) => {
   const rawFirstName = params.user.name.trim().split(/\s+/)[0] || params.user.name;
-  const preferredName = rawFirstName === 'Você' ? '' : rawFirstName;
+  const preferredName = rawFirstName === WHATSAPP_PLACEHOLDER_NAME ? '' : rawFirstName;
   const whatsappVerified = parseDbBoolean(params.user.whatsapp_verified);
   const followUp = await composeOnboardingFollowUp(
     params.createdTasks,
@@ -281,7 +286,11 @@ const buildOnboardingCompletePayload = async (params: {
     // journey to run, so the backend closes it now and the first message is
     // the closing text (same copy the chat uses).
     await markOnboardingJourneyComplete(params.user.id, new Date().toISOString());
-    followUp.question = onboardingClosingText({ preferredName, whatsappVerified });
+    followUp.question = onboardingClosingText({
+      preferredName,
+      whatsappVerified,
+      locale: params.aiTelemetry.locale,
+    });
   }
   const createdTitles = params.createdTasks.map((task) => task.title);
   return {
@@ -552,17 +561,18 @@ export const completeOnboarding = async (req: Request, res: Response): Promise<v
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'Usuário não autenticado' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     const user = await getUserForOnboarding(userId);
     if (!user) {
-      res.status(404).json({ error: 'Usuário não encontrado' });
+      sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
       return;
     }
 
-    const aiTelemetry = { email: user.email, userId, traceId: uuidv4() };
+    // `locale` makes the AI extraction and follow-up answer in the request language.
+    const aiTelemetry = { email: user.email, userId, traceId: uuidv4(), locale: req.locale };
 
     if (user.onboarding_completed_at) {
       const existingTasks = await listActiveOnboardingTasks(
@@ -595,19 +605,19 @@ export const completeOnboarding = async (req: Request, res: Response): Promise<v
     const draftTasks = parseOnboardingDraftTasks(req.body?.firstTasks);
 
     if (!displayName || displayName === 'Você') {
-      res.status(400).json({ error: 'Diga como você prefere ser chamado.' });
+      sendError(res, req, 400, 'NAME_REQUIRED', 'errors.onboarding.nameRequired');
       return;
     }
     if (trackingMethods.length === 0) {
-      res.status(400).json({ error: 'Selecione ao menos uma forma de registro.' });
+      sendError(res, req, 400, 'TRACKING_METHOD_REQUIRED', 'errors.onboarding.trackingMethodRequired');
       return;
     }
     if (painPoints.length === 0) {
-      res.status(400).json({ error: 'Selecione ao menos um desafio.' });
+      sendError(res, req, 400, 'PAIN_POINT_REQUIRED', 'errors.onboarding.painPointRequired');
       return;
     }
     if (!firstTasksText) {
-      res.status(400).json({ error: 'Conte o que você precisa fazer primeiro.' });
+      sendError(res, req, 400, 'FIRST_TASKS_REQUIRED', 'errors.onboarding.firstTasksRequired');
       return;
     }
 
@@ -628,7 +638,7 @@ export const completeOnboarding = async (req: Request, res: Response): Promise<v
       }));
     }
     if (plannedTasks.length === 0) {
-      res.status(400).json({ error: 'Não consegui identificar tarefas. Tente listar 2 ou 3 ações.' });
+      sendError(res, req, 400, 'NO_TASKS_FOUND', 'errors.onboarding.noTasksFound');
       return;
     }
 
@@ -651,7 +661,10 @@ export const completeOnboarding = async (req: Request, res: Response): Promise<v
       wantsBroadcastUpdates: false,
       memorySeedText:
         memorySeedText ||
-        `Você se chama ${user.name}. Resultado ideal: ${idealOutcomeText}`.trim(),
+        t(req.locale, 'common.onboarding.memorySeed', {
+          name: user.name,
+          idealOutcome: idealOutcomeText,
+        }).trim(),
       utmSource: sanitizeString(req.body?.utmSource, 200) || undefined,
       utmMedium: sanitizeString(req.body?.utmMedium, 200) || undefined,
       utmCampaign: sanitizeString(req.body?.utmCampaign, 200) || undefined,
@@ -660,7 +673,13 @@ export const completeOnboarding = async (req: Request, res: Response): Promise<v
 
     const leadResult = await persistOnboardingLead(leadPayload, { emailOverride: user.email });
     if (!leadResult.ok) {
-      res.status(400).json({ error: leadResult.error || 'Não foi possível salvar o onboarding.' });
+      sendError(
+        res,
+        req,
+        400,
+        leadResult.errorCode ?? 'ONBOARDING_SAVE_FAILED',
+        leadResult.errorKey ?? 'errors.onboarding.saveFailed',
+      );
       return;
     }
 
@@ -691,10 +710,12 @@ export const completeOnboarding = async (req: Request, res: Response): Promise<v
       }
 
       const rawFirstName = user.name.trim().split(/\s+/)[0] || user.name;
-      const firstName = rawFirstName === 'Você' ? 'oi' : rawFirstName;
+      // An empty name makes the template use its own greeting ("oi" / "there")
+      // in the template's language; 'Você' is the stored no-name sentinel.
+      const firstName = rawFirstName === DEFAULT_WHATSAPP_NAME ? '' : rawFirstName;
       if (parseDbBoolean(user.whatsapp_verified) && user.whatsapp_phone) {
         try {
-          await sendOnboardingWelcomeTemplate(user.whatsapp_phone, firstName);
+          await sendOnboardingWelcomeTemplate(user.whatsapp_phone, firstName, req.locale);
         } catch (welcomeError) {
           console.error('Failed to send onboarding welcome WhatsApp:', welcomeError);
         }
@@ -722,7 +743,7 @@ export const completeOnboarding = async (req: Request, res: Response): Promise<v
     );
   } catch (error) {
     console.error('completeOnboarding error:', error);
-    res.status(500).json({ error: 'Não foi possível concluir o onboarding.' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.onboarding.completeFailed');
   }
 };
 
@@ -730,7 +751,7 @@ const OTP_TTL_MS = 10 * 60 * 1000;
 const OTP_MAX_ATTEMPTS = 5;
 const WHATSAPP_PLACEHOLDER_EMAIL_SUFFIX = '@users.jarvi.internal';
 const WHATSAPP_AUTH_PASSWORD = 'whatsapp-auth';
-const DEFAULT_WHATSAPP_NAME = 'Você';
+const DEFAULT_WHATSAPP_NAME = WHATSAPP_PLACEHOLDER_NAME;
 
 const generateWhatsappLinkCode = (): string =>
   Math.floor(100000 + Math.random() * 900000).toString();
@@ -900,7 +921,7 @@ const markUserWhatsappVerified = async (userId: string, phone: string): Promise<
   );
 };
 
-const createWhatsappUser = async (phone: string) => {
+const createWhatsappUser = async (phone: string, locale: Locale) => {
   const now = new Date().toISOString();
   const userId = uuidv4();
   const trialEndsAt = getInternalTrialEndsAtIso();
@@ -910,8 +931,8 @@ const createWhatsappUser = async (phone: string) => {
     await getPool().query(
       `INSERT INTO users (
          id, email, name, password, auth_provider, has_password, email_verified,
-         subscription_status, trial_ends_at, whatsapp_phone, whatsapp_verified, created_at, updated_at, overdue_recap_enabled
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, FALSE)`,
+         subscription_status, trial_ends_at, whatsapp_phone, whatsapp_verified, created_at, updated_at, overdue_recap_enabled, locale
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, FALSE, $14)`,
       [
         userId,
         email,
@@ -926,14 +947,15 @@ const createWhatsappUser = async (phone: string) => {
         true,
         now,
         now,
+        locale,
       ]
     );
   } else {
     await getDatabase().run(
       `INSERT INTO users (
          id, email, name, password, auth_provider, has_password, email_verified,
-         subscription_status, trial_ends_at, whatsapp_phone, whatsapp_verified, created_at, updated_at, overdue_recap_enabled
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE)`,
+         subscription_status, trial_ends_at, whatsapp_phone, whatsapp_verified, created_at, updated_at, overdue_recap_enabled, locale
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, ?)`,
       [
         userId,
         email,
@@ -948,6 +970,7 @@ const createWhatsappUser = async (phone: string) => {
         1,
         now,
         now,
+        locale,
       ]
     );
   }
@@ -959,7 +982,7 @@ export const requestOnboardingWhatsapp = async (req: Request, res: Response): Pr
   try {
     const phone = normalizeWhatsappPhone(typeof req.body?.phone === 'string' ? req.body.phone : '');
     if (!phone || phone.length < 12) {
-      res.status(400).json({ error: 'Número de WhatsApp inválido. Use DDI e DDD.' });
+      sendError(res, req, 400, 'INVALID_PHONE', 'errors.onboarding.invalidWhatsappNumber');
       return;
     }
 
@@ -973,22 +996,22 @@ export const requestOnboardingWhatsapp = async (req: Request, res: Response): Pr
     if (localOtpBypass) {
       console.warn(`[onboarding] Local OTP for ${phone}: ${code}`);
     } else {
-      await sendVerificationCode(phone, code);
+      await sendVerificationCode(phone, code, req.locale);
       deliveredViaWhatsapp = true;
     }
 
     res.json({
       success: true,
       message: deliveredViaWhatsapp
-        ? 'Código enviado via WhatsApp.'
-        : 'WhatsApp indisponível neste ambiente. Use o código local para continuar.',
+        ? t(req.locale, 'common.messages.account.whatsappCodeSent')
+        : t(req.locale, 'common.messages.account.whatsappLocalCode'),
       expiresAt,
       phone,
       ...(!deliveredViaWhatsapp ? { delivery: 'local', devCode: code } : {}),
     });
   } catch (error) {
     console.error('requestOnboardingWhatsapp error:', error);
-    res.status(500).json({ error: 'Erro ao enviar código de verificação' });
+    sendError(res, req, 500, 'SEND_CODE_FAILED', 'errors.onboarding.sendCodeFailed');
   }
 };
 
@@ -997,37 +1020,37 @@ export const verifyOnboardingWhatsapp = async (req: Request, res: Response): Pro
     const phone = normalizeWhatsappPhone(typeof req.body?.phone === 'string' ? req.body.phone : '');
     const providedCode = String(req.body?.code || '').replace(/\D/g, '').slice(0, 6);
     if (!phone || phone.length < 12) {
-      res.status(400).json({ error: 'Número de WhatsApp inválido.' });
+      sendError(res, req, 400, 'INVALID_PHONE', 'errors.onboarding.invalidWhatsappNumberShort');
       return;
     }
     if (providedCode.length !== 6) {
-      res.status(400).json({ error: 'Código inválido' });
+      sendError(res, req, 400, 'INVALID_CODE', 'errors.onboarding.invalidCode');
       return;
     }
 
     const otp = await getOnboardingOtp(phone);
     if (!otp) {
-      res.status(400).json({ error: 'Peça um código novo para este número.' });
+      sendError(res, req, 400, 'CODE_NOT_FOUND', 'errors.onboarding.requestNewCode');
       return;
     }
 
     const expiresAt = new Date(otp.expires_at).getTime();
     if (Number.isNaN(expiresAt) || expiresAt <= Date.now()) {
       await deleteOnboardingOtp(phone);
-      res.status(400).json({ error: 'Código expirado. Peça um novo.' });
+      sendError(res, req, 400, 'CODE_EXPIRED', 'errors.onboarding.codeExpired');
       return;
     }
 
     const attempts = Number(otp.attempt_count || 0);
     if (attempts >= OTP_MAX_ATTEMPTS) {
       await deleteOnboardingOtp(phone);
-      res.status(429).json({ error: 'Muitas tentativas. Peça um código novo.' });
+      sendError(res, req, 429, 'TOO_MANY_ATTEMPTS', 'errors.onboarding.tooManyAttempts');
       return;
     }
 
     if (String(otp.code) !== providedCode) {
       await bumpOtpAttempts(phone, attempts + 1);
-      res.status(400).json({ error: 'Código inválido' });
+      sendError(res, req, 400, 'INVALID_CODE', 'errors.onboarding.invalidCode');
       return;
     }
 
@@ -1041,7 +1064,7 @@ export const verifyOnboardingWhatsapp = async (req: Request, res: Response): Pro
 
     if (optionalUserId) {
       if (existingByPhone && existingByPhone.id !== optionalUserId) {
-        res.status(409).json({ error: 'Este número já está vinculado a outra conta.' });
+        sendError(res, req, 409, 'PHONE_TAKEN', 'errors.onboarding.whatsappNumberTaken');
         return;
       }
       await markUserWhatsappVerified(optionalUserId, phone);
@@ -1050,12 +1073,12 @@ export const verifyOnboardingWhatsapp = async (req: Request, res: Response): Pro
       await markUserWhatsappVerified(existingByPhone.id, phone);
       user = await getUserById(existingByPhone.id);
     } else {
-      user = await createWhatsappUser(phone);
+      user = await createWhatsappUser(phone, signupLocale(req));
       isNewUser = true;
     }
 
     if (!user) {
-      res.status(500).json({ error: 'Não foi possível criar sua sessão.' });
+      sendError(res, req, 500, 'INTERNAL', 'errors.onboarding.sessionFailed');
       return;
     }
 
@@ -1130,10 +1153,10 @@ export const verifyOnboardingWhatsapp = async (req: Request, res: Response): Pro
     const isUniqueViolation =
       (error as { code?: string })?.code === '23505' || errorMessage.includes('UNIQUE constraint failed');
     if (isUniqueViolation) {
-      res.status(409).json({ error: 'Este número já está vinculado a outra conta.' });
+      sendError(res, req, 409, 'PHONE_TAKEN', 'errors.onboarding.whatsappNumberTaken');
       return;
     }
     console.error('verifyOnboardingWhatsapp error:', error);
-    res.status(500).json({ error: 'Erro ao validar código' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.onboarding.verifyCodeFailed');
   }
 };

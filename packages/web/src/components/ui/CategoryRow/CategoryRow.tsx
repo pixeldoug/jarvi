@@ -12,6 +12,7 @@ import { useEffect, useRef } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { DotsSixVertical, Hash, PencilSimple, Trash, Eye, EyeSlash, type Icon } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import { Tooltip } from '../Tooltip';
 import styles from './CategoryRow.module.css';
 
@@ -44,7 +45,7 @@ export function CategoryRow({
   visible = true,
   draggable = true,
   showVisibility = true,
-  editLabel = 'Editar categoria',
+  editLabel: editLabelProp,
   editing = false,
   editValue = '',
   onEditChange,
@@ -54,6 +55,9 @@ export function CategoryRow({
   onDelete,
   onToggleVisibility,
 }: CategoryRowProps) {
+  const { t } = useTranslation('ui');
+  const editLabel = editLabelProp ?? t('categoryRow.edit');
+  const visibilityLabel = visible ? t('categoryRow.hideFromSidebar') : t('categoryRow.showInSidebar');
   const inputRef = useRef<HTMLInputElement>(null);
 
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -125,7 +129,7 @@ export function CategoryRow({
             type="button"
             className={`${styles.actionBtn} ${styles.actionHoverOnly}`}
             onClick={(e) => { e.stopPropagation(); onDelete?.(); }}
-            title="Deletar categoria"
+            title={t('categoryRow.delete')}
           >
             <Trash size={16} weight="regular" className={styles.actionIcon} />
           </button>
@@ -133,14 +137,14 @@ export function CategoryRow({
           {/* Visibility — conditionally rendered */}
           {showVisibility && (
             <Tooltip
-              label={visible ? 'Ocultar da barra lateral' : 'Mostrar na barra lateral'}
+              label={visibilityLabel}
               position="top"
             >
               <button
                 type="button"
                 className={`${styles.actionBtn} ${!visible ? styles.actionInactive : ''}`}
                 onClick={(e) => { e.stopPropagation(); onToggleVisibility?.(); }}
-                aria-label={visible ? 'Ocultar da barra lateral' : 'Mostrar na barra lateral'}
+                aria-label={visibilityLabel}
               >
                 {visible ? (
                   <Eye size={16} weight="regular" className={styles.actionIcon} />

@@ -1,0 +1,121 @@
+{
+  "panel": {
+    "headerConversation": "Conversation",
+    "greetingWithName": "Hi, {{name}}!",
+    "greeting": "Hi!",
+    "greetingQuestion": "How can I help?",
+    "subtitleNote": "Ask me anything about this note:",
+    "subtitleIdeas": "A few things I can do:",
+    "dropToAttach": "Drop to attach",
+    "attachFile": "Attach a file",
+    "previewAttachment": "Preview {{name}}",
+    "removeAttachment": "Remove {{name}}"
+  },
+  "composer": {
+    "placeholder": "How can I help?",
+    "otherDate": "Or type another date...",
+    "otherTime": "Or type another time...",
+    "otherReminder": "Or type another reminder (e.g. 2 hours before)..."
+  },
+  "choice": {
+    "show": "Show options",
+    "collapse": "Hide options",
+    "dismiss": "Dismiss options",
+    "groupLabel": "Options",
+    "chooseDate": "Pick a date",
+    "chooseTime": "Pick a time",
+    "pickedTime": "at {{time}}"
+  },
+  "skills": {
+    "task": {
+      "detail": "Flesh out this task",
+      "subtasks": "Break it into subtasks",
+      "improveDescription": "Improve the description",
+      "spelling": "Check spelling",
+      "suggestCategory": "Suggest a category"
+    },
+    "general": {
+      "planDay": "Plan my day",
+      "whatNow": "What should I do now?",
+      "captureIdea": "Capture an idea",
+      "amILate": "Am I behind?",
+      "summarizeWeek": "Recap my week"
+    },
+    "note": {
+      "nextStepTasks": "Turn next steps into tasks",
+      "decisions": "What did we decide?",
+      "summarize": "Sum it up in 3 points",
+      "openItems": "What's still open?"
+    }
+  },
+  "taskCard": {
+    "deleted": "Task deleted",
+    "completed": "Task completed"
+  },
+  "thinking": {
+    "live": "Thinking…",
+    "done": "Thoughts",
+    "step": "Step {{step}}"
+  },
+  "stream": {
+    "preparing": "Getting your answer ready…",
+    "connectionError": "Couldn't reach the server.",
+    "optionsLine": "Options: {{options}}",
+    "resume": "Continue"
+  },
+  "history": {
+    "sectionLabel": "Chats",
+    "untitled": "New conversation",
+    "loading": "Loading conversations",
+    "loadError": "Couldn't load your conversations.",
+    "empty": "Your conversations with Jarvi show up here.",
+    "deleteChat": "Delete conversation",
+    "showMenu": "Show the menu",
+    "expand": "Expand chats",
+    "lastUsed": {
+      "now": "now",
+      "minutes_one": "{{count}} min ago",
+      "minutes_other": "{{count}} min ago",
+      "hours_one": "{{count}}h ago",
+      "hours_other": "{{count}}h ago",
+      "yesterday": "Yesterday",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days"
+    }
+  },
+  "deleteDialog": {
+    "title": "Delete conversation?",
+    "description": "The messages in this conversation will be removed from your history. Tasks created in it stay. This can't be undone.",
+    "deleted": "Conversation deleted",
+    "deleteError": "Couldn't delete the conversation."
+  },
+  "page": {
+    "notFoundTitle": "Conversation not found",
+    "notFoundDescription": "It may have been deleted.",
+    "loadError": "Couldn't load the conversation.",
+    "taskDeleted": "Task deleted",
+    "taskRestored": "Task restored",
+    "viewTask": "View"
+  },
+  "preview": {
+    "dateQuestion": "When are you planning to do this?",
+    "dateChoices": {
+      "today": "Today",
+      "tomorrow": "Tomorrow",
+      "thisWeek": "This week",
+      "notSure": "Not sure yet"
+    },
+    "timeQuestion": "What time?",
+    "timeChoices": {
+      "morning": "9 AM",
+      "afternoon": "2 PM",
+      "evening": "6 PM",
+      "noTime": "No time"
+    },
+    "taskTitle": "Book a dermatologist appointment",
+    "userDateMessage": "book a dermatologist appointment",
+    "userTimeMessage": "Tomorrow",
+    "createdReply": "Done, test! I created {{taskRef}}.\n\nThe dermatologist is one of those things that's easy to keep putting off, but I'll help you get it moving.",
+    "updatedReply": "Done, I updated the task.\n\nNice, it's on the radar."
+  }
+}

@@ -1,0 +1,141 @@
+/**
+ * UpgradeDialog — plan cards reuse the look of the old trial gate
+ * (Figma 40001403-109756), inside the app's Dialog.
+ */
+
+.body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  padding: 8px 4px 4px;
+}
+
+/* ============================================================================
+   HEADER
+   ============================================================================ */
+
+.header {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 4px 12px;
+}
+
+.title {
+  font-family: var(--typography-heading-lg-font-family);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 28px;
+  letter-spacing: -0.5px;
+  color: var(--semantic-content-primary);
+  margin: 0;
+}
+
+.description {
+  font-family: var(--typography-body-md-font-family);
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 27px;
+  letter-spacing: 0.25px;
+  color: var(--semantic-content-secondary);
+  margin: 0;
+}
+
+/* ============================================================================
+   PLAN CARDS GRID
+   ============================================================================ */
+
+.plansGrid {
+  display: flex;
+  gap: 12px;
+  align-items: stretch;
+  width: 100%;
+}
+
+.planCard {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sizes-6);
+  padding: 18px;
+  border: 1px solid var(--semantic-border-primary);
+  border-radius: 18px;
+  min-width: 0;
+}
+
+.planCardInfo {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sizes-4);
+  min-height: 0;
+}
+
+.planTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.planCardTitle {
+  font-family: var(--typography-heading-sm-font-family);
+  font-size: var(--typography-heading-sm-font-size);
+  font-weight: 600;
+  line-height: var(--typography-heading-sm-line-height);
+  letter-spacing: var(--typography-heading-sm-letter-spacing);
+  color: var(--semantic-content-secondary);
+  margin: 0;
+  white-space: nowrap;
+}
+
+.planPriceBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sizes-2);
+}
+
+.planPrice {
+  font-family: var(--typography-heading-md-font-family);
+  font-weight: var(--typography-heading-md-font-weight);
+  color: var(--semantic-content-info);
+  margin: 0;
+  white-space: nowrap;
+}
+
+.planPriceMain {
+  font-size: var(--typography-heading-md-font-size);
+  line-height: var(--typography-heading-md-line-height);
+  letter-spacing: var(--typography-heading-md-letter-spacing);
+}
+
+.planPriceSuffix {
+  font-family: var(--typography-label-md-font-family);
+  font-size: var(--typography-label-md-font-size);
+  font-weight: var(--typography-label-md-font-weight);
+  line-height: var(--typography-label-md-line-height);
+  letter-spacing: var(--typography-label-md-letter-spacing);
+}
+
+.planCardDescription {
+  font-family: var(--typography-body-md-font-family);
+  font-size: var(--typography-body-md-font-size);
+  font-weight: var(--typography-body-md-font-weight);
+  line-height: var(--typography-body-md-line-height);
+  letter-spacing: var(--typography-body-md-letter-spacing);
+  color: var(--semantic-content-secondary);
+  margin: 0;
+}
+
+.chipAccent {
+  background: var(--semantic-surface-accent-subtle) !important;
+  border-color: transparent !important;
+  color: var(--semantic-content-info) !important;
+}
+
+@media (max-width: 768px) {
+  .plansGrid {
+    flex-direction: column;
+  }
+}

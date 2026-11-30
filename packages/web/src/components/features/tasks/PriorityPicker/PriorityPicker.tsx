@@ -8,7 +8,9 @@
 import { useRef, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Fire } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import { ListItem } from '../../../ui/ListItem';
+import { getPriorityLabel } from './priorityLabels';
 import styles from './PriorityPicker.module.css';
 
 export type Priority = 'low' | 'medium' | 'high';
@@ -30,24 +32,21 @@ export interface PriorityPickerProps {
 
 interface PriorityOption {
   id: Priority;
-  label: string;
   color: string;
 }
 
+/** Labels come from getPriorityLabel(id) at render time */
 const PRIORITY_OPTIONS: PriorityOption[] = [
   {
     id: 'high',
-    label: 'Urgente',
     color: '#F87171', // Red
   },
   {
     id: 'medium',
-    label: 'Média',
     color: '#FCD34D', // Yellow
   },
   {
     id: 'low',
-    label: 'Baixa',
     color: '#60A5FA', // Blue
   },
 ];
@@ -60,6 +59,7 @@ export function PriorityPicker({
   anchorRef,
   className = '',
 }: PriorityPickerProps) {
+  const { t } = useTranslation('taskDetails');
   const popoverRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
 
@@ -187,7 +187,7 @@ export function PriorityPicker({
       >
         {/* Header */}
         <div className={styles.header}>
-          <p className={styles.title}>Defina uma prioridade</p>
+          <p className={styles.title}>{t('priority.pickerTitle')}</p>
         </div>
 
         {/* Options */}
@@ -198,7 +198,7 @@ export function PriorityPicker({
             return (
               <ListItem
                 key={option.id}
-                label={option.label}
+                label={getPriorityLabel(option.id)}
                 iconNode={(
                   <Fire
                     size={16}

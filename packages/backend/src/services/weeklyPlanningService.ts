@@ -26,16 +26,18 @@ import cron from 'node-cron';
 import { v4 as uuidv4 } from 'uuid';
 import { isProduction } from '../config/environment';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
-import { getDateTimeForTimezone, getWeekdayNamePt } from './agent/core/time';
+import { getDateTimeForTimezone } from './agent/core/time';
 import { classifySummaryMoment, parseDailySummaryTime } from './dailySummaryService';
-import { sendWeeklyPlanningMessage } from './whatsappService';
+import { resolveWeeklyPlanningTemplateLocale, sendWeeklyPlanningMessage } from './whatsappService';
+import { isProUser } from './planService';
+import { DEFAULT_LOCALE, getUserLocale, t, type Locale } from '../i18n';
+import { withoutPlaceholderName } from '../utils/placeholderName';
 
 const FALLBACK_TIMEZONE = 'America/Sao_Paulo';
 export const DEFAULT_WEEKLY_PLANNING_TIME = '19:00';
 
-/** 0 = domingo. Kept as a named constant so the eval reads well. */
+/** 0 = domingo (Sunday), as Date#getUTCDay. Kept as a named constant so the eval reads well. */
 export const WEEKLY_PLANNING_WEEKDAY = 0;
-const WEEKLY_PLANNING_WEEKDAY_PT = 'domingo';
 
 /**
  * How late the message may still go out (server restart, evening deploy).
@@ -95,15 +97,28 @@ export const parseWeeklyPlanningTime = parseDailySummaryTime;
 /** Variables may not contain newlines/tabs or Meta rejects the send. */
 const sanitizeVariable = (value: string): string => value.replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
 
-/** First name for {{1}}; empty/whitespace names fall back to "tudo bem". */
-export function weeklyPlanningFirstName(name: string | null | undefined): string {
-  const first = name?.trim().split(/\s+/)[0] ?? '';
-  return sanitizeVariable(first).slice(0, 40) || 'tudo bem';
+/**
+ * First name for {{1}}; empty/whitespace names fall back to "tudo bem"
+ * ("friend" in en-US; the 'Você' placeholder counts as empty outside pt-BR). `locale` is the template's language.
+ */
+export function weeklyPlanningFirstName(
+  name: string | null | undefined,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  const first = withoutPlaceholderName(name?.trim().split(/\s+/)[0] ?? '', locale);
+  return sanitizeVariable(first).slice(0, 40) || t(locale, 'notifications.weeklyPlanning.nameFallback');
 }
 
-/** True when the local ISO date is a Sunday. */
+/**
+ * True when the local ISO date is a Sunday. Uses the weekday number (parsed
+ * via Date.UTC so the server zone never shifts it), never a translated name.
+ */
 export function isWeeklyPlanningDay(isoDate: string): boolean {
-  return getWeekdayNamePt(isoDate) === WEEKLY_PLANNING_WEEKDAY_PT;
+  const match = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return false;
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12, 0, 0));
+  if (Number.isNaN(date.getTime())) return false;
+  return date.getUTCDay() === WEEKLY_PLANNING_WEEKDAY;
 }
 
 /**
@@ -124,18 +139,11 @@ export function weekStartSunday(isoDate: string): string {
  * Human-readable rendering of the approved template — stored in the delivery
  * row so `weekly_planning_deliveries.message` reads like what was received.
  */
-export function buildWeeklyPlanningPreview(firstName: string): string {
-  return [
-    `Olá, ${firstName}! 💜 Amanhã é uma nova semana. Quer se preparar?`,
-    '',
-    'Se quiser, me conta *3 coisas* que vc precisa resolver até sexta. Pode ser áudio ou texto. Eu anoto. Leva só 2 minutos.',
-    '',
-    'Isso já ajuda a começar a semana com mais clareza.',
-    '',
-    'Vc pode depois ver e organizar tudo melhor pelo computador.',
-    '',
-    'ℹ️ Se não quiser mais receber esses lembretes, é so falar.',
-  ].join('\n');
+export function buildWeeklyPlanningPreview(
+  firstName: string,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  return t(locale, 'notifications.weeklyPlanning.preview', { name: firstName });
 }
 
 // ---------------------------------------------------------------------------
@@ -284,7 +292,7 @@ const finalizeDelivery = async (
 // Scheduler
 // ---------------------------------------------------------------------------
 
-type WeeklyPlanningSender = (to: string, firstName: string) => Promise<void>;
+type WeeklyPlanningSender = (to: string, firstName: string, locale?: Locale) => Promise<void>;
 let weeklyPlanningSender: WeeklyPlanningSender = sendWeeklyPlanningMessage;
 
 /** Swap the WhatsApp transport for deterministic tests. `null` restores it. */
@@ -332,6 +340,8 @@ export async function processDueWeeklyPlanning(now: Date = new Date()): Promise<
 
     const moment = forceNow ? 'due' : classifySummaryMoment(sendTime, hourMinute, MAX_DELAY_MINUTES);
     if (moment === 'not_yet') continue;
+    // Sent by WhatsApp, which is Pro.
+    if (!(await isProUser(user.id))) continue;
 
     const weekStart = weekStartSunday(isoDate);
     const deliveryId = await claimDelivery(user.id, weekStart);
@@ -345,11 +355,15 @@ export async function processDueWeeklyPlanning(now: Date = new Date()): Promise<
       continue;
     }
 
-    const firstName = weeklyPlanningFirstName(user.preferred_name || user.name);
-    const preview = buildWeeklyPlanningPreview(firstName);
+    // {{1}} and the preview follow the template actually sent (pt-BR until
+    // the user's language has its own approved template).
+    const locale = await getUserLocale(user.id);
+    const templateLocale = resolveWeeklyPlanningTemplateLocale(locale);
+    const firstName = weeklyPlanningFirstName(user.preferred_name || user.name, templateLocale);
+    const preview = buildWeeklyPlanningPreview(firstName, templateLocale);
 
     try {
-      await weeklyPlanningSender(user.whatsapp_phone as string, firstName);
+      await weeklyPlanningSender(user.whatsapp_phone as string, firstName, locale);
     } catch (error) {
       const detail = describeError(error);
       console.error(`[weeklyPlanning] Delivery failed for user ${user.id} (${isoDate}): ${detail}`);

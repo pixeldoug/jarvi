@@ -3,12 +3,26 @@ import { Server as HTTPServer } from 'http';
 import jwt from 'jsonwebtoken';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
 import { setIO } from '../utils/ioManager';
+import { getUserLocale, normalizeLocale, t, type Locale, type TranslationKey } from '../i18n';
 
 interface AuthenticatedSocket {
   userId: string;
   userName: string;
   userEmail: string;
 }
+
+/** Per-socket language: `auth.locale` from the client, else users.locale. */
+const socketLocales = new WeakMap<object, Locale>();
+
+/** `error` event payload: localized `message` plus a stable `code` clients can branch on. */
+const emitSocketError = (
+  socket: { emit: (event: string, payload: unknown) => unknown },
+  code: string,
+  key: TranslationKey,
+): void => {
+  const locale = socketLocales.get(socket);
+  socket.emit('error', { message: t(locale, key), code });
+};
 
 interface NoteCollaboration {
   noteId: string;
@@ -80,6 +94,10 @@ export class CollaborationService {
           userName: user.name,
           userEmail: user.email
         };
+        socketLocales.set(
+          socket,
+          normalizeLocale(socket.handshake.auth?.locale) ?? (await getUserLocale(user.id)),
+        );
 
         next();
       } catch (err) {
@@ -106,7 +124,7 @@ export class CollaborationService {
           // Verificar se o usuário tem acesso à nota
           const hasAccess = await this.verifyNoteAccess(user.userId, noteId);
           if (!hasAccess) {
-            socket.emit('error', { message: 'Access denied to note' });
+            emitSocketError(socket, 'NOTE_ACCESS_DENIED', 'errors.forbidden');
             return;
           }
 
@@ -137,7 +155,7 @@ export class CollaborationService {
           console.log(`User ${user.userName} joined note ${noteId}`);
         } catch (error) {
           console.error('Error joining note:', error);
-          socket.emit('error', { message: 'Failed to join note' });
+          emitSocketError(socket, 'NOTE_JOIN_FAILED', 'errors.internal');
         }
       });
 
@@ -172,14 +190,14 @@ export class CollaborationService {
           // Verificar se o usuário tem acesso à nota
           const hasAccess = await this.verifyNoteAccess(user.userId, noteId);
           if (!hasAccess) {
-            socket.emit('error', { message: 'Access denied to note' });
+            emitSocketError(socket, 'NOTE_ACCESS_DENIED', 'errors.forbidden');
             return;
           }
 
           // Verificar se o usuário tem permissão de escrita
           const hasWriteAccess = await this.verifyWriteAccess(user.userId, noteId);
           if (!hasWriteAccess) {
-            socket.emit('error', { message: 'Write access denied' });
+            emitSocketError(socket, 'NOTE_WRITE_DENIED', 'errors.forbidden');
             return;
           }
 
@@ -201,7 +219,7 @@ export class CollaborationService {
           console.log(`Note ${noteId} updated by ${user.userName}`);
         } catch (error) {
           console.error('Error handling note change:', error);
-          socket.emit('error', { message: 'Failed to update note' });
+          emitSocketError(socket, 'NOTE_UPDATE_FAILED', 'errors.internal');
         }
       });
 

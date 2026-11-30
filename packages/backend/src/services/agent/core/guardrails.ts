@@ -31,6 +31,16 @@ export const CREATION_CLAIM_REGEX =
 export const UPDATE_CLAIM_REGEX =
   /\b(atualizei|alterei|ajustei|corrigi|mudei|ficou com|ficou para|ficou pra|defini|marquei|coloquei|salvei|adicionei)\b/i;
 
+/**
+ * English counterparts (first person only, so offers like "Should I add it?"
+ * never count). Kept separate so the Portuguese patterns stay byte-identical.
+ */
+export const CREATION_CLAIM_REGEX_EN =
+  /(?<![\p{L}\p{N}])i(?:['’]ve|\s+have)?\s+(?:just\s+|already\s+|also\s+)?(?:created|added|scheduled|noted|logged)(?![\p{L}\p{N}])/iu;
+
+export const UPDATE_CLAIM_REGEX_EN =
+  /(?<![\p{L}\p{N}])i(?:['’]ve|\s+have)?\s+(?:just\s+|already\s+|also\s+)?(?:updated|changed|adjusted|moved|rescheduled|saved|marked|edited)(?![\p{L}\p{N}])/iu;
+
 export function shouldRetryWithForcedTool(
   responseText: string,
   toolCallNames: string[],
@@ -41,8 +51,9 @@ export function shouldRetryWithForcedTool(
   const calledUpdateTool = toolCallNames.some((name) =>
     UPDATE_TOOL_NAMES.has(name as ToolName),
   );
-  const claimedCreation = CREATION_CLAIM_REGEX.test(responseText);
-  const claimedUpdate = UPDATE_CLAIM_REGEX.test(responseText);
+  const claimedCreation =
+    CREATION_CLAIM_REGEX.test(responseText) || CREATION_CLAIM_REGEX_EN.test(responseText);
+  const claimedUpdate = UPDATE_CLAIM_REGEX.test(responseText) || UPDATE_CLAIM_REGEX_EN.test(responseText);
 
   if (claimedCreation && !calledCreationTool) return true;
 

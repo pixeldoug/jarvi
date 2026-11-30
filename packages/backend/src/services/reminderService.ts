@@ -18,9 +18,12 @@ import type {
 } from '../types/reminder';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
 import { getDateTimeForTimezone } from './agent/core/time';
-import { sendReminderTemplateMessage } from './whatsappService';
+import { resolveReminderTemplateLocale, sendReminderTemplateMessage } from './whatsappService';
 import { initiateReminderCall } from './voiceService';
 import { sanitizeTimeString } from '../utils/taskTime';
+import { isProUser } from './planService';
+import { DEFAULT_LOCALE, getUserLocale, t, type Locale } from '../i18n';
+import { formatClockString, formatDate, formatMonth } from '../i18n/format';
 
 const FALLBACK_TIMEZONE = 'America/Sao_Paulo';
 const VALID_CHANNELS: ReminderChannel[] = ['whatsapp', 'call'];
@@ -884,75 +887,83 @@ const fetchUserDeliveryInfo = async (userId: string): Promise<UserDeliveryRow | 
   );
 };
 
+/** A plain YYYY-MM-DD as a UTC instant, so formatting with timeZone 'UTC' never shifts the day. */
+const calendarDayUtc = (isoDate: string): Date => {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  return new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+};
+
 /**
  * Builds the `{{2}}` variable for the "task_reminder" WhatsApp template — never empty.
  * No leading calendar emoji here: the approved template body already prefixes this
  * variable with "🗓️ Agendado para:", so adding one would show two calendar icons.
+ * `locale` is the template's language (resolveReminderTemplateLocale): pt-BR
+ * "24/04/2026 ⏰ 09:30", en-US "04/24/2026 ⏰ 9:30 AM".
  */
-const buildReminderScheduleLabel = (task: ReminderTaskRow): string => {
+const buildReminderScheduleLabel = (task: ReminderTaskRow, locale: Locale = DEFAULT_LOCALE): string => {
   const parts: string[] = [];
 
   const dueDate = normalizeDueDate(task.due_date);
-  if (dueDate) {
-    const [y, m, d] = dueDate.split('-');
-    parts.push(`${d}/${m}/${y}`);
-  }
+  if (dueDate) parts.push(formatDate(calendarDayUtc(dueDate), locale, 'UTC'));
 
   const time = sanitizeTimeString(task.time);
-  if (time) parts.push(`⏰ ${time}`);
+  // pt-BR keeps the stored string as is (what it always showed); others get their clock style.
+  if (time) parts.push(`⏰ ${locale === DEFAULT_LOCALE ? time : formatClockString(time, locale)}`);
 
-  return parts.length > 0 ? parts.join(' ') : 'Sem data definida';
+  return parts.length > 0 ? parts.join(' ') : t(locale, 'notifications.reminder.noDate');
 };
 
-const MONTH_NAMES_PT_BR = [
-  'janeiro',
-  'fevereiro',
-  'março',
-  'abril',
-  'maio',
-  'junho',
-  'julho',
-  'agosto',
-  'setembro',
-  'outubro',
-  'novembro',
-  'dezembro',
-];
-
-/** Natural-language pt-BR sentence spoken by the Twilio Voice call. */
-const buildReminderVoiceMessage = (task: ReminderTaskRow): string => {
-  const parts = [`Olá! Aqui é a Jarvi com um lembrete da sua tarefa: ${task.title}.`];
+/** Natural-language sentence spoken by the Twilio Voice call, in the user's language. */
+const buildReminderVoiceMessage = (task: ReminderTaskRow, locale: Locale): string => {
+  const parts = [t(locale, 'notifications.reminderCall.intro', { title: task.title })];
 
   const dueDate = normalizeDueDate(task.due_date);
   if (dueDate) {
-    const [, m, d] = dueDate.split('-');
-    parts.push(`Data prevista: dia ${Number(d)} de ${MONTH_NAMES_PT_BR[Number(m) - 1] ?? m}.`);
+    const date = calendarDayUtc(dueDate);
+    parts.push(
+      t(locale, 'notifications.reminderCall.date', {
+        day: date.getUTCDate(),
+        month: formatMonth(date, locale, 'UTC'),
+      }),
+    );
   }
 
   const time = sanitizeTimeString(task.time);
   if (time) {
     const [hh, mm] = time.split(':');
-    const minutePart = Number(mm) > 0 ? ` e ${Number(mm)} minutos` : '';
-    parts.push(`Horário: ${Number(hh)} horas${minutePart}.`);
+    const vars = { hours: Number(hh), minutes: Number(mm), time: formatClockString(time, locale) };
+    parts.push(
+      Number(mm) > 0
+        ? t(locale, 'notifications.reminderCall.timeHoursMinutes', vars)
+        : t(locale, 'notifications.reminderCall.timeHours', vars),
+    );
   }
 
-  parts.push('Abra o aplicativo Jarvi para ver mais detalhes.');
+  parts.push(t(locale, 'notifications.reminderCall.outro'));
   return parts.join(' ');
 };
 
+export interface ReminderCallMessage {
+  message: string;
+  /** Language of `message`; the TwiML voice must match it. */
+  locale: Locale;
+}
+
 /**
- * Resolves the spoken message for a reminder call. Called by the Twilio
- * Voice webhook once the call connects — looked up by `reminderId` alone
- * since the request is authenticated via Twilio's request signature.
+ * Resolves the spoken message for a reminder call, in the reminder owner's
+ * language. Called by the Twilio Voice webhook once the call connects —
+ * looked up by `reminderId` alone since the request is authenticated via
+ * Twilio's request signature.
  */
-export async function getReminderCallMessage(reminderId: string): Promise<string | null> {
+export async function getReminderCallMessage(reminderId: string): Promise<ReminderCallMessage | null> {
   const reminder = await fetchReminderRowById(reminderId);
   if (!reminder) return null;
 
   const task = await fetchTaskById(reminder.task_id);
   if (!task) return null;
 
-  return buildReminderVoiceMessage(task);
+  const locale = await getUserLocale(reminder.user_id);
+  return { message: buildReminderVoiceMessage(task, locale), locale };
 }
 
 const markReminderSent = async (
@@ -1103,17 +1114,28 @@ const deliverReminder = async (
     return 'skipped';
   }
 
+  // Lembretes por WhatsApp ou ligação are Pro: a Grátis user's reminder is
+  // skipped (e.g. one set during the trial that fires after it ended).
+  if (!(await isProUser(row.user_id))) {
+    await markReminderSkipped(row.id, 'pro plan required');
+    return 'skipped';
+  }
+
   // Claimed before the provider call because a rejected send is billed too.
   if (!claimDailyDeliverySlot()) {
     tripBreaker(`daily delivery ceiling of ${MAX_DELIVERIES_PER_DAY} reached`);
     return 'blocked';
   }
 
+  const locale = await getUserLocale(row.user_id);
+
   try {
     if (row.channel === 'call') {
-      await initiateReminderCall(user.whatsapp_phone, row.id);
+      await initiateReminderCall(user.whatsapp_phone, row.id, locale);
     } else {
-      await reminderWhatsappSender(user.whatsapp_phone, task.title, buildReminderScheduleLabel(task));
+      // {{2}} is written in the language of the template actually sent.
+      const scheduleLabel = buildReminderScheduleLabel(task, resolveReminderTemplateLocale(locale));
+      await reminderWhatsappSender(user.whatsapp_phone, task.title, scheduleLabel, locale);
     }
   } catch (error) {
     return recordDeliveryFailure(row, error);

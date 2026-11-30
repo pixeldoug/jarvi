@@ -4,6 +4,8 @@ import { trackRegistrationCompleted } from '../lib/openaiPixel';
 import { shouldEmitProductAnalytics, shouldTrackProductUser } from '../lib/productAnalytics';
 import { getFbCookies } from '../lib/metaPixel';
 import { readOpenAiAdsContext } from '../lib/attribution';
+import { isLocale } from '@jarvi/shared';
+import { applyLocale, getCurrentLocale, i18n } from '../i18n';
 
 interface User {
   id: string;
@@ -20,6 +22,8 @@ interface User {
   emailVerified?: boolean;
   /** Recap de tarefas vencidas on the Tasks page (Settings › Tarefas); absent = on */
   overdueRecapEnabled?: boolean;
+  /** UI language saved on the server ('pt-BR' | 'en-US'); wins over the browser's */
+  locale?: string;
 }
 
 interface RegisterMeta {
@@ -78,6 +82,28 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const posthog = usePostHog();
 
   const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
+
+  // Language: the one saved for the user wins (docs/decisions/0005-i18n.md).
+  // Runs when the user (or their saved locale) changes, not on every UI change.
+  const userLocale = user?.locale;
+  useEffect(() => {
+    if (isLocale(userLocale) && userLocale !== getCurrentLocale()) {
+      void applyLocale(userLocale);
+    }
+  }, [user?.id, userLocale]);
+
+  // Keep user.locale in step when the language is changed in the UI
+  // (changeLocale also saves it on the server).
+  useEffect(() => {
+    const syncUserLocale = (lng: string) => {
+      if (!isLocale(lng)) return;
+      setUser((prev) => (prev && prev.locale !== lng ? { ...prev, locale: lng } : prev));
+    };
+    i18n.on('languageChanged', syncUserLocale);
+    return () => {
+      i18n.off('languageChanged', syncUserLocale);
+    };
+  }, []);
 
   useEffect(() => {
     // Check for existing token on app start
@@ -141,12 +167,12 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       if (!response.ok) {
         // Check if email verification is pending
         if (data.pendingVerification) {
-          const error = new Error(data.message || 'Email não verificado') as LoginError;
+          const error = new Error(data.message || i18n.t('auth:errors.emailNotVerified')) as LoginError;
           error.pendingVerification = true;
           error.email = data.email;
           throw error;
         }
-        throw new Error(data.error || 'Login failed');
+        throw new Error(data.error || i18n.t('auth:errors.loginFailed'));
       }
 
       setToken(data.token);
@@ -179,7 +205,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       setIsLoading(true);
       const fb = getFbCookies();
       const openai = readOpenAiAdsContext();
-      const body: Record<string, unknown> = { idToken };
+      // Language for a new account (docs/decisions/0005-i18n.md).
+      const body: Record<string, unknown> = { idToken, locale: getCurrentLocale() };
       if (onboarding) body.onboarding = onboarding;
       const fbc = meta?.fbc || fb.fbc;
       const fbp = meta?.fbp || fb.fbp;
@@ -198,7 +225,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
       if (!response.ok) {
         const errorData = await response.json();
-        throw new Error(errorData.error || 'Google login failed');
+        throw new Error(errorData.error || i18n.t('auth:google.errors.failed'));
       }
 
       const data = await response.json();
@@ -248,6 +275,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
           email,
           name,
           password,
+          // Language for the new account (docs/decisions/0005-i18n.md).
+          locale: getCurrentLocale(),
           fbc: meta?.fbc || fb.fbc,
           fbp: meta?.fbp || fb.fbp,
           eventId: meta?.eventId,
@@ -260,17 +289,17 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       const data = await response.json();
 
       if (data.pendingVerification) {
-        const error = new Error(data.message || 'Verifique seu email para entrar.') as LoginError;
+        const error = new Error(data.message || i18n.t('auth:errors.checkEmailToLogin')) as LoginError;
         error.pendingVerification = true;
         error.email = data.email;
         throw error;
       }
 
       if (!response.ok) {
-        throw new Error(data.error || 'Registration failed');
+        throw new Error(data.error || i18n.t('auth:errors.createAccountFailed'));
       }
 
-      throw new Error('Não foi possível criar sua conta agora.');
+      throw new Error(i18n.t('auth:errors.createAccountFailed'));
     } catch (error) {
       console.error('Registration error:', error);
       throw error;
@@ -321,7 +350,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
   const addPasswordToGoogleAccount = async (password: string) => {
     if (!token) {
-      throw new Error('Sessão expirada. Faça login novamente.');
+      throw new Error(i18n.t('common:errors.sessionExpired'));
     }
     const response = await fetch(`${API_BASE_URL}/api/auth/google/add-password`, {
       method: 'POST',
@@ -333,7 +362,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     });
     const data = await response.json();
     if (!response.ok) {
-      throw new Error(data.error || 'Não foi possível criar a senha.');
+      throw new Error(data.error || i18n.t('auth:errors.addPasswordFailed'));
     }
     setUser((prev) =>
       prev
@@ -348,7 +377,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
   const disconnectGoogle = async () => {
     if (!token) {
-      throw new Error('Sessão expirada. Faça login novamente.');
+      throw new Error(i18n.t('common:errors.sessionExpired'));
     }
     const response = await fetch(`${API_BASE_URL}/api/auth/google/disconnect`, {
       method: 'DELETE',
@@ -359,7 +388,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     });
     const data = await response.json();
     if (!response.ok) {
-      const error = new Error(data.error || 'Não foi possível desvincular o Google.') as Error & {
+      const error = new Error(data.error || i18n.t('auth:errors.disconnectGoogleFailed')) as Error & {
         code?: string;
       };
       error.code = data.code;
@@ -382,7 +411,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
   const linkGoogleAccount = async (idToken: string) => {
     if (!token) {
-      throw new Error('Sessão expirada. Faça login novamente.');
+      throw new Error(i18n.t('common:errors.sessionExpired'));
     }
     const response = await fetch(`${API_BASE_URL}/api/auth/google/link`, {
       method: 'POST',
@@ -394,7 +423,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     });
     const data = await response.json();
     if (!response.ok) {
-      const error = new Error(data.error || 'Não foi possível vincular o Google.') as Error & {
+      const error = new Error(data.error || i18n.t('auth:errors.linkGoogleFailed')) as Error & {
         code?: string;
       };
       error.code = data.code;
@@ -413,7 +442,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
   const addEmailToWhatsappAccount = async (email: string, password: string) => {
     if (!token) {
-      throw new Error('Sessão expirada. Faça login novamente.');
+      throw new Error(i18n.t('common:errors.sessionExpired'));
     }
     const response = await fetch(`${API_BASE_URL}/api/auth/whatsapp/add-email`, {
       method: 'POST',
@@ -425,7 +454,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     });
     const data = await response.json();
     if (!response.ok) {
-      throw new Error(data.error || 'Não foi possível adicionar o email.');
+      throw new Error(data.error || i18n.t('auth:errors.addEmailFailed'));
     }
     if (data.user) {
       setUser(data.user as User);
@@ -437,7 +466,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
   const verifyAddedEmail = async (email: string, code: string) => {
     if (!token) {
-      throw new Error('Sessão expirada. Faça login novamente.');
+      throw new Error(i18n.t('common:errors.sessionExpired'));
     }
     // The email stays pending on the server until this account confirms it.
     const response = await fetch(`${API_BASE_URL}/api/auth/whatsapp/add-email/verify`, {
@@ -447,7 +476,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     });
     const data = await response.json();
     if (!response.ok) {
-      throw new Error(data.error || 'Não foi possível confirmar o email.');
+      throw new Error(data.error || i18n.t('auth:errors.confirmEmailFailed'));
     }
     if (typeof data.token === 'string') {
       setToken(data.token);
@@ -462,7 +491,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
   const disconnectEmailLogin = async () => {
     if (!token) {
-      throw new Error('Sessão expirada. Faça login novamente.');
+      throw new Error(i18n.t('common:errors.sessionExpired'));
     }
     const response = await fetch(`${API_BASE_URL}/api/auth/email`, {
       method: 'DELETE',
@@ -473,7 +502,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     });
     const data = await response.json();
     if (!response.ok) {
-      throw new Error(data.error || 'Não foi possível desconectar o email.');
+      throw new Error(data.error || i18n.t('auth:errors.disconnectEmailFailed'));
     }
     if (data.user) {
       setUser(data.user as User);
@@ -482,7 +511,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
   const unlinkWhatsApp = async () => {
     if (!token) {
-      throw new Error('Sessão expirada. Faça login novamente.');
+      throw new Error(i18n.t('common:errors.sessionExpired'));
     }
     const response = await fetch(`${API_BASE_URL}/api/users/whatsapp-link`, {
       method: 'DELETE',
@@ -493,7 +522,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     });
     const data = await response.json();
     if (!response.ok) {
-      const error = new Error(data.error || 'Não foi possível desvincular o WhatsApp.') as Error & {
+      const error = new Error(data.error || i18n.t('auth:errors.unlinkWhatsappFailed')) as Error & {
         code?: string;
       };
       error.code = data.code;

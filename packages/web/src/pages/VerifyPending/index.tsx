@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { Trans, useTranslation } from 'react-i18next';
 import { Button, Logo, OtpInput } from '../../components/ui';
 import { useForceTheme } from '../../hooks/useForceTheme';
 import { trackRegistrationCompleted } from '../../lib/openaiPixel';
@@ -19,18 +20,19 @@ export const VerifyPending: React.FC = () => {
   const lastSubmittedCodeRef = useRef<string | null>(null);
   
   const navigate = useNavigate();
+  const { t } = useTranslation('auth');
   const location = useLocation();
   const email = location.state?.email || '';
 
   const handleVerifyCode = async (overrideCode?: string) => {
     if (!email) {
-      setError('Email não encontrado. Por favor, faça o cadastro novamente.');
+      setError(t('verifyPending.errors.emailMissing'));
       return;
     }
 
     const normalizedCode = (overrideCode ?? code).replace(/\D/g, '').slice(0, 6);
     if (normalizedCode.length !== 6) {
-      setError('Digite o código de 6 dígitos');
+      setError(t('verifyPending.errors.codeRequired'));
       return;
     }
 
@@ -54,7 +56,7 @@ export const VerifyPending: React.FC = () => {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || 'Erro ao verificar código');
+        throw new Error(data.error || t('verifyPending.errors.verifyFailed'));
       }
 
       trackRegistrationCompleted(data.user?.id ? `cr_${data.user.id}` : undefined);
@@ -69,7 +71,7 @@ export const VerifyPending: React.FC = () => {
       // Fallback (não esperado): mantém comportamento anterior
       setVerified(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao verificar código');
+      setError(err instanceof Error ? err.message : t('verifyPending.errors.verifyFailed'));
       // Allow retry with the same code if request failed
       lastSubmittedCodeRef.current = null;
     } finally {
@@ -79,7 +81,7 @@ export const VerifyPending: React.FC = () => {
 
   const handleResendEmail = async () => {
     if (!email) {
-      setError('Email não encontrado. Por favor, faça o cadastro novamente.');
+      setError(t('verifyPending.errors.emailMissing'));
       return;
     }
 
@@ -99,12 +101,12 @@ export const VerifyPending: React.FC = () => {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || 'Erro ao reenviar email');
+        throw new Error(data.error || t('verifyPending.errors.resendFailed'));
       }
 
-      setMessage('Código de verificação reenviado com sucesso!');
+      setMessage(t('verifyPending.resent'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao reenviar email');
+      setError(err instanceof Error ? err.message : t('verifyPending.errors.resendFailed'));
     } finally {
       setIsLoading(false);
     }
@@ -120,16 +122,19 @@ export const VerifyPending: React.FC = () => {
         <Logo className={styles.logo} />
         
         <div className={styles.content}>
-          <h1 className={styles.title}>Verifique seu email</h1>
+          <h1 className={styles.title}>{t('verifyPending.title')}</h1>
           
           <p className={styles.description}>
-            Enviamos um código de verificação para{' '}
             {email ? (
-              <span className={styles.email}>{email}</span>
+              <Trans
+                t={t}
+                i18nKey="verifyPending.description"
+                values={{ email }}
+                components={{ email: <span className={styles.email} /> }}
+              />
             ) : (
-              'seu email'
+              t('verifyPending.descriptionNoEmail')
             )}
-            . Digite o código abaixo para ativar sua conta.
           </p>
 
           {message && <div className={styles.success}>{message}</div>}
@@ -154,7 +159,7 @@ export const VerifyPending: React.FC = () => {
                   fullWidth
                   onClick={handleBackToLogin}
                 >
-                  Ir para o login
+                  {t('actions.goToLogin')}
                 </Button>
               )}
 
@@ -166,7 +171,7 @@ export const VerifyPending: React.FC = () => {
                 disabled={isLoading || isVerifying}
                 loading={isLoading}
               >
-                Reenviar código
+                {t('verifyPending.resendCode')}
               </Button>
 
               <div className={styles.inlineLink}>
@@ -175,13 +180,13 @@ export const VerifyPending: React.FC = () => {
                   className={styles.footerLink}
                   onClick={handleBackToLogin}
                 >
-                  Voltar ao login
+                  {t('actions.backToLogin')}
                 </button>
               </div>
             </div>
 
           <div className={styles.footer}>
-            <span>Não recebeu o email? Verifique sua pasta de spam.</span>
+            <span>{t('verifyPending.spamHint')}</span>
           </div>
         </div>
       </div>

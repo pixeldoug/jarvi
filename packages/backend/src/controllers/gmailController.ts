@@ -13,6 +13,7 @@ import {
 } from '../services/gmailService';
 import { analyzeEmails } from '../services/gmailAnalysisService';
 import { getIO, hasIO } from '../utils/ioManager';
+import { sendError } from '../i18n/http';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -87,14 +88,14 @@ const emitPendingTaskCreated = (userId: string, pendingTaskId: string): void => 
 export const gmailResetProcessed = async (req: Request, res: Response): Promise<void> => {
   try {
     if (!req.user?.id) {
-      res.status(401).json({ error: 'Not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
     await clearProcessedEmails(req.user.id);
     res.json({ success: true });
   } catch (error) {
     console.error('[gmailController] resetProcessed error:', error);
-    res.status(500).json({ error: 'Failed to reset processed emails' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -209,7 +210,7 @@ export const openGmailHandoff = (sealed: unknown): GmailHandoff | null => {
 export const gmailConnect = (req: Request, res: Response): void => {
   try {
     if (!req.user?.id) {
-      res.status(401).json({ error: 'Not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -228,7 +229,7 @@ export const gmailConnect = (req: Request, res: Response): void => {
     res.json({ url: authUrl });
   } catch (error) {
     console.error('[gmailController] connect error:', error);
-    res.status(500).json({ error: 'Failed to generate Gmail auth URL' });
+    sendError(res, req, 500, 'GMAIL_CONNECT_FAILED', 'errors.gmail.connectFailed');
   }
 };
 
@@ -281,13 +282,13 @@ export const gmailCallback = async (req: Request, res: Response): Promise<void> 
 export const gmailComplete = async (req: Request, res: Response): Promise<void> => {
   try {
     if (!req.user?.id) {
-      res.status(401).json({ error: 'Not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     const handoff = openGmailHandoff((req.body ?? {}).handoff);
     if (!handoff) {
-      res.status(400).json({ error: 'invalid_handoff' });
+      sendError(res, req, 400, 'INVALID_HANDOFF', 'errors.gmail.invalidHandoff');
       return;
     }
 
@@ -297,7 +298,7 @@ export const gmailComplete = async (req: Request, res: Response): Promise<void> 
       createOAuth2Client()
         .revokeToken(handoff.rt)
         .catch((error) => console.error('[gmailController] revoke after mismatch failed:', error));
-      res.status(403).json({ error: 'account_mismatch' });
+      sendError(res, req, 403, 'ACCOUNT_MISMATCH', 'errors.gmail.accountMismatch');
       return;
     }
 
@@ -309,7 +310,7 @@ export const gmailComplete = async (req: Request, res: Response): Promise<void> 
     res.json({ success: true });
   } catch (error) {
     console.error('[gmailController] complete error:', error);
-    res.status(500).json({ error: 'Failed to complete Gmail OAuth' });
+    sendError(res, req, 500, 'GMAIL_COMPLETE_FAILED', 'errors.gmail.completeFailed');
   }
 };
 
@@ -320,7 +321,7 @@ export const gmailComplete = async (req: Request, res: Response): Promise<void> 
 export const gmailDisconnect = async (req: Request, res: Response): Promise<void> => {
   try {
     if (!req.user?.id) {
-      res.status(401).json({ error: 'Not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -328,7 +329,7 @@ export const gmailDisconnect = async (req: Request, res: Response): Promise<void
     res.json({ success: true });
   } catch (error) {
     console.error('[gmailController] disconnect error:', error);
-    res.status(500).json({ error: 'Failed to disconnect Gmail' });
+    sendError(res, req, 500, 'GMAIL_DISCONNECT_FAILED', 'errors.gmail.disconnectFailed');
   }
 };
 
@@ -339,7 +340,7 @@ export const gmailDisconnect = async (req: Request, res: Response): Promise<void
 export const gmailStatus = async (req: Request, res: Response): Promise<void> => {
   try {
     if (!req.user?.id) {
-      res.status(401).json({ error: 'Not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -347,7 +348,7 @@ export const gmailStatus = async (req: Request, res: Response): Promise<void> =>
     res.json({ connected: tokens !== null });
   } catch (error) {
     console.error('[gmailController] status error:', error);
-    res.status(500).json({ error: 'Failed to get Gmail status' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -358,14 +359,14 @@ export const gmailStatus = async (req: Request, res: Response): Promise<void> =>
 export const gmailSyncNow = async (req: Request, res: Response): Promise<void> => {
   try {
     if (!req.user?.id) {
-      res.status(401).json({ error: 'Not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     const userId = req.user.id;
     const tokens = await getGmailTokens(userId);
     if (!tokens) {
-      res.status(400).json({ error: 'Gmail not connected' });
+      sendError(res, req, 400, 'GMAIL_NOT_CONNECTED', 'errors.gmail.notConnected');
       return;
     }
 
@@ -375,7 +376,7 @@ export const gmailSyncNow = async (req: Request, res: Response): Promise<void> =
       return;
     }
 
-    const results = await analyzeEmails(emails);
+    const results = await analyzeEmails(emails, { locale: req.locale });
     let created = 0;
     const successfullyAnalyzedIds: string[] = [];
 
@@ -405,6 +406,6 @@ export const gmailSyncNow = async (req: Request, res: Response): Promise<void> =
     res.json({ created, analyzed: emails.length });
   } catch (error) {
     console.error('[gmailController] syncNow error:', error);
-    res.status(500).json({ error: 'Failed to sync Gmail emails' });
+    sendError(res, req, 500, 'GMAIL_SYNC_FAILED', 'errors.gmail.syncFailed');
   }
 };

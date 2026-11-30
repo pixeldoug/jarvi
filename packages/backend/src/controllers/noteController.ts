@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { planLimitBody, reserveQuota, type UsageHold } from '../services/planService';
 import * as noteService from '../services/noteService';
 import { isValidStepId } from '../services/noteTasks';
 import {
@@ -11,11 +12,47 @@ import {
   type NotePatch,
 } from '../services/noteService';
 import { isSafeAttachmentUrl } from '../utils/attachmentUrl';
+import { sendError } from '../i18n/http';
+import type { TranslationKey } from '../i18n';
 
 // ---------------------------------------------------------------------------
 // Notas — JSON contract in services/noteService.ts (mirrored by the web's
-// lib/notesApi.ts). Errors are `{ error: <code> }`.
+// lib/notesApi.ts). Errors are `{ error: <message in the request language>,
+// code: <UPPER_SNAKE code> }` (docs/decisions/0005-i18n.md); the code is the
+// former snake_case `error` upper-cased (content_too_large -> CONTENT_TOO_LARGE).
 // ---------------------------------------------------------------------------
+
+const NOTE_ERROR_KEYS = {
+  not_found: 'errors.notes.notFound',
+  forbidden: 'errors.forbidden',
+  invalid_title: 'errors.notes.invalidTitle',
+  title_too_long: 'errors.notes.titleTooLong',
+  invalid_category: 'errors.notes.invalidCategory',
+  category_too_long: 'errors.notes.categoryTooLong',
+  invalid_note_date: 'errors.notes.invalidNoteDate',
+  invalid_content: 'errors.notes.invalidContent',
+  content_too_large: 'errors.notes.contentTooLarge',
+  invalid_attachment: 'errors.notes.invalidAttachment',
+  invalid_summary: 'errors.notes.invalidSummary',
+  summary_too_large: 'errors.notes.summaryTooLarge',
+  create_failed: 'errors.notes.createFailed',
+  no_changes: 'errors.noChanges',
+  invalid_segment_id: 'errors.notes.invalidSegmentId',
+  invalid_mime_type: 'errors.notes.invalidMimeType',
+  invalid_audio: 'errors.notes.invalidAudio',
+  audio_too_large: 'errors.notes.audioTooLarge',
+  transcription_failed: 'errors.notes.transcriptionFailed',
+  summary_failed: 'errors.notes.summaryFailed',
+  empty_note: 'errors.notes.emptyNote',
+  invalid_items: 'errors.notes.invalidItems',
+  invalid_pinned: 'errors.notes.invalidPinned',
+  invalid_review: 'errors.notes.invalidReview',
+} satisfies Record<string, TranslationKey>;
+
+type NoteErrorCode = keyof typeof NOTE_ERROR_KEYS;
+
+const sendNoteError = (req: Request, res: Response, status: number, code: NoteErrorCode): void =>
+  sendError(res, req, status, code.toUpperCase(), NOTE_ERROR_KEYS[code]);
 
 const MAX_NOTE_ID_LENGTH = 64;
 /** A base64 string longer than this decodes to more than the audio limit. */
@@ -23,7 +60,7 @@ const MAX_AUDIO_BASE64_LENGTH = Math.ceil(NOTE_AUDIO_MAX_BYTES / 3) * 4 + 4;
 const MAX_SEGMENT_DURATION_MS = 60 * 60 * 1000;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-type FieldError = { status: number; error: string };
+type FieldError = { status: number; error: NoteErrorCode };
 
 const isTooLarge = (value: string): boolean => Buffer.byteLength(value, 'utf8') > NOTE_BODY_MAX_BYTES;
 
@@ -150,13 +187,13 @@ async function requireNoteAccess(
 ): Promise<{ noteId: string; userId: string; access: NoteAccessLevel } | null> {
   const userId = req.user?.id;
   if (!userId) {
-    res.status(401).json({ error: 'User not authenticated' });
+    sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
     return null;
   }
   const noteId = readNoteId(req);
   const access = noteId ? await noteService.getNoteAccess(noteId, userId) : null;
   if (!noteId || !access) {
-    res.status(404).json({ error: 'not_found' });
+    sendNoteError(req, res, 404, 'not_found');
     return null;
   }
   const allowed =
@@ -164,7 +201,7 @@ async function requireNoteAccess(
     (need === 'write' && noteService.canWriteNote(access)) ||
     (need === 'owner' && access === 'owner');
   if (!allowed) {
-    res.status(403).json({ error: 'forbidden' });
+    sendNoteError(req, res, 403, 'forbidden');
     return null;
   }
   return { noteId, userId, access };
@@ -176,13 +213,13 @@ export const getNotes = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
     res.json(await noteService.listNotes(userId));
   } catch (error) {
     console.error('Error fetching notes:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -190,7 +227,7 @@ export const createNote = async (req: Request, res: Response): Promise<void> => 
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -199,7 +236,7 @@ export const createNote = async (req: Request, res: Response): Promise<void> => 
       (title !== undefined ? validateTitle(title) : null) ||
       (content !== undefined ? validateContent(content) : null);
     if (invalid) {
-      res.status(invalid.status).json({ error: invalid.error });
+      sendNoteError(req, res, invalid.status, invalid.error);
       return;
     }
 
@@ -210,7 +247,7 @@ export const createNote = async (req: Request, res: Response): Promise<void> => 
     res.status(201).json(note);
   } catch (error) {
     console.error('Error creating note:', error);
-    res.status(500).json({ error: 'Failed to create note' });
+    sendNoteError(req, res, 500, 'create_failed');
   }
 };
 
@@ -220,13 +257,13 @@ export const getNote = async (req: Request, res: Response): Promise<void> => {
     if (!ctx) return;
     const note = await noteService.getNoteDetail(ctx.noteId, ctx.access, ctx.userId);
     if (!note) {
-      res.status(404).json({ error: 'not_found' });
+      sendNoteError(req, res, 404, 'not_found');
       return;
     }
     res.json(note);
   } catch (error) {
     console.error('Error fetching note:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -257,11 +294,11 @@ export const patchNote = async (req: Request, res: Response): Promise<void> => {
       patch.note_date = body.note_date as string | null;
     }
     if (invalid) {
-      res.status(invalid.status).json({ error: invalid.error });
+      sendNoteError(req, res, invalid.status, invalid.error);
       return;
     }
     if (Object.keys(patch).length === 0) {
-      res.status(400).json({ error: 'no_changes' });
+      sendNoteError(req, res, 400, 'no_changes');
       return;
     }
 
@@ -271,13 +308,13 @@ export const patchNote = async (req: Request, res: Response): Promise<void> => {
 
     const result = await noteService.updateNote(ctx.noteId, patch);
     if (!result) {
-      res.status(404).json({ error: 'not_found' });
+      sendNoteError(req, res, 404, 'not_found');
       return;
     }
     res.json(result);
   } catch (error) {
     console.error('Error updating note:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -289,11 +326,12 @@ export const deleteNote = async (req: Request, res: Response): Promise<void> => 
     res.json({ id: ctx.noteId });
   } catch (error) {
     console.error('Error deleting note:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
 export const createNoteTranscription = async (req: Request, res: Response): Promise<void> => {
+  let hold: UsageHold | null = null;
   try {
     const { audio, mimeType, recordedAt, durationMs, segmentId } = (req.body ?? {}) as Record<
       string,
@@ -303,34 +341,44 @@ export const createNoteTranscription = async (req: Request, res: Response): Prom
     // Optional client id of the segment: a retried upload reuses it, so the
     // server returns the stored segment instead of appending a duplicate.
     if (segmentId !== undefined && (typeof segmentId !== 'string' || !UUID_PATTERN.test(segmentId))) {
-      res.status(400).json({ error: 'invalid_segment_id' });
+      sendNoteError(req, res, 400, 'invalid_segment_id');
       return;
     }
 
     if (typeof mimeType !== 'string' || !mimeType.toLowerCase().startsWith('audio/')) {
-      res.status(400).json({ error: 'invalid_mime_type' });
+      sendNoteError(req, res, 400, 'invalid_mime_type');
       return;
     }
     if (typeof audio !== 'string' || audio.length === 0) {
-      res.status(400).json({ error: 'invalid_audio' });
+      sendNoteError(req, res, 400, 'invalid_audio');
       return;
     }
     if (audio.length > MAX_AUDIO_BASE64_LENGTH) {
-      res.status(413).json({ error: 'audio_too_large' });
+      sendNoteError(req, res, 413, 'audio_too_large');
       return;
     }
     const buffer = Buffer.from(audio, 'base64');
     if (buffer.length === 0) {
-      res.status(400).json({ error: 'invalid_audio' });
+      sendNoteError(req, res, 400, 'invalid_audio');
       return;
     }
     if (buffer.length > NOTE_AUDIO_MAX_BYTES) {
-      res.status(413).json({ error: 'audio_too_large' });
+      sendNoteError(req, res, 413, 'audio_too_large');
       return;
     }
 
     const ctx = await requireNoteAccess(req, res, 'write');
     if (!ctx) return;
+
+    // Grátis: a recording counts once, on the note's first transcribed segment.
+    const firstSegment = !(await noteService.noteHasTranscript(ctx.noteId));
+    if (firstSegment) {
+      hold = await reserveQuota(ctx.userId, 'recording');
+      if (!hold.check.allowed) {
+        res.status(403).json(planLimitBody('recording', hold.check, req.locale));
+        return;
+      }
+    }
 
     // Wall-clock start of the segment as the browser saw it; never lose the
     // audio over a bad timestamp.
@@ -355,12 +403,13 @@ export const createNoteTranscription = async (req: Request, res: Response): Prom
           mimeType,
           recordedAt: recordedAtIso,
           durationMs: duration,
+          locale: req.locale,
         },
         telemetryFor(req),
       );
     } catch (error) {
       console.error('Note transcription failed:', error);
-      res.status(502).json({ error: 'transcription_failed' });
+      sendNoteError(req, res, 502, 'transcription_failed');
       return;
     }
 
@@ -368,10 +417,13 @@ export const createNoteTranscription = async (req: Request, res: Response): Prom
       res.status(200).json({ segment: null });
       return;
     }
+    if (hold) await hold.commit([ctx.noteId]);
     res.status(201).json({ segment });
   } catch (error) {
     console.error('Error saving note transcription:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
+  } finally {
+    await hold?.release();
   }
 };
 
@@ -382,49 +434,65 @@ export const createNoteSummary = async (req: Request, res: Response): Promise<vo
 
     let result: Awaited<ReturnType<typeof noteService.generateNoteSummary>>;
     try {
-      result = await noteService.generateNoteSummary(ctx.noteId, telemetryFor(req));
+      result = await noteService.generateNoteSummary(ctx.noteId, telemetryFor(req), undefined, req.locale);
     } catch (error) {
       console.error('Note summary failed:', error);
-      res.status(502).json({ error: 'summary_failed' });
+      sendNoteError(req, res, 502, 'summary_failed');
       return;
     }
 
     if (result === 'empty') {
-      res.status(422).json({ error: 'empty_note' });
+      sendNoteError(req, res, 422, 'empty_note');
       return;
     }
     if (!result) {
-      res.status(404).json({ error: 'not_found' });
+      sendNoteError(req, res, 404, 'not_found');
       return;
     }
     res.json(result);
   } catch (error) {
     console.error('Error generating note summary:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
 /** The summary's next steps → tasks of the caller (`201 { tasks }`, same order). */
 export const createNoteTasks = async (req: Request, res: Response): Promise<void> => {
+  let hold: UsageHold | null = null;
   try {
     const steps = readTaskItems((req.body ?? {}).items);
     if (!steps) {
-      res.status(400).json({ error: 'invalid_items' });
+      sendNoteError(req, res, 400, 'invalid_items');
       return;
     }
 
     const ctx = await requireNoteAccess(req, res, 'write');
     if (!ctx) return;
 
-    const tasks = await noteService.createTasksFromNote(ctx.noteId, ctx.userId, steps, req.user?.email ?? '');
+    // Grátis: each step that becomes a new task counts (a link to a task the
+    // user already has does not).
+    const newTasks = steps.filter((step) => !step.linkTaskId).length;
+    if (newTasks > 0) {
+      hold = await reserveQuota(ctx.userId, 'task', newTasks);
+      if (!hold.check.allowed) {
+        res.status(403).json(planLimitBody('task', hold.check, req.locale));
+        return;
+      }
+    }
+
+    const tasks = await noteService.createTasksFromNote(ctx.noteId, ctx.userId, steps, req.user?.email ?? '', req.locale);
     if (!tasks) {
-      res.status(404).json({ error: 'not_found' });
+      sendNoteError(req, res, 404, 'not_found');
       return;
     }
+    const createdIds = tasks.filter((task) => task.status === 'created' && task.id).map((task) => task.id as string);
+    if (hold) await hold.commit(createdIds);
     res.status(201).json({ tasks });
   } catch (error) {
     console.error('Error creating tasks from note:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
+  } finally {
+    await hold?.release();
   }
 };
 
@@ -456,7 +524,7 @@ export const pinNote = async (req: Request, res: Response): Promise<void> => {
   try {
     const pinned = (req.body ?? {}).pinned;
     if (typeof pinned !== 'boolean') {
-      res.status(400).json({ error: 'invalid_pinned' });
+      sendNoteError(req, res, 400, 'invalid_pinned');
       return;
     }
     // Any reader may pin: the pin is theirs.
@@ -466,7 +534,7 @@ export const pinNote = async (req: Request, res: Response): Promise<void> => {
     res.json({ pinned_at: pinnedAt });
   } catch (error) {
     console.error('Error pinning a note:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -479,7 +547,7 @@ export const reviewNoteStep = async (req: Request, res: Response): Promise<void>
     const stepId = req.params.stepId;
     const decision = (req.body ?? {}).decision;
     if (!isValidStepId(stepId) || (decision !== 'same' && decision !== 'distinct')) {
-      res.status(400).json({ error: 'invalid_review' });
+      sendNoteError(req, res, 400, 'invalid_review');
       return;
     }
 
@@ -488,12 +556,12 @@ export const reviewNoteStep = async (req: Request, res: Response): Promise<void>
 
     const result = await noteService.resolveStepReview(ctx.noteId, ctx.userId, stepId, decision);
     if (!result) {
-      res.status(404).json({ error: 'not_found' });
+      sendNoteError(req, res, 404, 'not_found');
       return;
     }
     res.json(result);
   } catch (error) {
     console.error('Error reviewing a note step:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };

@@ -4,10 +4,11 @@
     "monthly": "Monthly",
     "annual": "Annual",
     "lifetime": "Lifetime",
-    "trialDays_one": "Trial: {{count}} day left",
-    "trialDays_other": "Trial: {{count}} days left",
+    "trialDays_one": "Pro: {{count}} trial day left",
+    "trialDays_other": "Pro: {{count}} trial days left",
     "pastDue": "Payment past due",
-    "none": "No plan"
+    "none": "No plan",
+    "free": "Free"
   },
   "trialExpired": {
     "title": "Your free trial has ended",

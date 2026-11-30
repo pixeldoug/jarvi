@@ -9,7 +9,9 @@
 
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import { X } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import styles from './Sonner.module.css';
+import { planRefusedRecently } from '../../../lib/plans';
 
 // ============================================================================
 // TYPES
@@ -172,6 +174,7 @@ interface ToastItemProps {
 }
 
 const ToastItem: React.FC<ToastItemProps> = ({ toast, onDismiss }) => {
+  const { t } = useTranslation();
   const [animationState, setAnimationState] = useState<'entering' | 'visible' | 'leaving'>('entering');
   const [progress, setProgress] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
@@ -301,7 +304,7 @@ const ToastItem: React.FC<ToastItemProps> = ({ toast, onDismiss }) => {
         type="button"
         className={styles.closeButton}
         onClick={handleDismiss}
-        aria-label="Fechar"
+        aria-label={t('actions.close')}
       >
         <X className={styles.closeIcon} weight="regular" />
       </button>
@@ -349,6 +352,9 @@ export const toast = {
     }
   },
   error: (title: string, options?: LegacyToastOptions) => {
+    // A Grátis limit or a Pro feature already opened the upgrade dialog,
+    // which says what happened: skip the generic "couldn't …" error.
+    if (planRefusedRecently()) return;
     if (globalToast) {
       const label = options?.description || title;
       globalToast({

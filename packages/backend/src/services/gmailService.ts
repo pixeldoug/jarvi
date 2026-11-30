@@ -2,6 +2,7 @@ import { google } from 'googleapis';
 import { OAuth2Client } from 'google-auth-library';
 import { v4 as uuidv4 } from 'uuid';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
+import { getUserLocale, t } from '../i18n';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -402,6 +403,9 @@ export const fetchRecentEmails = async (
 
   if (messages.length === 0) return [];
 
+  // Fallback subject reaches the AI and the pending-task context: user's language.
+  const noSubject = t(await getUserLocale(userId), 'notifications.gmail.noSubject');
+
   const emails: GmailEmail[] = [];
 
   for (const msg of messages) {
@@ -414,7 +418,7 @@ export const fetchRecentEmails = async (
       });
 
       const headers = detail.data.payload?.headers ?? [];
-      const subject = getHeader(headers, 'subject') || '(sem assunto)';
+      const subject = getHeader(headers, 'subject') || noSubject;
       const from = getHeader(headers, 'from');
       const date = getHeader(headers, 'date');
       const body = extractBody(detail.data.payload);

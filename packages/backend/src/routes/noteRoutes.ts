@@ -1,7 +1,7 @@
 import { Router, Request } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { authenticateToken } from '../middleware/auth';
-import { requireActiveSubscription } from '../middleware/requireSubscription';
+import { enforceQuota } from '../middleware/requireSubscription';
 import {
   createNote,
   createNoteSummary,
@@ -15,24 +15,28 @@ import {
   pinNote,
   reviewNoteStep,
 } from '../controllers/noteController';
+import { localizedError } from '../i18n/http';
 
 const router = Router();
 
-// Todas as rotas de notas requerem autenticação e assinatura ativa
+// Todas as rotas de notas requerem autenticação (o Grátis conta notas e gravações)
 router.use(authenticateToken);
-router.use(requireActiveSubscription);
 
 // Per-user limits for the OpenAI-backed routes. They run after
 // authenticateToken, so `req.user` is set (unlike the IP-keyed aiLimiter).
 const userKey = (req: Request): string =>
   req.user?.id || (req.ip ? ipKeyGenerator(req.ip) : 'unknown');
 
+// `{ error: <localized>, code: 'RATE_LIMITED' }` in the request language.
+const aiRateLimited = (req: Request) => localizedError(req, 'RATE_LIMITED', 'errors.rateLimited');
+const rateLimited = (req: Request) => localizedError(req, 'RATE_LIMITED', 'errors.tooManyRequests');
+
 // ~30 s segments → 2/min while recording; headroom for retries.
 const transcriptionLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 40,
   keyGenerator: userKey,
-  message: { error: 'rate_limited' },
+  message: aiRateLimited,
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -41,7 +45,7 @@ const summaryLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 10,
   keyGenerator: userKey,
-  message: { error: 'rate_limited' },
+  message: aiRateLimited,
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -61,13 +65,13 @@ const tasksLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 20,
   keyGenerator: userKey,
-  message: { error: 'rate_limited' },
+  message: rateLimited,
   standardHeaders: true,
   legacyHeaders: false,
 });
 
 // Rotas CRUD para notas
-router.post('/', createNote);
+router.post('/', enforceQuota('note'), createNote);
 router.get('/', getNotes);
 // `GET /api/notes/shared` belongs to noteShareRoutes (mounted later on /api).
 router.get(

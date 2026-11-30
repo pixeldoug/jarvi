@@ -7,6 +7,7 @@
 
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { LockKey } from '@phosphor-icons/react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Dialog, PasswordInput, toast } from '../../../../ui';
@@ -23,6 +24,8 @@ export interface ChangePasswordDialogProps {
 }
 
 export function ChangePasswordDialog({ isOpen, onClose }: ChangePasswordDialogProps) {
+  const { t } = useTranslation('account');
+  const { t: tc } = useTranslation('common');
   const { token, user } = useAuth();
   const navigate = useNavigate();
 
@@ -49,15 +52,15 @@ export function ChangePasswordDialog({ isOpen, onClose }: ChangePasswordDialogPr
     setError('');
 
     if (newPassword.length < 8) {
-      setError('A nova senha precisa ter ao menos 8 caracteres.');
+      setError(t('password.newMinLength'));
       return;
     }
     if (newPassword !== confirmPassword) {
-      setError('As senhas não coincidem.');
+      setError(t('password.mismatch'));
       return;
     }
     if (passwordStrength < 2) {
-      setError('Escolha uma senha mais forte.');
+      setError(t('password.tooWeak'));
       return;
     }
 
@@ -72,11 +75,11 @@ export function ChangePasswordDialog({ isOpen, onClose }: ChangePasswordDialogPr
         body: JSON.stringify({ currentPassword, newPassword }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Erro ao atualizar senha.');
-      toast.success('Senha atualizada com sucesso!');
+      if (!response.ok) throw new Error(data.error || t('changePassword.error'));
+      toast.success(t('changePassword.success'));
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao atualizar senha.');
+      setError(err instanceof Error ? err.message : t('changePassword.error'));
     } finally {
       setIsSubmitting(false);
     }
@@ -96,9 +99,9 @@ export function ChangePasswordDialog({ isOpen, onClose }: ChangePasswordDialogPr
         </div>
 
         <div className={styles.textBlock}>
-          <h2 className={styles.title}>Alterar senha</h2>
+          <h2 className={styles.title}>{t('changePassword.title')}</h2>
           <p className={styles.description}>
-            Digite sua senha atual e escolha uma nova senha para {user?.email}.
+            {t('changePassword.description', { email: user?.email ?? '' })}
           </p>
         </div>
 
@@ -107,12 +110,12 @@ export function ChangePasswordDialog({ isOpen, onClose }: ChangePasswordDialogPr
             <PasswordInput
               id="change-password-current"
               name="currentPassword"
-              label="Senha atual"
+              label={t('changePassword.currentLabel')}
               autoComplete="current-password"
               required
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
-              placeholder="Digite sua senha atual"
+              placeholder={t('changePassword.currentPlaceholder')}
             />
             <button
               type="button"
@@ -122,33 +125,33 @@ export function ChangePasswordDialog({ isOpen, onClose }: ChangePasswordDialogPr
                 navigate(FORGOT_PASSWORD_PATH);
               }}
             >
-              Esqueceu sua senha?
+              {t('changePassword.forgot')}
             </button>
           </div>
           <PasswordInput
             id="change-password-new"
             name="newPassword"
-            label="Nova senha"
+            label={t('changePassword.newLabel')}
             autoComplete="new-password"
             required
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
-            placeholder="Digite a nova senha"
+            placeholder={t('changePassword.newPlaceholder')}
             showStrengthMeter
             minStrength={2}
             onStrengthChange={setPasswordStrength}
-            helperText="Mínimo de 8 caracteres"
+            helperText={t('password.helper')}
             userInputs={user ? [user.email, user.name] : []}
           />
           <PasswordInput
             id="change-password-confirm"
             name="confirmPassword"
-            label="Confirmar nova senha"
+            label={t('changePassword.confirmLabel')}
             autoComplete="new-password"
             required
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
-            placeholder="Repita a nova senha"
+            placeholder={t('changePassword.confirmPlaceholder')}
           />
         </div>
 
@@ -161,7 +164,7 @@ export function ChangePasswordDialog({ isOpen, onClose }: ChangePasswordDialogPr
             onClick={onClose}
             disabled={isSubmitting}
           >
-            Cancelar
+            {tc('actions.cancel')}
           </Button>
           <Button
             type="submit"
@@ -169,7 +172,7 @@ export function ChangePasswordDialog({ isOpen, onClose }: ChangePasswordDialogPr
             loading={isSubmitting}
             disabled={isSubmitting}
           >
-            Salvar senha
+            {t('changePassword.submit')}
           </Button>
         </div>
       </form>

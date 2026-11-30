@@ -1,0 +1,261 @@
+/* Values from Figma node 391:24258 (656 × 620). The window stretches with the
+   frame, so narrower screens wrap the text instead of scaling a picture. */
+
+.frame {
+  position: relative;
+  width: 100%;
+  max-width: 656px;
+  height: 620px;
+  overflow: hidden;
+  border-radius: 24px;
+  background: linear-gradient(128.43deg, #f5f1ff 14.286%, #ece5ff 53.571%, #dcd0ff 85.714%);
+  isolation: isolate;
+}
+
+.glowLeft,
+.glowRight,
+.background {
+  position: absolute;
+  display: block;
+  max-width: none;
+  pointer-events: none;
+}
+
+.glowLeft {
+  left: -200px;
+  top: 180px;
+  width: 520px;
+  height: 460px;
+}
+
+.glowRight {
+  left: 390px;
+  top: 40px;
+  width: 480px;
+  height: 580px;
+}
+
+.background {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.window {
+  position: absolute;
+  top: 36px;
+  left: 36px;
+  right: 34px;
+  height: 588px;
+  display: flex;
+  overflow: hidden;
+  border: 1px solid #e8eaed;
+  border-radius: 20px 20px 0 0;
+  background: #fbfbfc;
+  box-shadow: 0 16px 40px -8px rgba(42, 26, 107, 0.1);
+  color: #030712;
+  font-weight: 500;
+}
+
+.sidebar {
+  display: flex;
+  flex: 0 0 58px;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+  padding-top: 24px;
+  border-right: 1px solid #e8eaed;
+}
+
+.logo {
+  display: block;
+}
+
+.sidebarItems {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 18px;
+}
+
+.sidebarItems span {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: #edeef1;
+}
+
+.conversation {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  padding: 32px 32px 28px;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.conversation p {
+  margin: 0;
+}
+
+.userRow {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.userBubble {
+  width: min(372px, 100%);
+  padding: 16px 24px 18px 16px;
+  border-radius: 22px;
+  background: #edeef1;
+  text-align: right;
+}
+
+.conversation .answer {
+  margin-top: 24px;
+}
+
+.conversation .tasksTitle {
+  margin-top: 18px;
+  font-weight: 600;
+}
+
+.tasks {
+  margin: 12px 0 0;
+  padding: 4px 16px;
+  list-style: none;
+  border: 1px solid #e5e7eb;
+  border-radius: 16px;
+  background: #fff;
+}
+
+.tasks li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.tasks li + li {
+  border-top: 1px solid #edeef1;
+}
+
+.tasks img {
+  flex-shrink: 0;
+}
+
+.conversation .question {
+  margin-top: 14px;
+}
+
+.actions {
+  display: flex;
+  gap: 18px;
+  margin-top: 56px;
+  margin-bottom: 24px;
+}
+
+.composer {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: auto;
+  padding: 10px 10px 10px 20px;
+  border: 1px solid #ececef;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 6px 18px rgba(27, 19, 64, 0.1);
+}
+
+.composer img {
+  flex-shrink: 0;
+}
+
+.placeholder {
+  flex: 1 0 0;
+  min-width: 0;
+  overflow: hidden;
+  color: #6b707d;
+  font-size: 15px;
+  line-height: 22px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.voice {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid #e5e6ea;
+  border-radius: 999px;
+}
+
+/* Phone: tighter frame so the chat still reads at 343px. */
+@media (max-width: 720px) {
+  .frame {
+    height: 560px;
+  }
+
+  .window {
+    top: 20px;
+    left: 20px;
+    right: 20px;
+  }
+
+  .sidebar {
+    flex-basis: 44px;
+    padding-top: 18px;
+  }
+
+  .logo {
+    width: 24px;
+    height: 24px;
+  }
+
+  .sidebarItems span {
+    width: 18px;
+    height: 18px;
+  }
+
+  .conversation {
+    padding: 20px 16px 24px;
+    font-size: 14px;
+    line-height: 21px;
+  }
+
+  .userBubble {
+    padding: 12px 16px 14px 12px;
+    border-radius: 18px;
+  }
+
+  .tasks {
+    padding: 2px 12px;
+  }
+
+  .tasks li {
+    gap: 10px;
+    padding: 10px 0;
+    font-size: 13px;
+    line-height: 19px;
+  }
+
+  .actions {
+    gap: 14px;
+    margin-top: 24px;
+  }
+
+  .composer {
+    gap: 10px;
+    padding-left: 14px;
+  }
+
+  .placeholder {
+    font-size: 14px;
+  }
+}

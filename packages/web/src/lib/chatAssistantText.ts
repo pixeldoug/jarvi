@@ -1,11 +1,15 @@
+/*
+ * The reply is in the user's language (pt-BR or en-US), so the openers and
+ * confirmation phrases below list both.
+ */
 const RESTART_LEAD =
-  /^(entendi|claro|beleza|certo|ok|pronto)[,.]?\s+/i;
+  /^(entendi|claro|beleza|certo|ok|pronto|got it|sure|okay|alright|all set|done)[,.]?\s+/i;
 const CONFIRMATION =
-  /já deixei|organizei pra você|organizei para você|pra não cair no esquecimento|para não cair no esquecimento|tarefa pronta/i;
+  /já deixei|organizei pra você|organizei para você|pra não cair no esquecimento|para não cair no esquecimento|tarefa pronta|i['’]ve (?:already )?(?:set|organized|added|put|saved)|so (?:it|you) (?:doesn['’]t|won['’]t|don['’]t) (?:slip|get lost|forget)|task(?: is)? ready/i;
 
 function splitBlocks(text: string): string[] {
   return text
-    .replace(/([.!?])(?=(?:Entendi|Claro|Beleza|Certo|Ok)[,.]?\s)/g, '$1\n\n')
+    .replace(/([.!?])(?=(?:Entendi|Claro|Beleza|Certo|Ok|Got it|Sure|Okay|Alright)[,.]?\s)/g, '$1\n\n')
     .split(/\n{2,}/)
     .map((block) => block.trim())
     .filter(Boolean);

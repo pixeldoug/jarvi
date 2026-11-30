@@ -1,0 +1,121 @@
+{
+  "panel": {
+    "headerConversation": "Conversa",
+    "greetingWithName": "Oi, {{name}}!",
+    "greeting": "Oi!",
+    "greetingQuestion": "Como posso te ajudar?",
+    "subtitleNote": "Pergunte algo sobre esta nota:",
+    "subtitleIdeas": "Algumas ideias do que posso fazer:",
+    "dropToAttach": "Solte para anexar",
+    "attachFile": "Anexar arquivo",
+    "previewAttachment": "Visualizar {{name}}",
+    "removeAttachment": "Remover {{name}}"
+  },
+  "composer": {
+    "placeholder": "Como posso te ajudar?",
+    "otherDate": "Ou digite outra data...",
+    "otherTime": "Ou digite outro horário...",
+    "otherReminder": "Ou digite outro lembrete (ex.: 2 horas antes)..."
+  },
+  "choice": {
+    "show": "Mostrar opções",
+    "collapse": "Recolher opções",
+    "dismiss": "Dispensar opções",
+    "groupLabel": "Opções",
+    "chooseDate": "Escolher data",
+    "chooseTime": "Escolher horário",
+    "pickedTime": "às {{time}}"
+  },
+  "skills": {
+    "task": {
+      "detail": "Detalhar tarefa",
+      "subtasks": "Dividir em subtarefas",
+      "improveDescription": "Melhorar descrição",
+      "spelling": "Revisar ortografia",
+      "suggestCategory": "Sugerir categoria"
+    },
+    "general": {
+      "planDay": "Planejar meu dia",
+      "whatNow": "O que fazer agora?",
+      "captureIdea": "Capturar ideia",
+      "amILate": "Estou atrasado?",
+      "summarizeWeek": "Resumir minha semana"
+    },
+    "note": {
+      "nextStepTasks": "Criar tarefas dos próximos passos",
+      "decisions": "Quais foram as decisões?",
+      "summarize": "Resumir em 3 tópicos",
+      "openItems": "O que ficou em aberto?"
+    }
+  },
+  "taskCard": {
+    "deleted": "Tarefa excluída",
+    "completed": "Tarefa concluída"
+  },
+  "thinking": {
+    "live": "Pensando…",
+    "done": "Pensamento",
+    "step": "Etapa {{step}}"
+  },
+  "stream": {
+    "preparing": "Preparando resposta…",
+    "connectionError": "Não foi possível conectar ao servidor.",
+    "optionsLine": "Opções: {{options}}",
+    "resume": "Continuar"
+  },
+  "history": {
+    "sectionLabel": "Chats",
+    "untitled": "Nova conversa",
+    "loading": "Carregando conversas",
+    "loadError": "Não foi possível carregar as conversas.",
+    "empty": "Suas conversas com a Jarvi aparecem aqui.",
+    "deleteChat": "Excluir conversa",
+    "showMenu": "Mostrar o menu",
+    "expand": "Expandir chats",
+    "lastUsed": {
+      "now": "agora",
+      "minutes_one": "há {{count}} min",
+      "minutes_other": "há {{count}} min",
+      "hours_one": "há {{count}} h",
+      "hours_other": "há {{count}} h",
+      "yesterday": "Ontem",
+      "days_one": "{{count}} dia",
+      "days_other": "{{count}} dias"
+    }
+  },
+  "deleteDialog": {
+    "title": "Excluir conversa?",
+    "description": "As mensagens desta conversa serão apagadas do seu histórico. As tarefas criadas nela continuam. Essa ação não pode ser desfeita.",
+    "deleted": "Conversa excluída",
+    "deleteError": "Não foi possível excluir a conversa."
+  },
+  "page": {
+    "notFoundTitle": "Conversa não encontrada",
+    "notFoundDescription": "Ela pode ter sido excluída.",
+    "loadError": "Não foi possível carregar a conversa.",
+    "taskDeleted": "Tarefa excluída com sucesso",
+    "taskRestored": "Tarefa restaurada",
+    "viewTask": "Visualizar"
+  },
+  "preview": {
+    "dateQuestion": "Quando você pretende fazer isso?",
+    "dateChoices": {
+      "today": "Hoje",
+      "tomorrow": "Amanhã",
+      "thisWeek": "Esta semana",
+      "notSure": "Ainda não sei"
+    },
+    "timeQuestion": "Qual horário?",
+    "timeChoices": {
+      "morning": "9h",
+      "afternoon": "14h",
+      "evening": "18h",
+      "noTime": "Sem horário"
+    },
+    "taskTitle": "Agendar dermatologista",
+    "userDateMessage": "agendar dermatologista",
+    "userTimeMessage": "Amanhã",
+    "createdReply": "Pronto, teste! Criei {{taskRef}}.\n\nDermatologista é daquelas coisas que a gente acaba empurrando, mas vou te ajudar a deixar isso andando.",
+    "updatedReply": "Pronto, atualizei a tarefa.\n\nBoa, já está no radar."
+  }
+}

@@ -281,6 +281,21 @@ const createTables = async (): Promise<void> => {
       PRIMARY KEY (note_id, wording)
     );`,
 
+    // Plans: what a Grátis user created this month, one row per item (task,
+    // note, recording = a note's audio, conversation). period = 'YYYY-MM'
+    // (UTC). Deleting the item removes its row, giving the slot back.
+    // See planService.
+    `CREATE TABLE IF NOT EXISTS plan_usage_items (
+      user_id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      item_id TEXT NOT NULL,
+      period TEXT NOT NULL,
+      created_at ${timestampType},
+      PRIMARY KEY (user_id, kind, item_id)
+    );`,
+    `CREATE INDEX IF NOT EXISTS idx_plan_usage_items_period ON plan_usage_items (user_id, period, kind);`,
+    `CREATE INDEX IF NOT EXISTS idx_plan_usage_items_item ON plan_usage_items (item_id);`,
+
     // Chats: the user's conversations with the agent on the web (chat panel
     // on Tarefas / Notas, Chats page), recorded by /api/ai/chat. `mode` +
     // task_id / note_id: the context of the latest turn. See chatHistoryService.
@@ -1500,6 +1515,14 @@ const runMigrations = async (): Promise<void> => {
           // Column already exists, ignore
         }
       }
+
+      // Migration: UI/message language (docs/decisions/0005-i18n.md). Existing
+      // rows get 'pt-BR' from the default, which is what they see today.
+      try {
+        await client.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS locale TEXT DEFAULT 'pt-BR'");
+      } catch (e) {
+        // Column already exists, ignore
+      }
     } finally {
       client.release();
     }
@@ -2054,6 +2077,14 @@ const runMigrations = async (): Promise<void> => {
       } catch (e) {
         // Column already exists, ignore
       }
+    }
+
+    // Migration: UI/message language (docs/decisions/0005-i18n.md) for SQLite.
+    // SQLite back-fills existing rows with the default ('pt-BR').
+    try {
+      await db.exec("ALTER TABLE users ADD COLUMN locale TEXT DEFAULT 'pt-BR'");
+    } catch (e) {
+      // Column already exists, ignore
     }
   }
 };

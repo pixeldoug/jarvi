@@ -1,8 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Calendar, Trash } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
+import type { Locale } from '@jarvi/shared';
 import { Card, Chip } from '../../components/ui';
 import { TaskCheckbox, TaskDatePicker } from '../../components/features/tasks';
-import { formatTaskDate, parseDateString } from '../../lib/utils';
+import { parseDateString } from '../../lib/utils';
+import { formatDate, formatTime, i18n, useLocale } from '../../i18n';
 import styles from './OnboardingTaskComposer.module.css';
 
 export interface OnboardingDraftTask {
@@ -40,12 +43,33 @@ export function createDraftTask(
   };
 }
 
-export function serializeDraftTasks(tasks: OnboardingDraftTask[]): string {
+/**
+ * "7 Jan, 09:00" / "Jan 7, 9:00 AM" (or just the day) in `locale`, default the
+ * current UI language. Null when there is no valid date.
+ */
+export function formatDraftDate(
+  dueDate: string | null,
+  time: string | null,
+  locale?: Locale,
+): string | null {
+  if (!dueDate) return null;
+  const date = formatDate(dueDate, 'dayMonth', locale);
+  if (!date) return null;
+  const clock = time?.trim() ? formatTime(time, 'clock', locale) : '';
+  return clock ? i18n.t('common:time.dateWithTime', { date, time: clock, lng: locale }) : date;
+}
+
+/**
+ * Plain-text list of the drafts, sent to the backend as `firstTasksText`. Dates
+ * are written in the user's current language, like the rest of the onboarding
+ * text the AI reads.
+ */
+export function serializeDraftTasks(tasks: OnboardingDraftTask[], locale?: Locale): string {
   return tasks
     .map((task) => {
       const title = task.title.trim();
       if (!title) return '';
-      const dateLabel = formatTaskDate(task.dueDate ?? undefined, task.time ?? undefined);
+      const dateLabel = formatDraftDate(task.dueDate, task.time, locale);
       return dateLabel ? `${title} (${dateLabel})` : title;
     })
     .filter(Boolean)
@@ -85,22 +109,28 @@ function TaskRow({
   onRemove?: () => void;
   simple?: boolean;
 }) {
+  const { t } = useTranslation('onboarding');
+  const locale = useLocale();
   const [showDatePicker, setShowDatePicker] = useState(false);
   const dateChipRef = useRef<HTMLDivElement>(null);
-  const dateLabel = formatTaskDate(dueDate ?? undefined, time ?? undefined);
+  const dateLabel = formatDraftDate(dueDate, time, locale);
 
   return (
     <div className={styles.row} data-skip-form-enter="true">
       <div className={styles.content}>
         {!simple && (
-          <TaskCheckbox checked={false} onChange={() => undefined} ariaLabel={`${title || 'Nova tarefa'} (rascunho)`} />
+          <TaskCheckbox
+            checked={false}
+            onChange={() => undefined}
+            ariaLabel={t('composer.draftAria', { title: title || t('composer.newTask') })}
+          />
         )}
         <div className={styles.titleGroup}>
           {!simple && (
             <>
               <div ref={dateChipRef} className={styles.chipWrap}>
                 <Chip
-                  label={dateLabel ?? 'Data'}
+                  label={dateLabel ?? t('composer.dateChip')}
                   icon={<Calendar size={16} weight="regular" />}
                   interactive
                   active={showDatePicker || Boolean(dueDate)}
@@ -136,7 +166,7 @@ function TaskRow({
         </div>
       </div>
       {onRemove && (
-        <button type="button" className={styles.removeButton} onClick={onRemove} aria-label="Remover tarefa">
+        <button type="button" className={styles.removeButton} onClick={onRemove} aria-label={t('composer.removeTask')}>
           <Trash size={16} />
         </button>
       )}
@@ -145,8 +175,9 @@ function TaskRow({
 }
 
 export function OnboardingTaskComposer({ tasks, onChange, mode = 'task' }: OnboardingTaskComposerProps) {
+  const { t } = useTranslation('onboarding');
   const simple = mode === 'idea';
-  const placeholder = 'Digite o que vier à mente...';
+  const placeholder = t('composer.placeholder');
   const [composerTitle, setComposerTitle] = useState('');
   const [composerDueDate, setComposerDueDate] = useState<string | null>(null);
   const [composerTime, setComposerTime] = useState<string | null>(null);

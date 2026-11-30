@@ -14,6 +14,7 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Plus } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import styles from './QuickTaskCreator.module.css';
 
 export interface QuickTaskCreatorProps {
@@ -34,6 +35,7 @@ export const QuickTaskCreator: React.FC<QuickTaskCreatorProps> = ({
   onQuickCreate,
   hasTasks = false,
 }) => {
+  const { t } = useTranslation('tasks');
   // Inicializar estado global se não existir
   if (!globalState.has(sectionId)) {
     globalState.set(sectionId, {
@@ -149,7 +151,7 @@ export const QuickTaskCreator: React.FC<QuickTaskCreatorProps> = ({
             onChange={handleTitleChange}
             onKeyDown={handleKeyDown}
             className={styles.input}
-            placeholder="Digite o título da tarefa..."
+            placeholder={t('quickCreator.placeholder')}
           />
         </form>
       ) : (
@@ -159,7 +161,7 @@ export const QuickTaskCreator: React.FC<QuickTaskCreatorProps> = ({
           </div>
           
           <span className={styles.label}>
-            Nova Tarefa
+            {t('quickCreator.label')}
           </span>
         </div>
       )}

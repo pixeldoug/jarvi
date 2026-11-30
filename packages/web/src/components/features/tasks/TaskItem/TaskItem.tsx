@@ -11,12 +11,14 @@
 import React, { useState, useRef, useLayoutEffect, memo, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { Task } from '../../../../contexts/TaskContext';
 import { Chip, Dropdown, ListItem } from '../../../ui';
 import { TaskCheckbox } from '../TaskCheckbox';
 import { CategoryPicker } from '../CategoryPicker/CategoryPicker';
+import { getCategoryLabel } from '../CategoryPicker/categoryLabels';
 import { TaskDatePicker } from '../TaskDatePicker/TaskDatePicker';
 import { FrequencyPicker, type FrequencyValue } from '../FrequencyPicker';
 import { useCategories } from '../../../../contexts/CategoryContext';
@@ -25,6 +27,7 @@ import { getTaskAppSource } from '../../../../lib/taskAppSource';
 import { capitalizeTaskTitle } from '../../../../lib/taskTitle';
 import { formatTaskDate, formatTaskDateWeekday, isToday, parseDateString } from '../../../../lib/utils';
 import { formatFrequencyChip, parseRecurrenceConfig } from '../../../../lib/recurrence';
+import { useFormat } from '../../../../i18n';
 import type { RecurrenceType } from '@jarvi/shared';
 import { 
   Trash, 
@@ -109,6 +112,8 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
   isDragOverlay = false,
   isDropPlaceholder = false,
 }) => {
+  const { t } = useTranslation('taskDetails');
+  const { formatTime } = useFormat();
   const navigate = useNavigate();
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleValue, setTitleValue] = useState('');
@@ -202,18 +207,18 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
   // When the due date is today, show only the time (if set) — the section header
   // already makes it clear it's today, so repeating the date is redundant.
   const dateLabel = (() => {
-    if (!task.due_date) return 'Definir';
+    if (!task.due_date) return t('chips.setDate');
     if (isToday(task.due_date)) {
       if (!task.time) return null;
       const trimmed = task.time.trim();
       const lower = trimmed.toLowerCase();
       if (!trimmed || lower === 'null' || lower === 'undefined') return null;
-      return trimmed;
+      return formatTime(trimmed) || trimmed;
     }
     if (showDayOfWeek) {
-      return formatTaskDateWeekday(task.due_date, task.time) || formatTaskDate(task.due_date, task.time) || 'Definir';
+      return formatTaskDateWeekday(task.due_date, task.time) || formatTaskDate(task.due_date, task.time) || t('chips.setDate');
     }
-    return formatTaskDate(task.due_date, task.time) || 'Definir';
+    return formatTaskDate(task.due_date, task.time) || t('chips.setDate');
   })();
 
   // Recurrence chip label (e.g. "Diariamente", "Seg, Qua, Sex")
@@ -290,10 +295,12 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
   };
 
   const contextMenuItems = [
-    ...(editingTitle ? [] : [{ label: 'Editar título', onSelect: handleTitleClick }]),
-    ...(onClick ? [{ label: 'Ver detalhes', onSelect: () => onClick(task) }] : []),
-    ...(onDelete ? [{ label: 'Excluir tarefa', onSelect: () => onDelete(task.id) }] : []),
-    ...(onAskJarvi ? [{ label: 'Perguntar pra Jarvi', onSelect: () => onAskJarvi(task) }] : []),
+    ...(editingTitle ? [] : [{ id: 'editTitle', label: t('item.menu.editTitle'), onSelect: handleTitleClick }]),
+    ...(onClick ? [{ id: 'viewDetails', label: t('item.menu.viewDetails'), onSelect: () => onClick(task) }] : []),
+    ...(onDelete ? [{ id: 'delete', label: t('item.menu.deleteTask'), onSelect: () => onDelete(task.id) }] : []),
+    ...(onAskJarvi
+      ? [{ id: 'askJarvi', label: t('actions.askJarvi', { ns: 'common' }), onSelect: () => onAskJarvi(task) }]
+      : []),
   ];
 
   const handleContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -356,7 +363,7 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
           <TaskCheckbox
             checked={task.completed}
             onChange={() => onToggleCompletion(task.id)}
-            ariaLabel={task.completed ? 'Marcar como não concluída' : 'Marcar como concluída'}
+            ariaLabel={task.completed ? t('checkbox.markIncomplete') : t('checkbox.markComplete')}
             celebrate
           />
 
@@ -452,7 +459,8 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
                   e.stopPropagation();
                   onRemove(task.id);
                 }}
-                title="Remover"
+                title={t('actions.remove', { ns: 'common' })}
+                aria-label={t('actions.remove', { ns: 'common' })}
               >
                 <Trash className={styles.actionButtonIcon} />
               </button>
@@ -498,7 +506,7 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
                 data-frequency-chip="true"
               >
                 <Chip
-                  label={frequencyLabel ?? 'Recorrência'}
+                  label={frequencyLabel ?? t('chips.recurrence')}
                   icon={<Repeat size={16} weight="regular" />}
                   size="small"
                   interactive
@@ -528,7 +536,7 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
                 data-category-chip="true"
               >
                 <Chip 
-                  label={task.category}
+                  label={getCategoryLabel(task.category)}
                   size="small"
                   interactive
                   active={showCategoryPicker}
@@ -602,7 +610,7 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
           >
             {contextMenuItems.map((item) => (
               <ListItem
-                key={item.label}
+                key={item.id}
                 label={item.label}
                 onClick={() => {
                   setContextMenuAt(null);

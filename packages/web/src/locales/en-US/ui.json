@@ -1,0 +1,189 @@
+{
+  "controlBar": {
+    "placeholder": "What's on your mind?",
+    "titlePlaceholder": "Task title",
+    "descriptionPlaceholder": "Description",
+    "aiMode": "AI mode",
+    "createTask": "Create task",
+    "attachFile": "Attach file",
+    "dropToAttach": "Drop to attach",
+    "viewAttachment": "View {{name}}",
+    "removeAttachment": "Remove {{name}}",
+    "dateWithTime": "{{date}} {{time}}",
+    "chips": {
+      "category": "Category",
+      "priority": "Priority",
+      "priorityHigh": "Urgent",
+      "priorityMedium": "Medium",
+      "priorityLow": "Low",
+      "recurrence": "Repeat"
+    },
+    "toast": {
+      "taskCreated": "Task created",
+      "view": "View",
+      "categoryExists": "That category already exists",
+      "categoryExistsHint": "Try a different name",
+      "categoryCreateError": "Couldn't create the category"
+    }
+  },
+  "richTextEditor": {
+    "placeholder": "Add a description...",
+    "ariaLabel": "Task description",
+    "groupLabel": "Description editor",
+    "dropToAttach": "Drop to attach",
+    "fileTooLarge": "\"{{name}}\" is over the {{limit}} MB limit.",
+    "imageInserted": "Image \"{{name}}\" added.",
+    "fileAttached": "File \"{{name}}\" attached.",
+    "attachFailed": "Couldn't attach \"{{name}}\".",
+    "inlineAttachment": "Attachment: {{name}} ({{size}})",
+    "fileSize": {
+      "bytes": "{{size}} B",
+      "kilobytes": "{{size}} KB",
+      "megabytes": "{{size}} MB"
+    }
+  },
+  "attachments": {
+    "count_one": "{{count}} attachment",
+    "count_other": "{{count}} attachments",
+    "listLabel": "Attached files",
+    "view": "View {{name}}",
+    "remove": "Remove attachment {{name}}",
+    "fallbackLabel": "attachment"
+  },
+  "attachmentViewer": {
+    "dialogLabel": "View {{name}}",
+    "noPreview": "No preview available for this file type",
+    "delete": "Delete attachment",
+    "download": "Download file",
+    "close": "Close viewer"
+  },
+  "editorToolbar": {
+    "label": "Formatting toolbar",
+    "headingLevel": "Heading level",
+    "headingLevels": "Heading levels",
+    "headings": {
+      "text": "Text",
+      "h1": "Heading 1",
+      "h2": "Heading 2",
+      "h3": "Heading 3"
+    },
+    "ai": {
+      "improve": "Improve",
+      "improving": "Improving…",
+      "improveWithAi": "Improve with AI",
+      "textUpdated": "Text updated"
+    },
+    "bold": "Bold",
+    "boldTitle": "Bold (⌘B)",
+    "italic": "Italic",
+    "italicTitle": "Italic (⌘I)",
+    "strike": "Strikethrough",
+    "link": "Link",
+    "insertLink": "Insert link",
+    "pasteLink": "Paste the link",
+    "linkUrl": "Link URL",
+    "removeLink": "Remove",
+    "applyLink": "Apply",
+    "orderedList": "Numbered list",
+    "bulletList": "Bulleted list",
+    "attachFile": "Attach file",
+    "taskList": "Action items",
+    "moreFormatting": "More formatting options",
+    "redo": "Redo",
+    "underline": "Underline",
+    "inlineCode": "Inline code",
+    "codeBlock": "Code block",
+    "insertImage": "Insert image"
+  },
+  "slashCommands": {
+    "text": "Text",
+    "heading1": "Heading 1",
+    "heading2": "Heading 2",
+    "heading3": "Heading 3",
+    "bulletList": "Bulleted list",
+    "orderedList": "Numbered list",
+    "actionItem": "Action item",
+    "codeBlock": "Code block",
+    "image": "Image"
+  },
+  "aiRewrite": {
+    "actions": {
+      "grammar": "Fix grammar",
+      "improve": "Improve writing",
+      "shorten": "Make shorter",
+      "expand": "Make longer"
+    },
+    "unavailable": {
+      "noSelection": "Select some text first",
+      "unsupported": "AI works with text only: leave images, attachments and code out of the selection"
+    },
+    "errors": {
+      "tooLong": "That's too much text. Select a smaller part.",
+      "rateLimited": "Too many requests. Try again in a moment.",
+      "proOnly": "AI features are part of the Pro plan.",
+      "generic": "Couldn't use AI right now. Try again.",
+      "editorClosed": "The editor was closed.",
+      "textChanged": "The text changed while the AI was working. Try again.",
+      "empty": "The AI didn't return any text. Try again.",
+      "linkedItems": "Select items that are already tasks one at a time."
+    }
+  },
+  "whatsNewCard": {
+    "welcome": {
+      "eyebrow": "Welcome!",
+      "heading": "Start by connecting Jarvi to your WhatsApp",
+      "bodyLabel": "Once you do, you can",
+      "skip": "Skip for now",
+      "features": {
+        "tasks": "Turn messages into tasks",
+        "reminders": "Get reminders automatically",
+        "chat": "Get organized just by chatting with Jarvi"
+      }
+    },
+    "floating": {
+      "eyebrow": "Connect your WhatsApp",
+      "heading": "Jarvi works even better on WhatsApp",
+      "dismiss": "Don't show again",
+      "features": {
+        "tasks": "Turn messages into tasks",
+        "reminders": "Get reminders automatically",
+        "chat": "Get organized just by chatting with Jarvi"
+      }
+    }
+  },
+  "categoryRow": {
+    "edit": "Edit category",
+    "delete": "Delete category",
+    "hideFromSidebar": "Hide from sidebar",
+    "showInSidebar": "Show in sidebar"
+  },
+  "connectionChip": {
+    "connected": "Connected",
+    "pending": "Pending"
+  },
+  "themeToggle": {
+    "toLight": "Switch to light mode",
+    "toDark": "Switch to dark mode"
+  },
+  "chip": {
+    "clear": "Clear"
+  },
+  "badge": {
+    "remove": "Remove {{label}}"
+  },
+  "collapsible": {
+    "collapse": "Collapse {{label}}",
+    "expand": "Expand {{label}}"
+  },
+  "tagInput": {
+    "label": "Tags",
+    "placeholder": "Select",
+    "toggle": "Toggle options"
+  },
+  "textInput": {
+    "action": "Action"
+  },
+  "logo": {
+    "alt": "Jarvi logo"
+  }
+}

@@ -10,6 +10,7 @@
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import styles from './OtpInput.module.css';
 
 export interface OtpInputProps {
@@ -52,6 +53,7 @@ export function OtpInput({
   className = '',
   align = 'center',
 }: OtpInputProps & { onComplete?: (value: string) => void }) {
+  const { t } = useTranslation('auth');
   const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
   const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
 
@@ -190,7 +192,7 @@ export function OtpInput({
         </label>
       )}
 
-      <div className={rowClasses} aria-label={label ?? 'Código'}>
+      <div className={rowClasses} aria-label={label ?? t('otpInput.label')}>
         {digits.arr.map((d, idx) => {
           const cellClasses = [
             styles.cell,
@@ -222,7 +224,7 @@ export function OtpInput({
                   }
                 }}
                 onBlur={() => setFocusedIndex((curr) => (curr === idx ? null : curr))}
-                aria-label={`${label ?? 'Código'} - dígito ${idx + 1}`}
+                aria-label={t('otpInput.digit', { label: label ?? t('otpInput.label'), position: idx + 1 })}
                 className={styles.input}
               />
             </div>

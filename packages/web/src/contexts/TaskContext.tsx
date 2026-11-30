@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef, ReactNode, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from './AuthContext';
 import { usePostHog } from 'posthog-js/react';
 import { shouldEmitProductAnalytics } from '../lib/productAnalytics';
@@ -6,6 +7,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../lib/apiClient';
 import { io } from 'socket.io-client';
 import { toast } from '../components/ui/Sonner';
+import { i18n } from '../i18n';
 import type { RecurrenceType, TaskReminder, TaskReminderDraft } from '@jarvi/shared';
 import {
   configuredReminderToApiPayload,
@@ -172,6 +174,7 @@ const sortTasks = (tasks: Task[]): Task[] => {
 };
 
 export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
+  const { t } = useTranslation('taskDetails');
   const [subtasksByTaskId, setSubtasksByTaskId] = useState<Record<string, SubTask[]>>({});
   const [remindersByTaskId, setRemindersByTaskId] = useState<Record<string, ConfiguredReminder[]>>({});
   const [deletedTasks, setDeletedTasks] = useState<{ task: Task; deletedAt: number; originalIndex: number }[]>(() => {
@@ -244,7 +247,7 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
 
   const tasks = tasksData ?? [];
   const isLoading = isQueryLoading;
-  const error = queryError ? 'Failed to fetch tasks' : null;
+  const error = queryError ? t('errors.fetchTasks') : null;
 
   const previousOnboardingCompletedAt = useRef(user?.onboardingCompletedAt);
   useEffect(() => {
@@ -272,7 +275,7 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
     socket.on('task:created', (payload?: { source?: string }) => {
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
       if (payload?.source === 'whatsapp') {
-        toast.success('Nova tarefa criada via WhatsApp.');
+        toast.success(i18n.t('taskDetails:toast.createdViaWhatsapp'));
       }
     });
 

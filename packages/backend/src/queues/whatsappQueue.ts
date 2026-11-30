@@ -4,6 +4,9 @@ import { analyzeImageForChat, transcribeAudio } from '../services/openaiService'
 import { downloadMedia, sendTextMessage } from '../services/whatsappService';
 import { runWhatsappAgent, isRateLimitError, isRequestTooLargeError } from '../services/agent';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
+import { isProUser } from '../services/planService';
+import { DEFAULT_LOCALE, getUserLocale, t, type Locale } from '../i18n';
+import { formatList } from '../i18n/format';
 
 interface WhatsappMessageJob {
   from: string;
@@ -318,6 +321,19 @@ const findUserByWhatsappPhone = async (phone: string): Promise<UserLookupResult 
   return (row as UserLookupResult) ?? null;
 };
 
+/**
+ * Language for messages to a WhatsApp sender: the linked user's stored
+ * locale, else pt-BR (an unlinked number tells us nothing about its owner).
+ */
+export const getWhatsappSenderLocale = async (phone: string): Promise<Locale> => {
+  try {
+    const user = await findUserByWhatsappPhone(phone);
+    return user ? await getUserLocale(user.id) : DEFAULT_LOCALE;
+  } catch {
+    return DEFAULT_LOCALE;
+  }
+};
+
 // ---------------------------------------------------------------------------
 // Media helpers
 // ---------------------------------------------------------------------------
@@ -329,20 +345,34 @@ const isPdfMimeType = (mimeType: string): boolean =>
 // Core message processor
 // ---------------------------------------------------------------------------
 
+/** Reply to a Grátis user: the WhatsApp channel is in the Pro plan. */
+const whatsappProRequiredMessage = (locale: Locale): string => {
+  const appUrl = (process.env.FRONTEND_URL || 'https://app.jarvi.life').split(',')[0].trim();
+  return t(locale, 'whatsapp.proRequired', { url: `${appUrl}/?plano=pro` });
+};
+
 const processAggregatedInboxPayload = async (
   from: string,
   aggregatedInbox: AggregatedInboxPayload,
 ): Promise<void> => {
   const { content, mediaItems, messageSid } = aggregatedInbox;
+  // Unknown until the sender is matched to a user; the catch below uses it too.
+  let locale: Locale = DEFAULT_LOCALE;
 
   try {
     const user = await findUserByWhatsappPhone(from);
 
     if (!user) {
-      await sendTextMessage(
-        from,
-        '❌ Seu número não está vinculado a uma conta Jarvi. Vá em Configurações para vincular.',
-      );
+      await sendTextMessage(from, t(locale, 'whatsapp.unlinkedNumber'));
+      return;
+    }
+
+    locale = await getUserLocale(user.id);
+
+    // Tarefas pelo WhatsApp are Pro. Answered before any media is processed,
+    // so a Grátis message costs nothing.
+    if (!(await isProUser(user.id))) {
+      await sendTextMessage(from, whatsappProRequiredMessage(locale));
       return;
     }
 
@@ -356,19 +386,19 @@ const processAggregatedInboxPayload = async (
       const { url, contentType } = mediaItem;
       try {
         if (contentType.startsWith('audio/')) {
-          await sendTextMessage(from, 'Pensando...');
+          await sendTextMessage(from, t(locale, 'whatsapp.thinking'));
           const buffer = await downloadMedia(url);
-          const transcription = await transcribeAudio(buffer, contentType);
-          mediaParts.push(`[Áudio transcrito]: ${transcription}`);
+          const transcription = await transcribeAudio(buffer, contentType, { locale });
+          mediaParts.push(t(locale, 'whatsapp.markers.audio', { text: transcription }));
         } else if (contentType.startsWith('image/')) {
-          await sendTextMessage(from, 'Pensando...');
+          await sendTextMessage(from, t(locale, 'whatsapp.thinking'));
           const buffer = await downloadMedia(url);
-          const description = await analyzeImageForChat(buffer, contentType);
-          mediaParts.push(`[Imagem recebida]: ${description}`);
+          const description = await analyzeImageForChat(buffer, contentType, locale);
+          mediaParts.push(t(locale, 'whatsapp.markers.image', { text: description }));
         } else if (isPdfMimeType(contentType)) {
           const buffer = await downloadMedia(url);
           const pdfText = await extractTextFromPdfBuffer(buffer);
-          if (pdfText) mediaParts.push(`[Documento PDF]: ${pdfText}`);
+          if (pdfText) mediaParts.push(t(locale, 'whatsapp.markers.pdf', { text: pdfText }));
         }
       } catch (mediaError) {
         console.error('Failed to process media item:', {
@@ -377,14 +407,12 @@ const processAggregatedInboxPayload = async (
           error: mediaError instanceof Error ? mediaError.message : String(mediaError),
         });
         const label = contentType.startsWith('audio/')
-          ? 'áudio'
+          ? t(locale, 'whatsapp.markers.mediaLabels.audio')
           : contentType.startsWith('image/')
-            ? 'imagem'
-            : 'arquivo';
+            ? t(locale, 'whatsapp.markers.mediaLabels.image')
+            : t(locale, 'whatsapp.markers.mediaLabels.file');
         failedMediaLabels.push(label);
-        mediaParts.push(
-          `[${label} não processado]: não consegui baixar ou interpretar este arquivo.`,
-        );
+        mediaParts.push(t(locale, 'whatsapp.markers.mediaFailed', { label }));
       }
     }
 
@@ -392,14 +420,16 @@ const processAggregatedInboxPayload = async (
     const textParts = [...mediaParts, ...(originalText ? [originalText] : [])];
 
     if (textParts.length === 0) {
-      await sendTextMessage(from, 'Envie uma mensagem ou arquivo e eu te ajudo!');
+      await sendTextMessage(from, t(locale, 'whatsapp.emptyMessage'));
       return;
     }
 
     let userMessage = textParts.join('\n\n');
     if (failedMediaLabels.length > 0) {
       const uniqueFailed = [...new Set(failedMediaLabels)];
-      userMessage += `\n\n[Nota do sistema: falha ao processar ${uniqueFailed.join(' e ')} — informe o usuário se relevante.]`;
+      userMessage += `\n\n${t(locale, 'whatsapp.markers.systemNoteMediaFailed', {
+        labels: formatList(uniqueFailed, locale),
+      })}`;
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const agentResponse = await runWhatsappAgent(user.id, userMessage, redis as any, {
@@ -413,10 +443,10 @@ const processAggregatedInboxPayload = async (
       error: error instanceof Error ? error.message : String(error),
     });
     const userMessage = isRequestTooLargeError(error)
-      ? '⚠️ Esse conteúdo é grande demais para eu processar de uma vez. Tente enviar um arquivo ou imagem menor. 🙏'
+      ? t(locale, 'whatsapp.errors.tooLarge')
       : isRateLimitError(error)
-        ? '⚠️ Estou recebendo muitas mensagens agora e atingi um limite temporário. Tente de novo em alguns instantes. 🙏'
-        : '⚠️ Tive um problema para processar sua mensagem agora. Tente novamente em alguns segundos.';
+        ? t(locale, 'whatsapp.errors.rateLimited')
+        : t(locale, 'whatsapp.errors.generic');
     try {
       await sendTextMessage(from, userMessage);
     } catch (sendError) {

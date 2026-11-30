@@ -7,7 +7,27 @@
  *
  * Used to feed notes to the LLM (summary, chat note mode) and to compute the
  * `notes.preview` snippet. The inverse lives in `markdownToTiptapDoc.ts`.
+ *
+ * Images and attachments become a bracketed placeholder in the reader's
+ * language (`options.locale`, pt-BR by default): "[imagem]" / "[image]".
  */
+
+import { t, type Locale } from '../i18n';
+
+export interface TiptapMarkdownOptions {
+  /** Language of the placeholders for images and attachments (default pt-BR). */
+  locale?: Locale | string | null;
+}
+
+interface Placeholders {
+  image: string;
+  attachment: string;
+}
+
+const placeholdersFor = (locale: TiptapMarkdownOptions['locale']): Placeholders => ({
+  image: t(locale, 'ai.docPlaceholders.image'),
+  attachment: t(locale, 'ai.docPlaceholders.attachment'),
+});
 
 interface DocNode {
   type?: string;
@@ -32,7 +52,7 @@ function parseDoc(raw: string): DocNode | null {
 
 const children = (node: DocNode): DocNode[] => (Array.isArray(node.content) ? node.content : []);
 
-function inlineMarkdown(nodes: DocNode[]): string {
+function inlineMarkdown(nodes: DocNode[], ph: Placeholders): string {
   let out = '';
   for (const node of nodes) {
     if (node.type === 'text') {
@@ -50,12 +70,12 @@ function inlineMarkdown(nodes: DocNode[]): string {
     } else if (node.type === 'hardBreak') {
       out += '\n';
     } else if (node.type === 'image') {
-      out += '[imagem]';
+      out += ph.image;
     } else if (node.type === 'attachmentRef') {
       const label = typeof node.attrs?.label === 'string' ? node.attrs.label : '';
-      out += label ? `[${label}]` : '[anexo]';
+      out += label ? `[${label}]` : ph.attachment;
     } else if (node.content) {
-      out += inlineMarkdown(children(node));
+      out += inlineMarkdown(children(node), ph);
     }
   }
   return out;
@@ -69,10 +89,10 @@ function prefixLines(text: string, first: string, rest: string): string {
     .join('\n');
 }
 
-function listItemMarkdown(item: DocNode, marker: string): string {
+function listItemMarkdown(item: DocNode, marker: string, ph: Placeholders): string {
   const indent = ' '.repeat(marker.length);
   const body = children(item)
-    .map((child) => blockMarkdown(child))
+    .map((child) => blockMarkdown(child, ph))
     .filter((block) => block !== '')
     .join('\n');
   // Empty items (e.g. a fresh "- [ ] ") carry nothing worth sending.
@@ -81,33 +101,33 @@ function listItemMarkdown(item: DocNode, marker: string): string {
 
 const joinItems = (items: string[]): string => items.filter((item) => item !== '').join('\n');
 
-function blockMarkdown(node: DocNode): string {
+function blockMarkdown(node: DocNode, ph: Placeholders): string {
   switch (node.type) {
     case 'paragraph':
-      return inlineMarkdown(children(node)).trim();
+      return inlineMarkdown(children(node), ph).trim();
     case 'heading': {
       const rawLevel = Number(node.attrs?.level);
       const level = Number.isFinite(rawLevel) ? Math.min(Math.max(Math.trunc(rawLevel), 1), 6) : 1;
-      const text = inlineMarkdown(children(node)).replace(/\n/g, ' ').trim();
+      const text = inlineMarkdown(children(node), ph).replace(/\n/g, ' ').trim();
       return text ? `${'#'.repeat(level)} ${text}` : '';
     }
     case 'bulletList':
-      return joinItems(children(node).map((item) => listItemMarkdown(item, '- ')));
+      return joinItems(children(node).map((item) => listItemMarkdown(item, '- ', ph)));
     case 'orderedList': {
       const rawStart = Number(node.attrs?.start);
       const start = Number.isFinite(rawStart) ? Math.trunc(rawStart) : 1;
-      return joinItems(children(node).map((item, idx) => listItemMarkdown(item, `${start + idx}. `)));
+      return joinItems(children(node).map((item, idx) => listItemMarkdown(item, `${start + idx}. `, ph)));
     }
     case 'taskList':
       return joinItems(
-        children(node).map((item) => listItemMarkdown(item, item.attrs?.checked ? '- [x] ' : '- [ ] ')),
+        children(node).map((item) => listItemMarkdown(item, item.attrs?.checked ? '- [x] ' : '- [ ] ', ph)),
       );
     case 'listItem':
     case 'taskItem':
-      return listItemMarkdown(node, '- ');
+      return listItemMarkdown(node, '- ', ph);
     case 'blockquote': {
       const body = children(node)
-        .map((child) => blockMarkdown(child))
+        .map((child) => blockMarkdown(child, ph))
         .filter((block) => block !== '')
         .join('\n\n');
       return body ? prefixLines(body, '> ', '> ') : '';
@@ -122,24 +142,28 @@ function blockMarkdown(node: DocNode): string {
     case 'horizontalRule':
       return '---';
     case 'image':
-      return '[imagem]';
+      return ph.image;
     case 'hardBreak':
       return '';
     case 'text':
-      return inlineMarkdown([node]).trim();
+      return inlineMarkdown([node], ph).trim();
     default:
       // Unknown block (or inline at block level): keep whatever text it has.
-      return node.content ? inlineMarkdown(children(node)).trim() : '';
+      return node.content ? inlineMarkdown(children(node), ph).trim() : '';
   }
 }
 
 /** TipTap doc JSON → Markdown. Legacy plain-text content comes back trimmed. */
-export function tiptapDocToMarkdown(raw: string | null | undefined): string {
+export function tiptapDocToMarkdown(
+  raw: string | null | undefined,
+  options: TiptapMarkdownOptions = {},
+): string {
   if (!raw) return '';
   const doc = parseDoc(raw);
   if (!doc) return raw.trim();
+  const ph = placeholdersFor(options.locale);
   return children(doc)
-    .map((block) => blockMarkdown(block))
+    .map((block) => blockMarkdown(block, ph))
     .filter((block) => block !== '')
     .join('\n\n')
     .trim();

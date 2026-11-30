@@ -34,6 +34,10 @@ Backend requires a `.env` at `packages/backend/.env` with at minimum:
 - `GOOGLE_CLIENT_ID` – placeholder is fine for API-only testing; real OAuth requires valid credentials
 - `JARVI_LOCAL_OTP_BYPASS=true` – returns WhatsApp/email login codes in the API response (`devCode`) so local sign-in works without Twilio. Ignored when `NODE_ENV=production`. Never set it on a hosted environment: anyone could then log in as any WhatsApp user.
 
+Plans (Grátis / Pro, see `packages/backend/src/services/planService.ts`):
+- `JARVI_FORCE_PLAN=free|pro` – outside production, forces every account onto one plan to test limits and Pro-only features. The 7-day trial counts as Pro; monthly Grátis usage lives in `plan_usage`.
+- `STRIPE_PRICE_ID` / `STRIPE_PRICE_ID_ANNUAL` – may list several price ids separated by commas (old and new prices). Prices with both BRL and USD (Stripe currency options) are one id.
+
 Web requires a `.env` at `packages/web/.env` with:
 - `VITE_API_URL=http://localhost:3001/api`
 

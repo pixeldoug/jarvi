@@ -14,6 +14,7 @@ import { DndContext, useSensors } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { ListChecks } from '@phosphor-icons/react';
 import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { useTasks, type Task } from '../../../contexts/TaskContext';
 import { Button } from '../../ui';
 import { TaskItem } from '../tasks/TaskItem';
@@ -61,6 +62,7 @@ export function NextStepsList({
   onRemoveStep,
   onAddToTasks,
 }: NextStepsListProps) {
+  const { t } = useTranslation('notes');
   const { tasks, toggleTaskCompletion, updateTask } = useTasks();
   const navigate = useNavigate();
   // TaskItem is sortable in the task lists; here the order is the summary's.
@@ -78,10 +80,10 @@ export function NextStepsList({
   return (
     <section className={styles.nextSteps} aria-labelledby="note-next-steps-title">
       <div className={styles.header}>
-        <h2 id="note-next-steps-title" className={styles.title}>Próximos passos</h2>
+        <h2 id="note-next-steps-title" className={styles.title}>{t('nextSteps.title')}</h2>
         {canEdit && onAddToTasks && (
           <Button variant="secondary" size="small" icon={ListChecks} iconPosition="left" onClick={onAddToTasks}>
-            Sincronizar com tarefas
+            {t('nextSteps.sync')}
           </Button>
         )}
       </div>
@@ -129,7 +131,7 @@ export function NextStepsList({
                   <span className={styles.text}>{step.text}</span>
                   {step.reviewOf && step.stepId && canEdit && (
                     <Button variant="secondary" size="small" onClick={() => onReviewStep(step.stepId!)}>
-                      Já é tarefa?
+                      {t('nextSteps.isItATask')}
                     </Button>
                   )}
                 </div>

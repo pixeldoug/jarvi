@@ -4,7 +4,8 @@
  * "Pagamentos" tab: current plan info + upgrade cards.
  *
  * States:
- *  - Trial / None / Canceled: shows monthly + annual plan cards with "Assinar" CTA
+ *  - Trial (Pro for 7 days) / Grátis / Canceled: plan name, this month's
+ *    Grátis usage, annual + monthly cards with "Assinar" CTA
  *  - Active: shows current plan name + "Gerenciar Plano" button (Stripe portal).
  *            Plan changes are handled entirely via the Stripe Billing Portal
  *            to avoid creating duplicate subscriptions.
@@ -14,59 +15,34 @@
  */
 
 import { Lightning } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../../../../contexts/AuthContext';
-import { useSubscription, type PlanType } from '../../../../../contexts/SubscriptionContext';
+import { useSubscription } from '../../../../../contexts/SubscriptionContext';
 import { Button, Chip, Divider } from '../../../../ui';
 import styles from '../SettingsDialog.module.css';
 import { useCheckoutReference } from '../../../../../hooks/useCheckoutReference';
+import { usePlanOptions } from '../../../subscription/usePlanOptions';
+import type { UsageKind } from '../../../../../lib/plans';
+import { useFormat } from '../../../../../i18n';
+import type { Locale } from '@jarvi/shared';
 
 const BILLING_PORTAL_URL =
   import.meta.env.VITE_STRIPE_BILLING_PORTAL_URL ||
   'https://billing.stripe.com/p/login/4gw8xg46U6RdaRO288?locale=pt-br';
 
-// ============================================================================
-// PLAN DATA
-// ============================================================================
-
-const PAYMENT_URLS = {
-  monthly: import.meta.env.VITE_STRIPE_PAYMENT_LINK_URL       || '',
-  annual:  import.meta.env.VITE_STRIPE_PAYMENT_LINK_YEARLY_URL || '',
-} as const;
-
-const PLAN_DISPLAY_NAMES: Record<NonNullable<PlanType>, string> = {
-  monthly:  'Mensal',
-  annual:   'Anual',
-  lifetime: 'Vitalício',
-};
-
-interface PlanOption {
-  id: keyof typeof PAYMENT_URLS;
-  title: string;
-  chip: string | null;
-  price: string;
-  suffix: string | null;
-  description: string;
+/** Stripe portal in the UI language (pt-BR keeps the URL exactly as configured). */
+function billingPortalUrl(locale: Locale): string {
+  if (locale === 'pt-BR') return BILLING_PORTAL_URL;
+  try {
+    const url = new URL(BILLING_PORTAL_URL);
+    url.searchParams.set('locale', 'en');
+    return url.toString();
+  } catch {
+    return BILLING_PORTAL_URL;
+  }
 }
 
-/** Plans shown when the user has NO active subscription (trial / none). */
-const PLANS_UPSELL: PlanOption[] = [
-  {
-    id: 'monthly',
-    title: 'Mensal',
-    chip: null,
-    price: 'R$ 24,90',
-    suffix: '/mês',
-    description: 'Use o app sem restrições.',
-  },
-  {
-    id: 'annual',
-    title: 'Anual',
-    chip: 'Economize 17%',
-    price: 'R$ 20,75',
-    suffix: '/mês',
-    description: 'Equivale a R$ 249,00/ano',
-  },
-];
+const USAGE_ORDER: UsageKind[] = ['task', 'note', 'recording', 'conversation'];
 
 // ============================================================================
 // COMPONENT
@@ -77,8 +53,12 @@ export interface PaymentsPageProps {
 }
 
 export function PaymentsPage({ onClose: _onClose }: PaymentsPageProps) {
+  const { t } = useTranslation('subscription');
+  const { locale, formatDate } = useFormat();
   const { user } = useAuth();
-  const { subscription, hasActiveSubscription } = useSubscription();
+  const { subscription, hasActiveSubscription, plan, usage, usageResetsAt } = useSubscription();
+  const isActive = hasActiveSubscription && subscription?.status === 'active';
+  const plans = usePlanOptions(Boolean(user?.id) && !isActive);
 
   const {
     reference: checkoutReference,
@@ -93,34 +73,30 @@ export function PaymentsPage({ onClose: _onClose }: PaymentsPageProps) {
     if (user?.email) url.searchParams.set('prefilled_email', user.email);
     return url.toString();
   };
-  const formatDate = (dateString: string | null | undefined) => {
+  const formatBillingDate = (dateString: string | null | undefined) => {
     if (!dateString) return null;
-    return new Date(dateString).toLocaleDateString('pt-BR', {
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-    });
+    return formatDate(dateString, 'longDate') || null;
   };
 
   const planType = subscription?.planType ?? null;
-  const planDisplayName = planType ? PLAN_DISPLAY_NAMES[planType] : null;
+  const planDisplayName = planType ? t(`plans.names.${planType}`) : null;
 
   // ── Active subscription ────────────────────────────────────────────────────
-  if (hasActiveSubscription && subscription?.status === 'active') {
-    const nextBilling = formatDate(subscription.currentPeriodEnd);
+  if (isActive) {
+    const nextBilling = formatBillingDate(subscription?.currentPeriodEnd);
 
     return (
       <div className={styles.section}>
         <div>
-          <p className={styles.sectionLabel}>Seu Plano</p>
+          <p className={styles.sectionLabel}>{t('payments.yourPlan')}</p>
           <p className={styles.planCurrentName} style={{ color: 'var(--semantic-content-info)' }}>
-            {planDisplayName ?? 'Pro'}
+            {planDisplayName ?? t('plans.proFallback')}
           </p>
         </div>
 
         {nextBilling && (
           <p className={styles.sectionDescription}>
-            Sua próxima cobrança acontecerá em {nextBilling}.
+            {t('payments.nextBilling', { date: nextBilling })}
           </p>
         )}
 
@@ -128,9 +104,9 @@ export function PaymentsPage({ onClose: _onClose }: PaymentsPageProps) {
           <Button
             variant="secondary"
             size="small"
-            onClick={() => window.open(BILLING_PORTAL_URL, '_blank', 'noopener,noreferrer')}
+            onClick={() => window.open(billingPortalUrl(locale), '_blank', 'noopener,noreferrer')}
           >
-            Gerenciar Plano
+            {t('payments.managePlan')}
           </Button>
         </div>
       </div>
@@ -139,21 +115,22 @@ export function PaymentsPage({ onClose: _onClose }: PaymentsPageProps) {
 
   // ── Trial / None / Past Due / Canceled ─────────────────────────────────────
   const getPlanInfo = () => {
-    switch (subscription?.status) {
-      case 'trialing':
-        return {
-          name: 'Gratuito',
-          description: subscription?.trialEndsAt
-            ? `Seu período de teste gratuito termina em ${formatDate(subscription.trialEndsAt)}.`
-            : null,
-        };
-      case 'past_due':
-        return { name: 'Pagamento pendente', description: 'Atualize seu método de pagamento.' };
-      case 'canceled':
-        return { name: 'Cancelado', description: 'Seu plano foi cancelado.' };
-      default:
-        return { name: 'Gratuito', description: null };
+    if (plan === 'pro' && subscription?.status === 'trialing') {
+      const trialEnd = formatBillingDate(subscription.trialEndsAt);
+      return {
+        name: t('payments.status.proTrial'),
+        description: trialEnd ? t('payments.status.proTrialEnds', { date: trialEnd }) : null,
+      };
     }
+    if (subscription?.status === 'past_due') {
+      return { name: t('payments.status.pastDue'), description: t('payments.status.pastDueDescription') };
+    }
+    // Grátis: the month's limits come back on the 1st (UTC, so read it in UTC).
+    const resets = usageResetsAt ? formatDate(usageResetsAt, { day: 'numeric', month: 'long', timeZone: 'UTC' }) : null;
+    return {
+      name: t('payments.status.free'),
+      description: resets ? t('payments.limitsReset', { date: resets }) : null,
+    };
   };
 
   const planInfo = getPlanInfo();
@@ -163,21 +140,46 @@ export function PaymentsPage({ onClose: _onClose }: PaymentsPageProps) {
       {/* Current plan */}
       <div className={styles.section}>
         <div>
-          <p className={styles.sectionLabel}>Seu Plano</p>
+          <p className={styles.sectionLabel}>{t('payments.yourPlan')}</p>
           <p className={styles.planCurrentName}>{planInfo.name}</p>
         </div>
         {planInfo.description && (
           <p className={styles.sectionDescription}>{planInfo.description}</p>
         )}
+        {plan === 'free' && usage && (
+          <ul className={styles.usageList} aria-label={t('usage.label')}>
+            {USAGE_ORDER.map((kind) => {
+              const { used, limit } = usage[kind];
+              const ratio = limit ? Math.min(used / limit, 1) : 0;
+              return (
+                <li key={kind} className={styles.usageRow}>
+                  <div className={styles.usageText}>
+                    <span>{t(`usage.kinds.${kind}`)}</span>
+                    <span className={styles.usageCount}>
+                      {limit === null ? used : t('usage.count', { used: Math.min(used, limit), limit })}
+                    </span>
+                  </div>
+                  <div className={styles.usageBar} aria-hidden="true">
+                    <div
+                      className={`${styles.usageFill} ${ratio >= 1 ? styles.usageFull : ''}`}
+                      style={{ width: `${ratio * 100}%` }}
+                    />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {plan === 'free' && usage && <p className={styles.sectionDescription}>{t('usage.hint')}</p>}
       </div>
 
       <Divider />
 
       {/* Upgrade section */}
-      <p className={styles.upgradeTitle}>Mude para o plano pro</p>
+      <p className={styles.upgradeTitle}>{t('payments.upgradeTitle')}</p>
 
       <div className={styles.plansGrid}>
-        {PLANS_UPSELL.map((plan) => (
+        {plans.map((plan) => (
           <div key={plan.id} className={styles.planCard}>
             <div className={styles.planCardInfo}>
               <div className={styles.planTitleRow}>
@@ -207,10 +209,10 @@ export function PaymentsPage({ onClose: _onClose }: PaymentsPageProps) {
               onClick={() =>
                 checkoutStatus === 'error'
                   ? retryCheckoutReference()
-                  : window.open(buildPaymentUrl(PAYMENT_URLS[plan.id]), '_blank', 'noopener,noreferrer')
+                  : window.open(buildPaymentUrl(plan.paymentUrl), '_blank', 'noopener,noreferrer')
               }
             >
-              {checkoutStatus === 'error' ? 'Tentar de novo' : 'Assinar'}
+              {checkoutStatus === 'error' ? t('actions.retry', { ns: 'common' }) : t('plans.subscribe')}
             </Button>
           </div>
         ))}

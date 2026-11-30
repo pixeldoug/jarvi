@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { Button, Input, Logo } from '../../components/ui';
 import { useForceTheme } from '../../hooks/useForceTheme';
 import styles from './ForgotPassword.module.css';
@@ -16,6 +17,7 @@ export const ForgotPassword: React.FC = () => {
   const [submitted, setSubmitted] = useState(false);
 
   const navigate = useNavigate();
+  const { t } = useTranslation(['auth', 'common']);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -35,13 +37,13 @@ export const ForgotPassword: React.FC = () => {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || 'Erro ao processar solicitação');
+        throw new Error(data.error || t('common:errors.requestFailed'));
       }
 
       setMessage(data.message);
       setSubmitted(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao processar solicitação');
+      setError(err instanceof Error ? err.message : t('common:errors.requestFailed'));
     } finally {
       setIsLoading(false);
     }
@@ -62,10 +64,10 @@ export const ForgotPassword: React.FC = () => {
         body: JSON.stringify({ email }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Erro ao processar solicitação');
+      if (!response.ok) throw new Error(data.error || t('common:errors.requestFailed'));
       setMessage(data.message);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao reenviar');
+      setError(err instanceof Error ? err.message : t('forgotPassword.resendError'));
     } finally {
       setIsLoading(false);
     }
@@ -77,10 +79,10 @@ export const ForgotPassword: React.FC = () => {
         <Logo className={styles.logo} />
         
         <div className={styles.content}>
-          <h1 className={styles.title}>Esqueceu a senha?</h1>
+          <h1 className={styles.title}>{t('forgotPassword.title')}</h1>
           
           <p className={styles.description}>
-            Digite seu email e enviaremos um link para você criar uma nova senha.
+            {t('forgotPassword.description')}
           </p>
 
           {message && <div className={styles.success}>{message}</div>}
@@ -92,12 +94,12 @@ export const ForgotPassword: React.FC = () => {
                 id="email"
                 name="email"
                 type="email"
-                label="Email"
+                label={t('fields.email.label')}
                 autoComplete="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="Digite seu email"
+                placeholder={t('fields.email.placeholder')}
               />
 
               <Button
@@ -108,7 +110,7 @@ export const ForgotPassword: React.FC = () => {
                 disabled={isLoading}
                 loading={isLoading}
               >
-                Enviar link
+                {t('forgotPassword.submit')}
               </Button>
             </form>
           ) : (
@@ -120,7 +122,7 @@ export const ForgotPassword: React.FC = () => {
               disabled={isLoading}
               loading={isLoading}
             >
-              Reenviar email
+              {t('forgotPassword.resend')}
             </Button>
           )}
 
@@ -130,7 +132,7 @@ export const ForgotPassword: React.FC = () => {
               className={styles.footerLink}
               onClick={handleBackToLogin}
             >
-              Voltar ao login
+              {t('actions.backToLogin')}
             </button>
           </div>
         </div>

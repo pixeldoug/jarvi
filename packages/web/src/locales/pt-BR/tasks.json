@@ -1,0 +1,197 @@
+{
+  "sidebar": {
+    "title": "Minhas listas",
+    "addList": "Adicionar lista",
+    "nav": {
+      "all": "Todas as tarefas",
+      "today": "Hoje",
+      "week": "Esta semana",
+      "later": "Mais pra frente",
+      "noDate": "Sem data",
+      "completed": "Concluídas"
+    }
+  },
+  "filterMenu": {
+    "facets": {
+      "status": "Status",
+      "priority": "Prioridade",
+      "app": "App",
+      "category": "Categoria",
+      "note": "Nota"
+    },
+    "status": {
+      "overdue": "Vencidas",
+      "recurring": "Recorrentes",
+      "inbox": "Sem data",
+      "completed": "Concluídas"
+    },
+    "priority": {
+      "high": "Urgente",
+      "medium": "Média",
+      "low": "Baixa",
+      "none": "Sem prioridade"
+    },
+    "noCategory": "Sem categoria",
+    "noteFallback": "Nota",
+    "empty": {
+      "category": "Nenhuma tarefa com categoria.",
+      "note": "Nenhuma tarefa veio de uma nota."
+    },
+    "clear": "Limpar filtros"
+  },
+  "quickCreator": {
+    "placeholder": "Digite o título da tarefa...",
+    "label": "Nova Tarefa"
+  },
+  "calendar": {
+    "ariaLabel": "Calendário de tarefas",
+    "newTask": "Nova tarefa",
+    "newTaskPlaceholder": "Nova tarefa...",
+    "markComplete": "Marcar como concluída",
+    "markIncomplete": "Marcar como não concluída",
+    "editTask": "Editar tarefa",
+    "deleteTask": "Deletar tarefa",
+    "previousMonth": "Mês anterior",
+    "nextMonth": "Próximo mês",
+    "moreTasks_one": "+{{count}} tarefa",
+    "moreTasks_other": "+{{count}} tarefas",
+    "inbox": {
+      "dragHint": "Arraste uma tarefa para um dia do calendário.",
+      "empty": "Nenhuma tarefa sem data."
+    }
+  },
+  "overdueRecap": {
+    "brandName": "Recap",
+    "ariaLabel": "Recap das tarefas vencidas",
+    "doneAriaLabel": "Recap concluído",
+    "done": {
+      "title": "Tudo revisado!",
+      "body": "As tarefas atrasadas foram revisadas. Agora você pode seguir em frente."
+    },
+    "progress": "{{position}} de {{total}}",
+    "overdue": "Vencida",
+    "overdueSince_one": "{{count}} vencida desde {{date}}",
+    "overdueSince_other": "{{count}} vencidas desde {{date}}",
+    "actions": {
+      "skip": "Ignorar",
+      "reschedule": "Reagendar",
+      "completeAll_one": "Concluir {{count}}",
+      "completeAll_other": "Concluir as {{count}}"
+    },
+    "menu": {
+      "ariaLabel": "Reagendar para",
+      "pickDate": "Escolher data"
+    },
+    "recurring": {
+      "single": "Tarefa recorrente.",
+      "completesAll_one": "Tarefa recorrente: concluir marca a {{count}} vencida como feita.",
+      "completesAll_other": "Tarefa recorrente: concluir marca as {{count}} vencidas como feitas.",
+      "next": "A próxima é {{when}}."
+    },
+    "toast": {
+      "completed_one": "Tarefa concluída",
+      "completed_other": "{{count}} tarefas concluídas",
+      "completeFailed": "Não foi possível concluir “{{title}}”.",
+      "rescheduled": "Reagendada para {{when}}",
+      "rescheduleFailed": "Não foi possível reagendar “{{title}}”.",
+      "undoFailed": "Não foi possível desfazer."
+    },
+    "dueAgo": {
+      "yesterday": "Venceu ontem",
+      "days_one": "Venceu há {{count}} dia",
+      "days_other": "Venceu há {{count}} dias",
+      "weeks_one": "Venceu há {{count}} semana",
+      "weeks_other": "Venceu há {{count}} semanas",
+      "months_one": "Venceu há {{count}} mês",
+      "months_other": "Venceu há {{count}} meses",
+      "years_one": "Venceu há {{count}} ano",
+      "years_other": "Venceu há {{count}} anos"
+    }
+  },
+  "page": {
+    "views": {
+      "ariaLabel": "Visualização das tarefas",
+      "list": "Lista",
+      "week": "Semana",
+      "month": "Mês"
+    },
+    "listNames": {
+      "all": "Tarefas",
+      "important": "Prioridades",
+      "today": "Hoje",
+      "tomorrow": "Amanhã",
+      "week": "Esta semana",
+      "noDate": "Sem data",
+      "overdue": "Vencidas",
+      "recurring": "Recorrentes",
+      "completed": "Concluídas"
+    },
+    "toast": {
+      "deleted": "Tarefa excluída com sucesso",
+      "restored": "Tarefa restaurada",
+      "view": "Visualizar",
+      "recurrenceNext": "Concluído! Próxima recorrência em {{schedule}}.",
+      "recurrenceCreated": "Concluído! Próxima recorrência criada.",
+      "pendingConfirmFailed": "Não foi possível confirmar a tarefa pendente.",
+      "pendingRejectFailed": "Não foi possível rejeitar a tarefa pendente.",
+      "pendingUpdated": "Sugestão de tarefa atualizada.",
+      "pendingUpdateFailed": "Não foi possível atualizar a sugestão de tarefa."
+    },
+    "header": {
+      "collapseAll": "Colapsar tudo",
+      "expandAll": "Expandir tudo",
+      "filter": "Filtrar",
+      "filterWithCount": "Filtrar ({{total}})",
+      "reviewOverdue": "Revisar tarefas vencidas",
+      "recap": "Recap"
+    },
+    "dropHere": "✨ Solte aqui para mover",
+    "loading": "Carregando tarefas...",
+    "empty": {
+      "categoryHint": "Use categorias para filtrar, priorizar e visualizar melhor o que importa.",
+      "listEmpty": "Nenhuma tarefa encontrada nesta lista.",
+      "filteredTitle": "Nenhuma tarefa encontrada",
+      "filteredDescription": "Ajuste ou limpe os filtros para ver outras tarefas.",
+      "firstTask": "Crie sua primeira tarefa para começar a organizar seu dia."
+    },
+    "integrations": {
+      "title": "Integrações",
+      "titleWithCount": "Integrações ({{total}})",
+      "loading": "Carregando sugestões..."
+    },
+    "sections": {
+      "overdue": {
+        "title": "Vencidas",
+        "empty": "Nenhuma tarefa vencida"
+      },
+      "today": {
+        "title": "Hoje",
+        "empty": "Nenhuma tarefa para hoje"
+      },
+      "tomorrow": {
+        "title": "Amanhã",
+        "empty": "Nenhuma tarefa para amanhã"
+      },
+      "thisWeek": {
+        "title": "Esta semana",
+        "empty": "Nenhuma tarefa para esta semana"
+      },
+      "nextWeek": {
+        "title": "Próxima semana",
+        "empty": "Nenhuma tarefa para a próxima semana"
+      },
+      "later": {
+        "title": "Mais tarde",
+        "empty": "Nenhuma tarefa futura com data"
+      },
+      "noDate": {
+        "title": "Sem data",
+        "empty": "Nenhuma tarefa sem data"
+      },
+      "completed": {
+        "title": "Concluídas",
+        "empty": "Nenhuma tarefa concluída"
+      }
+    }
+  }
+}

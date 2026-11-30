@@ -1,0 +1,232 @@
+{
+  "password": {
+    "minLength": "A senha precisa ter ao menos 8 caracteres.",
+    "newMinLength": "A nova senha precisa ter ao menos 8 caracteres.",
+    "mismatch": "As senhas não coincidem.",
+    "tooWeak": "Escolha uma senha mais forte.",
+    "helper": "Mínimo de 8 caracteres"
+  },
+  "addEmail": {
+    "form": {
+      "title": "Adicionar email",
+      "description": "Vamos enviar um código para confirmar que o email é seu. Só depois disso ele vira uma forma de entrar.",
+      "emailLabel": "Email",
+      "emailPlaceholder": "voce@email.com",
+      "passwordLabel": "Senha",
+      "passwordPlaceholder": "Crie uma senha",
+      "confirmLabel": "Confirmar senha",
+      "confirmPlaceholder": "Repita a senha",
+      "submit": "Enviar código"
+    },
+    "otp": {
+      "title": "Confirme seu email",
+      "description": "Digite o código de 6 dígitos enviado para {{email}}.",
+      "descriptionWithLocalCode": "Digite o código de 6 dígitos enviado para {{email}}. Código local: {{code}}",
+      "resend": "Reenviar código"
+    },
+    "errors": {
+      "invalidEmail": "Informe um email válido.",
+      "addFailed": "Erro ao adicionar email.",
+      "resendFailed": "Não foi possível reenviar o código.",
+      "invalidCode": "Código inválido."
+    },
+    "toast": {
+      "resent": "Enviamos um novo código para este email.",
+      "confirmed": "Email confirmado. Agora você também pode entrar com email e senha."
+    }
+  },
+  "changePassword": {
+    "title": "Alterar senha",
+    "description": "Digite sua senha atual e escolha uma nova senha para {{email}}.",
+    "currentLabel": "Senha atual",
+    "currentPlaceholder": "Digite sua senha atual",
+    "forgot": "Esqueceu sua senha?",
+    "newLabel": "Nova senha",
+    "newPlaceholder": "Digite a nova senha",
+    "confirmLabel": "Confirmar nova senha",
+    "confirmPlaceholder": "Repita a nova senha",
+    "submit": "Salvar senha",
+    "error": "Erro ao atualizar senha.",
+    "success": "Senha atualizada com sucesso!"
+  },
+  "deleteAccount": {
+    "title": "Deletar Conta",
+    "intro": "Esta ação é <strong>permanente e irreversível</strong>. Ao confirmar:",
+    "consequences": {
+      "data": "Todas as suas tarefas, notas, categorias e listas serão apagadas.",
+      "subscription": "Sua assinatura no Stripe será cancelada imediatamente.",
+      "connections": "Sua conexão com WhatsApp e Google será removida.",
+      "accessWhatsapp": "Você perderá acesso ao Jarvi com este WhatsApp.",
+      "accessEmail": "Você perderá acesso ao Jarvi com este email."
+    },
+    "billingNote": "O histórico financeiro é mantido no Stripe para fins de auditoria, mas seus dados pessoais serão removidos do app.",
+    "confirmWord": "DELETAR",
+    "confirmLabel": "Digite {{word}} para confirmar",
+    "submit": "Deletar Conta",
+    "deleting": "Deletando...",
+    "error": "Erro ao deletar conta",
+    "success": "Conta deletada. Até mais!"
+  },
+  "disconnectEmail": {
+    "title": "Desconectar email",
+    "description": "Você deixa de entrar com {{email}} e passa a usar só o WhatsApp.",
+    "descriptionNoEmail": "Você deixa de entrar com este email e passa a usar só o WhatsApp.",
+    "error": "Erro ao desconectar o email.",
+    "success": "Email desconectado. Você passa a entrar só com o WhatsApp."
+  },
+  "disconnectWhatsApp": {
+    "title": "Desconectar WhatsApp",
+    "description": "Você deixa de conversar com a Jarvi neste número e passa a entrar só com email. Pode conectar de novo depois em Apps.",
+    "error": "Erro ao desconectar o WhatsApp.",
+    "success": "WhatsApp desconectado."
+  },
+  "disconnectGoogle": {
+    "intro": {
+      "title": "Desvincular Google",
+      "description": "Você entra no Jarvi com sua conta do Google. Para desvincular, primeiro crie uma senha — ela será usada nos seus próximos logins com email e senha.",
+      "descriptionWithEmail": "Você entra no Jarvi com sua conta do Google ({{email}}). Para desvincular, primeiro crie uma senha — ela será usada nos seus próximos logins com email e senha.",
+      "dataKept": "Seus dados, tarefas, categorias e configurações serão preservados.",
+      "createPassword": "Criar senha"
+    },
+    "createPassword": {
+      "title": "Crie uma senha",
+      "description": "Esta senha será usada para fazer login com email e senha depois que você desvincular o Google.",
+      "newLabel": "Nova senha",
+      "newPlaceholder": "Digite uma senha",
+      "confirmLabel": "Confirmar senha",
+      "confirmPlaceholder": "Repita a senha"
+    },
+    "confirm": {
+      "title": "Confirmar desvinculação",
+      "description": "Sua senha foi salva. Ao desvincular, você não poderá mais entrar pelo Google — use <strong>{{email}}</strong> e a senha que acabou de criar.",
+      "keepLinked": "Manter vinculado",
+      "submit": "Desvincular Google"
+    },
+    "confirmWhatsapp": {
+      "title": "Desconectar Google",
+      "description": "Você deixa de entrar com o Google e passa a usar só o WhatsApp.",
+      "descriptionWithEmail": "Você deixa de entrar com o Google ({{email}}) e passa a usar só o WhatsApp.",
+      "descriptionWithPhone": "Você deixa de entrar com o Google e passa a usar só o WhatsApp ({{phone}}).",
+      "descriptionWithEmailAndPhone": "Você deixa de entrar com o Google ({{email}}) e passa a usar só o WhatsApp ({{phone}})."
+    },
+    "noDataLost": "Nenhum dado será apagado. Você pode continuar usando a sessão atual.",
+    "success": {
+      "title": "Pronto!",
+      "descriptionWhatsapp": "Seu Google foi desvinculado. Da próxima vez, entre com o WhatsApp.",
+      "descriptionEmail": "Seu Google foi desvinculado. Da próxima vez, entre com <strong>{{email}}</strong> e sua senha.",
+      "gotIt": "Entendi"
+    },
+    "errors": {
+      "createPasswordFailed": "Erro ao criar senha.",
+      "passwordRequired": "Crie uma senha antes de desvincular.",
+      "disconnectFailed": "Erro ao desvincular Google."
+    },
+    "toast": {
+      "passwordCreated": "Senha criada com sucesso!",
+      "disconnectedWhatsapp": "Google desvinculado. Você passa a entrar só com o WhatsApp.",
+      "disconnectedEmail": "Google desvinculado. Use email e senha nos próximos logins."
+    }
+  },
+  "profile": {
+    "avatar": {
+      "update": "Atualizar Imagem",
+      "uploading": "Enviando...",
+      "removing": "Removendo...",
+      "help": "Escolha uma imagem de até 4MB.",
+      "invalidFormat": "Formato inválido. Use JPG, PNG ou WebP.",
+      "tooLarge": "Imagem muito grande. Máximo 4MB.",
+      "updateError": "Erro ao atualizar avatar",
+      "updated": "Avatar atualizado com sucesso!",
+      "readError": "Erro ao ler o arquivo",
+      "nothingToRemove": "Você não tem uma imagem de perfil para remover.",
+      "removeError": "Erro ao remover avatar",
+      "removed": "Avatar removido com sucesso!"
+    },
+    "name": {
+      "label": "Nome",
+      "placeholder": "Seu nome",
+      "error": "Erro ao atualizar nome",
+      "updated": "Nome atualizado com sucesso!"
+    },
+    "preferredName": {
+      "label": "Como prefere ser chamado?",
+      "placeholder": "Ex: Doug, Duda, Henrique...",
+      "helper": "É assim que a Jarvi vai se referir a você em todos os serviços do app.",
+      "error": "Erro ao atualizar apelido",
+      "updated": "Apelido atualizado com sucesso!"
+    },
+    "timezone": {
+      "label": "Fuso Horário",
+      "helper": "Usado pela Jarvi para interpretar corretamente datas e horários nas suas tarefas.",
+      "error": "Erro ao salvar fuso horário",
+      "updated": "Fuso horário atualizado!",
+      "options": {
+        "saoPaulo": "Brasília (UTC-3)",
+        "manaus": "Manaus (UTC-4)",
+        "belem": "Belém / Fortaleza (UTC-3)",
+        "noronha": "Fernando de Noronha (UTC-2)",
+        "rioBranco": "Rio Branco (UTC-5)",
+        "newYork": "Nova York / Miami (UTC-5/-4)",
+        "chicago": "Chicago / Dallas (UTC-6/-5)",
+        "denver": "Denver / Phoenix (UTC-7/-6)",
+        "losAngeles": "Los Angeles / Seattle (UTC-8/-7)",
+        "anchorage": "Anchorage (UTC-9/-8)",
+        "honolulu": "Havaí (UTC-10)",
+        "toronto": "Toronto / Montreal (UTC-5/-4)",
+        "vancouver": "Vancouver (UTC-8/-7)",
+        "mexicoCity": "Cidade do México (UTC-6/-5)",
+        "buenosAires": "Buenos Aires (UTC-3)",
+        "santiago": "Santiago (UTC-4/-3)",
+        "lima": "Lima / Bogotá (UTC-5)",
+        "lisbon": "Lisboa (UTC+0/+1)",
+        "london": "Londres (UTC+0/+1)",
+        "madrid": "Madrid / Paris (UTC+1/+2)",
+        "berlin": "Berlim / Amsterdã (UTC+1/+2)",
+        "rome": "Roma / Milão (UTC+1/+2)",
+        "moscow": "Moscou (UTC+3)",
+        "dubai": "Dubai (UTC+4)",
+        "kolkata": "Índia (UTC+5:30)",
+        "bangkok": "Bangkok / Jacarta (UTC+7)",
+        "singapore": "Singapura / Kuala Lumpur (UTC+8)",
+        "shanghai": "Xangai / Pequim (UTC+8)",
+        "tokyo": "Tóquio (UTC+9)",
+        "sydney": "Sydney (UTC+10/+11)"
+      }
+    },
+    "linkGoogle": {
+      "success": "Google vinculado com sucesso!",
+      "error": "Erro ao vincular Google."
+    },
+    "deleteAccount": {
+      "label": "Deletar Conta",
+      "button": "Deletar Conta",
+      "warning": "Excluir sua conta é permanente. Você perderá imediatamente o acesso a todos os seus dados."
+    }
+  },
+  "loginMethods": {
+    "title": "Formas de entrar",
+    "description": "Gerencie como você entra no Jarvi.",
+    "manage": "Gerenciar",
+    "changePassword": "Alterar senha",
+    "email": {
+      "title": "Email",
+      "pending": "Aguardando confirmação em {{email}}.",
+      "connected": "Conectado em {{email}}.",
+      "empty": "Adicione um email e senha para entrar.",
+      "moreOptions": "Mais opções do email"
+    },
+    "whatsapp": {
+      "title": "WhatsApp",
+      "connected": "Conectado em {{phone}}.",
+      "empty": "Entre no Jarvi pelo WhatsApp.",
+      "moreOptions": "Mais opções do WhatsApp"
+    },
+    "google": {
+      "title": "Google",
+      "connected": "Conectado em {{email}}.",
+      "signInWithEmail": "Faça login com sua conta Google com {{email}}.",
+      "signIn": "Faça login com sua conta Google.",
+      "moreOptions": "Mais opções do Google"
+    }
+  }
+}

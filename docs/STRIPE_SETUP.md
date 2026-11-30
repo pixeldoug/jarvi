@@ -53,16 +53,50 @@ O Jarvi usa Stripe para:
 # Stripe
 STRIPE_SECRET_KEY=sk_test_sua_chave_aqui
 STRIPE_WEBHOOK_SECRET=whsec_sua_chave_aqui
-STRIPE_PRICE_ID=price_seu_price_id_aqui
+STRIPE_PRICE_ID=price_atual,price_antigo,...        # mensal (o primeiro é o que se vende hoje)
+STRIPE_PRICE_ID_ANNUAL=price_atual,price_antigo     # anual (opcional)
+STRIPE_PRICE_ID_LIFETIME=price_...                  # vitalício (opcional)
+
+# Preço para quem usa o app em inglês (liga a cobrança em dólar)
+STRIPE_PRICE_ID_USD=price_atual                     # mensal
+STRIPE_PRICE_ID_ANNUAL_USD=price_atual              # anual
+STRIPE_PRICE_ID_LIFETIME_USD=price_...              # vitalício
 ```
+
+Cada variável aceita **vários ids separados por vírgula**: o primeiro é o preço vendido hoje; os seguintes são preços antigos cujos assinantes continuam sendo reconhecidos (`detectPlanType`). Preços atuais (novembro de 2026, produto Jarvi):
+
+| Plano | Real | Dólar | Price id |
+|---|---|---|---|
+| Mensal | R$ 34,90 | US$ 6 | `price_1UhGZkGES2JJaug6MASJKzkM` |
+| Anual | R$ 298,80 | US$ 48 | `price_1UhGZpGES2JJaug6rBabzCzO` |
+
+Os dois têm **real e dólar no mesmo preço** (Stripe "currency options"). Então o mesmo id vai em `STRIPE_PRICE_ID` e em `STRIPE_PRICE_ID_USD` (e o anual nas duas variáveis do anual): o servidor escolhe a moeda e passa `currency` ao Stripe.
+
+### Preços em dólar (en-US)
+
+Moeda é decisão de mercado ([0005-i18n](decisions/0005-i18n.md)): quem tem `users.locale = 'en-US'` paga em USD, os demais em BRL.
+
+- Use preços com real **e** dólar (currency options) e grave o mesmo id em `STRIPE_PRICE_ID_USD` / `STRIPE_PRICE_ID_ANNUAL_USD`. Um preço só em dólar também funciona.
+- A troca para USD só liga quando `STRIPE_PRICE_ID_USD` existe. Sem ela, quem usa en-US continua pagando em reais. Se só o mensal em USD existir, o anual cai no preço em BRL.
+- A moeda vem do idioma **guardado** do usuário (`users.locale`), não do header da requisição. O idioma da página do Stripe (Checkout e Portal) segue o idioma da tela (`pt-BR` ou `en`).
+- `detectPlanType` reconhece os ids nas duas moedas, então `/api/subscriptions/status` devolve o `planType` certo para assinaturas em dólar.
+- Os Payment Links escolhem a moeda pelo **país** de quem paga (preços com currency options). Para forçar a moeda da conta, o app pode usar `POST /api/subscriptions/checkout`, que cria a sessão do Checkout com `currency` explícita.
+- O preço mostrado na tela vem de `GET /api/subscriptions/prices` (valor e moeda reais do Stripe, cache de 10 minutos no servidor), nunca escrito no código.
 
 ### Frontend (`packages/web/.env`)
 
 ```env
 VITE_STRIPE_PUBLISHABLE_KEY=pk_test_sua_chave_aqui
 # Usado no novo dialog /subscribe (Payment Link abre em nova aba)
-VITE_STRIPE_PAYMENT_LINK_URL=https://buy.stripe.com/...
+VITE_STRIPE_PAYMENT_LINK_URL=https://buy.stripe.com/4gMeVd0HIezdffQ3xMcEw0m          # mensal (real e dólar)
+VITE_STRIPE_PAYMENT_LINK_YEARLY_URL=https://buy.stripe.com/4gMfZheyybn14Bcd8mcEw0n   # anual (real e dólar)
+
+# Só se os preços em dólar forem separados (opcionais; sem elas, os links acima servem às duas moedas)
+VITE_STRIPE_PAYMENT_LINK_URL_USD=https://buy.stripe.com/...
+VITE_STRIPE_PAYMENT_LINK_YEARLY_URL_USD=https://buy.stripe.com/...
 ```
+
+O preço mostrado vem de `GET /api/subscriptions/prices`, na moeda da conta (dólar quando `STRIPE_PRICE_ID_USD` existe e a conta é en-US). Para ver um link na moeda de outro país: `?prefilled_email=teste%2Blocation_US%40example.com`.
 
 ### Railway (Produção)
 
@@ -214,6 +248,42 @@ Resposta:
 POST /api/subscriptions/cancel
 Authorization: Bearer <token>
 ```
+
+### Preços do usuário
+
+```http
+GET /api/subscriptions/prices
+Authorization: Bearer <token>
+```
+
+Resposta (lida do Stripe com `prices.retrieve`, cache de 10 minutos; `prices` vazio quando o Stripe não está configurado; planos sem price id ficam de fora):
+```json
+{
+  "currency": "BRL",
+  "prices": [
+    { "plan": "monthly", "amount": 3490, "currency": "BRL", "interval": "month" },
+    { "plan": "annual", "amount": 29880, "currency": "BRL", "interval": "year" }
+  ]
+}
+```
+
+`amount` está em centavos (unidade mínima do Stripe). `interval` é `null` para o vitalício (pagamento único).
+
+### Checkout na moeda do usuário
+
+```http
+POST /api/subscriptions/checkout
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{ "plan": "monthly", "successUrl": "https://app.jarvi.life/?checkout=success", "cancelUrl": "https://app.jarvi.life/?checkout=cancel" }
+```
+
+Resposta: `{ "url": "https://checkout.stripe.com/...", "currency": "USD" }`. `successUrl` e `cancelUrl` só são aceitas quando apontam para `APP_URL`; senão o servidor usa `APP_URL/?checkout=success|cancel`. A sessão leva o mesmo `client_reference_id` assinado dos Payment Links, então o webhook `checkout.session.completed` liga a assinatura ao usuário do mesmo jeito.
+
+### Portal de cobrança
+
+`POST /api/subscriptions/portal` abre o Portal no idioma da tela (`X-Jarvi-Locale`, `pt-BR` ou `en`).
 
 ## Troubleshooting
 

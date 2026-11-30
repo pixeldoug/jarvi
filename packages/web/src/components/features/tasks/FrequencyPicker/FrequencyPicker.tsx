@@ -23,6 +23,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { CaretDown } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import {
   RecurrenceConfig,
   RecurrenceType,
@@ -30,11 +31,15 @@ import {
 } from '@jarvi/shared';
 import { Calendar, Dropdown, ListItem, TextInput } from '../../../ui';
 import type { SelectOption } from '../../../ui';
+import { useFormat } from '../../../../i18n';
+import { buildDefaultRecurrenceConfig, getRepeatOptionLabel } from '../../../../lib/recurrence';
+import { dateToIsoDateString } from '../../../../lib/reminders';
 import {
-  REPEAT_OPTION_LABELS_PT,
-  WEEKDAY_SHORT_PT,
-  buildDefaultRecurrenceConfig,
-} from '../../../../lib/recurrence';
+  generateTimeSlots,
+  parseTimeInput,
+  sanitizeTimeInput,
+  timeInputValue,
+} from '../../../../lib/timeSlots';
 import styles from './FrequencyPicker.module.css';
 
 export interface FrequencyValue {
@@ -61,54 +66,14 @@ export interface FrequencyPickerProps {
 
 const REPEAT_TYPES: RecurrenceType[] = ['daily', 'weekly', 'monthly', 'custom'];
 
-const REPEAT_SELECT_OPTIONS: SelectOption[] = REPEAT_TYPES.map((type) => ({
-  value: type,
-  label: REPEAT_OPTION_LABELS_PT[type],
-}));
+const HOURLY_STEPS = Array.from({ length: 8 }, (_, i) => i + 1);
 
-const HOURLY_OPTIONS: SelectOption[] = Array.from({ length: 8 }, (_, i) => {
-  const n = i + 1;
-  return { value: String(n), label: n === 1 ? '1 hora' : `${n} horas` };
-});
+const CUSTOM_FREQUENCIES: CustomRecurrenceConfig['frequency'][] = ['hourly', 'daily', 'weekly', 'monthly'];
 
-const CUSTOM_FREQUENCY_OPTIONS: SelectOption[] = [
-  { value: 'hourly', label: 'Hora em hora' },
-  { value: 'daily', label: 'Dias' },
-  { value: 'weekly', label: 'Semanas' },
-  { value: 'monthly', label: 'Meses' },
-];
+const UNTIL_TYPES = ['never', 'onDate'] as const;
 
-const CUSTOM_UNIT_LABEL_PT: Record<CustomRecurrenceConfig['frequency'], string> = {
-  hourly: 'horas',
-  daily: 'dias',
-  weekly: 'semanas',
-  monthly: 'meses',
-};
-
-const UNTIL_OPTIONS: SelectOption[] = [
-  { value: 'never', label: 'Sem término' },
-  { value: 'onDate', label: 'Em uma data' },
-];
-
-function formatUntilDate(isoDate: string): string {
-  const [year, month, day] = isoDate.split('-').map(Number);
-  const months = [
-    'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
-    'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
-  ];
-  return `${day} ${months[month - 1]} ${year}`;
-}
-
-function generateTimeSlots(startHour = 6, endHour = 23, interval = 30): string[] {
-  const slots: string[] = [];
-  for (let hour = startHour; hour <= endHour; hour++) {
-    for (let minute = 0; minute < 60; minute += interval) {
-      if (hour === endHour && minute > 0) break;
-      slots.push(`${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}`);
-    }
-  }
-  return slots;
-}
+/** Weekday rows, Sunday first (indexes match `Date.getDay()`). */
+const WEEK_STARTS_ON = 0;
 
 // ============================================================================
 // Local subcomponents
@@ -152,10 +117,11 @@ function SelectFieldRow({
   value,
   options,
   onSelect,
-  placeholder = 'Definir',
+  placeholder,
   isOpen,
   onOpenChange,
 }: SelectFieldRowProps) {
+  const { t } = useTranslation('dates');
   const triggerRef = useRef<HTMLButtonElement>(null);
   const selectedOption = options.find((option) => option.value === value);
 
@@ -166,7 +132,7 @@ function SelectFieldRow({
         triggerRef={triggerRef}
         isOpen={isOpen}
         onClick={() => onOpenChange(!isOpen)}
-        value={selectedOption?.label ?? placeholder}
+        value={selectedOption?.label ?? placeholder ?? t('frequencyPicker.set')}
       />
 
       <Dropdown
@@ -252,22 +218,24 @@ interface ExactTimeFieldRowProps {
 }
 
 function ExactTimeFieldRow({ label, value, isOpen, onOpenChange, onSelect }: ExactTimeFieldRowProps) {
+  const { t } = useTranslation('dates');
+  const { locale, formatTime } = useFormat();
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const [manualTime, setManualTime] = useState(value || '');
+  const [manualTime, setManualTime] = useState(() => timeInputValue(value));
   const timeSlots = generateTimeSlots();
 
   useEffect(() => {
-    setManualTime(value || '');
-  }, [value]);
+    setManualTime(timeInputValue(value, locale));
+  }, [value, locale]);
 
   const handleManualTimeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setManualTime(e.target.value.replace(/[^\d:]/g, '').slice(0, 5));
+    setManualTime(sanitizeTimeInput(e.target.value, locale));
   };
 
   const commitManualTime = () => {
-    const match = manualTime.match(/^([01]?[0-9]|2[0-3]):([0-5][0-9])$/);
-    if (match) {
-      onSelect(`${match[1].padStart(2, '0')}:${match[2]}`);
+    const parsed = parseTimeInput(manualTime);
+    if (parsed) {
+      onSelect(parsed);
     }
   };
 
@@ -278,7 +246,7 @@ function ExactTimeFieldRow({ label, value, isOpen, onOpenChange, onSelect }: Exa
         triggerRef={triggerRef}
         isOpen={isOpen}
         onClick={() => onOpenChange(!isOpen)}
-        value={value || 'Definir'}
+        value={value ? formatTime(value) || value : t('frequencyPicker.set')}
       />
 
       <Dropdown
@@ -289,7 +257,7 @@ function ExactTimeFieldRow({ label, value, isOpen, onOpenChange, onSelect }: Exa
         disableOutsideIgnoreCheck
         buttonSection={(
           <TextInput
-            placeholder="00:00"
+            placeholder={t('timePicker.placeholder')}
             value={manualTime}
             onChange={handleManualTimeChange}
             onBlur={commitManualTime}
@@ -307,7 +275,7 @@ function ExactTimeFieldRow({ label, value, isOpen, onOpenChange, onSelect }: Exa
           {timeSlots.map((time) => (
             <ListItem
               key={time}
-              label={time}
+              label={formatTime(time)}
               onClick={() => onSelect(time)}
               buttonProps={{ role: 'option', 'aria-selected': time === value }}
             />
@@ -326,15 +294,18 @@ interface WeekdayDropdownRowProps {
 }
 
 function WeekdayDropdownRow({ value, onToggle, isOpen, onOpenChange }: WeekdayDropdownRowProps) {
+  const { t } = useTranslation('dates');
+  const { weekdayNames } = useFormat();
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const dayLabels = weekdayNames('short', WEEK_STARTS_ON);
 
   const triggerLabel = value.length === 0
-    ? 'Definir'
-    : [...value].sort((a, b) => a - b).map((d) => WEEKDAY_SHORT_PT[d]).join(', ');
+    ? t('frequencyPicker.set')
+    : [...value].sort((a, b) => a - b).map((d) => dayLabels[d]).join(', ');
 
   return (
     <div className={styles.row}>
-      <span className={styles.rowLabel}>Dias da semana</span>
+      <span className={styles.rowLabel}>{t('frequencyPicker.fields.weekdays')}</span>
       <RowTrigger
         triggerRef={triggerRef}
         isOpen={isOpen}
@@ -350,8 +321,8 @@ function WeekdayDropdownRow({ value, onToggle, isOpen, onOpenChange }: WeekdayDr
         forceTheme="dark"
         disableOutsideIgnoreCheck
       >
-        <div className={styles.options} role="listbox" aria-label="Dias da semana" aria-multiselectable="true">
-          {WEEKDAY_SHORT_PT.map((label, day) => {
+        <div className={styles.options} role="listbox" aria-label={t('frequencyPicker.fields.weekdays')} aria-multiselectable="true">
+          {dayLabels.map((label, day) => {
             const isSelected = value.includes(day);
             const isOnlyOne = value.length <= 1 && isSelected;
             return (
@@ -386,6 +357,8 @@ export function FrequencyPicker({
   baseDate,
   className = '',
 }: FrequencyPickerProps) {
+  const { t } = useTranslation('dates');
+  const { formatDate } = useFormat();
   const [openField, setOpenField] = useState<string | null>(null);
 
   useEffect(() => {
@@ -442,6 +415,33 @@ export function FrequencyPicker({
 
   if (!isOpen) return null;
 
+  const repeatOptions: SelectOption[] = REPEAT_TYPES.map((type) => ({
+    value: type,
+    label: getRepeatOptionLabel(type),
+  }));
+
+  const hourlyOptions: SelectOption[] = HOURLY_STEPS.map((count) => ({
+    value: String(count),
+    label: t('frequencyPicker.hourlyOption', { count }),
+  }));
+
+  const customFrequencyOptions: SelectOption[] = CUSTOM_FREQUENCIES.map((frequency) => ({
+    value: frequency,
+    label: t(`frequencyPicker.customFrequency.${frequency}`),
+  }));
+
+  const untilOptions: SelectOption[] = UNTIL_TYPES.map((type) => ({
+    value: type,
+    label: t(`frequencyPicker.until.${type}`),
+  }));
+
+  /** pt "3 Novembro 2026", en "November 3, 2026". */
+  const formatUntilDate = (isoDate: string): string =>
+    t('frequencyPicker.untilDate', {
+      dayMonth: formatDate(isoDate, 'dayLongMonth'),
+      year: isoDate.slice(0, 4),
+    });
+
   return (
     <Dropdown
       isOpen={isOpen}
@@ -454,14 +454,14 @@ export function FrequencyPicker({
     >
       <div className={styles.container}>
         <div className={styles.header}>
-          <span className={styles.headerTitle}>Recorrência</span>
+          <span className={styles.headerTitle}>{t('frequencyPicker.title')}</span>
         </div>
 
         <div className={styles.card}>
           <SelectFieldRow
-            label="Repetir"
+            label={t('frequencyPicker.fields.repeat')}
             value={recurrenceType === 'none' ? '' : recurrenceType}
-            options={REPEAT_SELECT_OPTIONS}
+            options={repeatOptions}
             onSelect={handleRepeatChange}
             isOpen={openField === 'repeat'}
             onOpenChange={(open) => setOpenField(open ? 'repeat' : null)}
@@ -469,9 +469,9 @@ export function FrequencyPicker({
 
           {recurrenceType === 'hourly' && config && (
             <SelectFieldRow
-              label="A cada"
+              label={t('frequencyPicker.fields.every')}
               value={String(config.everyHours ?? 1)}
-              options={HOURLY_OPTIONS}
+              options={hourlyOptions}
               onSelect={(val) => patchConfig({ everyHours: Number(val) })}
               isOpen={openField === 'everyHours'}
               onOpenChange={(open) => setOpenField(open ? 'everyHours' : null)}
@@ -480,7 +480,7 @@ export function FrequencyPicker({
 
           {(recurrenceType === 'daily' || recurrenceType === 'weekdays') && config && (
             <ExactTimeFieldRow
-              label="Horário"
+              label={t('frequencyPicker.fields.time')}
               value={config.time}
               isOpen={openField === 'timeOfDay'}
               onOpenChange={(open) => setOpenField(open ? 'timeOfDay' : null)}
@@ -506,7 +506,7 @@ export function FrequencyPicker({
                 onOpenChange={(open) => setOpenField(open ? 'weekdays' : null)}
               />
               <ExactTimeFieldRow
-                label="Horário"
+                label={t('frequencyPicker.fields.time')}
                 value={config.time}
                 isOpen={openField === 'timeOfDay'}
                 onOpenChange={(open) => setOpenField(open ? 'timeOfDay' : null)}
@@ -521,9 +521,9 @@ export function FrequencyPicker({
           {recurrenceType === 'monthly' && config && (
             <>
               <CalendarFieldRow
-                label="Dia do mês"
-                triggerLabel={config.monthDay ? `Todo mês no dia ${config.monthDay}` : null}
-                placeholder="Definir dia"
+                label={t('frequencyPicker.fields.monthDay')}
+                triggerLabel={config.monthDay ? t('frequencyPicker.monthDayValue', { day: config.monthDay }) : null}
+                placeholder={t('frequencyPicker.setDay')}
                 selectedDate={effectiveBaseDate}
                 isOpen={openField === 'monthDay'}
                 onOpenChange={(open) => setOpenField(open ? 'monthDay' : null)}
@@ -533,7 +533,7 @@ export function FrequencyPicker({
                 }}
               />
               <ExactTimeFieldRow
-                label="Horário"
+                label={t('frequencyPicker.fields.time')}
                 value={config.time}
                 isOpen={openField === 'exactTime'}
                 onOpenChange={(open) => setOpenField(open ? 'exactTime' : null)}
@@ -548,9 +548,9 @@ export function FrequencyPicker({
           {recurrenceType === 'custom' && config && custom && (
             <>
               <SelectFieldRow
-                label="Recorrência"
+                label={t('frequencyPicker.fields.customFrequency')}
                 value={custom.frequency}
-                options={CUSTOM_FREQUENCY_OPTIONS}
+                options={customFrequencyOptions}
                 onSelect={handleCustomFrequencyChange}
                 isOpen={openField === 'customFrequency'}
                 onOpenChange={(open) => setOpenField(open ? 'customFrequency' : null)}
@@ -560,12 +560,12 @@ export function FrequencyPicker({
                 <div className={styles.intervalRow}>
                   <TextInput
                     type="number"
-                    label="A cada"
+                    label={t('frequencyPicker.fields.every')}
                     value={String(custom.interval)}
                     onChange={handleCustomIntervalChange}
                     className={styles.intervalInput}
                   />
-                  <span className={styles.intervalUnit}>{CUSTOM_UNIT_LABEL_PT[custom.frequency]}</span>
+                  <span className={styles.intervalUnit}>{t(`frequencyPicker.customUnit.${custom.frequency}`)}</span>
                 </div>
               </div>
 
@@ -580,11 +580,11 @@ export function FrequencyPicker({
 
               {custom.frequency === 'monthly' && (
                 <CalendarFieldRow
-                  label="Dia do mês"
-                  triggerLabel={custom.monthDay ? `Todo mês no dia ${custom.monthDay}` : null}
-                placeholder="Definir dia"
-                selectedDate={effectiveBaseDate}
-                isOpen={openField === 'customMonthDay'}
+                  label={t('frequencyPicker.fields.monthDay')}
+                  triggerLabel={custom.monthDay ? t('frequencyPicker.monthDayValue', { day: custom.monthDay }) : null}
+                  placeholder={t('frequencyPicker.setDay')}
+                  selectedDate={effectiveBaseDate}
+                  isOpen={openField === 'customMonthDay'}
                   onOpenChange={(open) => setOpenField(open ? 'customMonthDay' : null)}
                   onSelect={(date) => {
                     patchConfig({ custom: { ...custom, monthDay: date.getDate() } });
@@ -595,7 +595,7 @@ export function FrequencyPicker({
 
               {custom.frequency !== 'hourly' && (
                 <ExactTimeFieldRow
-                  label="Horário exato"
+                  label={t('frequencyPicker.fields.exactTime')}
                   value={config.time}
                   isOpen={openField === 'customExactTime'}
                   onOpenChange={(open) => setOpenField(open ? 'customExactTime' : null)}
@@ -611,15 +611,15 @@ export function FrequencyPicker({
 
         <div className={styles.card}>
           <SelectFieldRow
-            label="Termina"
+            label={t('frequencyPicker.fields.ends')}
             value={until.type}
-            options={UNTIL_OPTIONS}
+            options={untilOptions}
             onSelect={(val) => {
               const type = val as 'never' | 'onDate';
               const nextUntil =
                 type === 'never'
                   ? { type: 'never' as const }
-                  : { type: 'onDate' as const, date: until.date ?? new Date().toISOString().split('T')[0] };
+                  : { type: 'onDate' as const, date: until.date ?? dateToIsoDateString(new Date()) };
               if (config) {
                 patchConfig({ until: nextUntil });
               }
@@ -630,14 +630,14 @@ export function FrequencyPicker({
 
           {until.type === 'onDate' && (
             <CalendarFieldRow
-              label="Data"
+              label={t('frequencyPicker.fields.date')}
               triggerLabel={until.date ? formatUntilDate(until.date) : null}
-              placeholder="Definir data"
+              placeholder={t('frequencyPicker.setDate')}
               selectedDate={until.date ? new Date(`${until.date}T00:00:00`) : effectiveBaseDate}
               isOpen={openField === 'untilDate'}
               onOpenChange={(open) => setOpenField(open ? 'untilDate' : null)}
               onSelect={(date) => {
-                patchConfig({ until: { type: 'onDate', date: date.toISOString().split('T')[0] } });
+                patchConfig({ until: { type: 'onDate', date: dateToIsoDateString(date) } });
                 setOpenField(null);
               }}
             />

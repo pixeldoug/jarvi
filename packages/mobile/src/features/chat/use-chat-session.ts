@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { fetch } from 'expo/fetch';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { API_URL, getSessionToken, localeHeaders, reportApiFailure } from '@/api/client';
+import { API_URL, apiErrorText, getSessionToken, localeHeaders, reportApiFailure } from '@/api/client';
 import { i18n } from '@/i18n';
 import { queryKeys } from '@/features/tasks/use-tasks';
 import { pendingQuestionOf, resolveChoiceArtifact } from './choices';
@@ -237,7 +237,7 @@ export function useChatSession(options: ChatSessionOptions, initialMessages: Cha
           const body = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
           // Same session / paywall rules as api/client.ts (old Portuguese text and new codes).
           reportApiFailure(response.status, body, token);
-          throw new Error(typeof body.error === 'string' ? body.error : `HTTP ${response.status}`);
+          throw new Error(apiErrorText(response.status, body));
         }
 
         const parser = createStreamParser(handleEvent);

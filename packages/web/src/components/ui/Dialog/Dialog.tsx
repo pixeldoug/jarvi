@@ -11,6 +11,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import styles from './Dialog.module.css';
 
 export interface DialogProps {
@@ -48,6 +49,7 @@ export function Dialog({
   contentClassName = '',
   overlayClassName = '',
 }: DialogProps) {
+  const { t } = useTranslation();
   const dialogRef = useRef<HTMLDivElement>(null);
 
   // Handle Escape key
@@ -124,7 +126,7 @@ export function Dialog({
             type="button"
             className={styles.closeButton}
             onClick={onClose}
-            aria-label="Fechar"
+            aria-label={t('actions.close')}
           >
             <X size={20} weight="regular" />
           </button>

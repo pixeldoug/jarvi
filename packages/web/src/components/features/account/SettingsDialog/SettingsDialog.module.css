@@ -458,3 +458,52 @@
     align-items: flex-start;
   }
 }
+
+/* Pagamentos: what Grátis used this month */
+.usageList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.usageRow {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.usageText {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-family: var(--typography-body-sm-font-family);
+  font-size: var(--typography-body-sm-font-size);
+  line-height: var(--typography-body-sm-line-height);
+  color: var(--semantic-content-primary);
+}
+
+.usageCount {
+  color: var(--semantic-content-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.usageBar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-round);
+  background: var(--semantic-surface-secondary);
+}
+
+.usageFill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--semantic-content-info);
+  transition: width 200ms ease;
+}
+
+.usageFull {
+  background: var(--semantic-content-secondary);
+}

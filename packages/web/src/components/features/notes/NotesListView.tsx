@@ -6,16 +6,16 @@
 
 import { useMemo } from 'react';
 import { NotePencil, Waveform } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import { Button, ListCard, ListCardGroup, Loading, NewNoteIcon, NoteIcon } from '../../ui';
 import { toast } from '../../ui/Sonner';
 import { useNoteMutations, useNotesList } from '../../../hooks/useNotes';
 import type { NoteListItem } from '../../../lib/notesApi';
+import { formatDate, formatTime } from '../../../i18n';
 import { NoteActionsMenu } from './NoteActionsMenu';
 import { NoteEmptyState } from './NoteEmptyState';
 import {
-  NOTE_DATE_GROUP_LABELS,
-  formatClock,
-  formatDateChip,
+  NOTE_DATE_GROUP_LABEL_KEYS,
   noteDateGroup,
   noteDay,
   toNoteDateValue,
@@ -24,7 +24,7 @@ import {
 import styles from './NotesListView.module.css';
 
 const GROUP_ORDER: NoteDateGroup[] = ['upcoming', 'today', 'yesterday', 'week', 'older'];
-const PINNED_GROUP_LABEL = 'Fixadas';
+const PINNED_GROUP_LABEL_KEY = 'list.groups.pinned' as const;
 const PREVIEW_MAX_CHARS = 110;
 
 function truncate(text: string, max: number): string {
@@ -40,8 +40,8 @@ function noteTime(note: NoteListItem, group: NoteDateGroup): string {
   const day = noteDay(note);
   const onCreationDay = toNoteDateValue(day) === toNoteDateValue(new Date(note.created_at));
   return (group === 'today' || group === 'yesterday') && onCreationDay
-    ? formatClock(note.created_at)
-    : formatDateChip(day);
+    ? formatTime(note.created_at, 'clock')
+    : formatDate(day, 'dayMonthAuto');
 }
 
 /** Newest day first; same day: most recently edited first */
@@ -65,6 +65,8 @@ export function NotesListView({
   isCreating,
   onRequestDelete,
 }: NotesListViewProps) {
+  // Subscribing to the language re-renders the rows' times and dates too.
+  const { t } = useTranslation(['notes', 'common']);
   const { data: notes, isLoading, isError, refetch, isRefetching } = useNotesList();
   const { setNotePinned } = useNoteMutations();
 
@@ -82,10 +84,10 @@ export function NotesListView({
         byGroup.set(group, [...(byGroup.get(group) ?? []), note]);
       });
     return [
-      ...(pinned.length > 0 ? [{ key: 'pinned', label: PINNED_GROUP_LABEL, notes: pinned }] : []),
+      ...(pinned.length > 0 ? [{ key: 'pinned', labelKey: PINNED_GROUP_LABEL_KEY, notes: pinned }] : []),
       ...GROUP_ORDER.filter((group) => byGroup.has(group)).map((group) => ({
         key: group,
-        label: NOTE_DATE_GROUP_LABELS[group],
+        labelKey: NOTE_DATE_GROUP_LABEL_KEYS[group],
         notes: byGroup.get(group) ?? [],
       })),
     ];
@@ -94,7 +96,7 @@ export function NotesListView({
   const togglePinned = (note: NoteListItem) => {
     setNotePinned(note.id, !note.pinned_at).catch((error) => {
       console.error('Failed to pin note:', error);
-      toast.error(note.pinned_at ? 'Não foi possível desafixar a nota.' : 'Não foi possível fixar a nota.');
+      toast.error(note.pinned_at ? t('detail.unpinFailed') : t('detail.pinFailed'));
     });
   };
 
@@ -105,9 +107,9 @@ export function NotesListView({
   if (isError && !notes) {
     return (
       <div className={styles.errorState}>
-        <p className={styles.errorText}>Não foi possível carregar suas notas.</p>
+        <p className={styles.errorText}>{t('list.loadError')}</p>
         <Button variant="secondary" onClick={() => void refetch()} loading={isRefetching}>
-          Tentar novamente
+          {t('common:actions.tryAgain')}
         </Button>
       </div>
     );
@@ -117,11 +119,11 @@ export function NotesListView({
     return (
       <NoteEmptyState
         icon={NotePencil}
-        title="Nenhuma nota ainda"
-        description="Capture ideias, reuniões e conversas. Crie uma nota ou toque em Gravar."
+        title={t('list.empty.title')}
+        description={t('list.empty.description')}
         action={
           <Button variant="primary" icon={NewNoteIcon} iconPosition="left" onClick={onCreateNote} loading={isCreating}>
-            Nova nota
+            {t('common:actions.newNote')}
           </Button>
         }
       />
@@ -131,9 +133,9 @@ export function NotesListView({
   const now = new Date();
   return (
     <div className={styles.list}>
-      {groups.map(({ key, label, notes: groupNotes }) => (
-        <section key={key} className={styles.group} aria-label={label}>
-          <h2 className={styles.groupLabel}>{label}</h2>
+      {groups.map(({ key, labelKey, notes: groupNotes }) => (
+        <section key={key} className={styles.group} aria-label={t(labelKey)}>
+          <h2 className={styles.groupLabel}>{t(labelKey)}</h2>
           <ListCardGroup className={styles.cards}>
             {groupNotes.map((note) => (
               <ListCard
@@ -147,8 +149,8 @@ export function NotesListView({
                     <NoteIcon size={20} weight="regular" />
                   )
                 }
-                title={note.title.trim() || 'Nova nota'}
-                description={note.preview ? truncate(note.preview, PREVIEW_MAX_CHARS) : 'Sem conteúdo'}
+                title={note.title.trim() || t('common:actions.newNote')}
+                description={note.preview ? truncate(note.preview, PREVIEW_MAX_CHARS) : t('list.noContent')}
                 truncateDescription
                 onClick={() => onOpenNote(note.id)}
                 action={
@@ -159,8 +161,8 @@ export function NotesListView({
                       {/* Same menu as the note page's "…" */}
                       <NoteActionsMenu
                         items={[
-                          { label: note.pinned_at ? 'Desafixar' : 'Fixar no topo', onSelect: () => togglePinned(note) },
-                          { label: 'Excluir nota', onSelect: () => onRequestDelete(note.id) },
+                          { label: note.pinned_at ? t('menu.unpin') : t('menu.pin'), onSelect: () => togglePinned(note) },
+                          { label: t('menu.delete'), onSelect: () => onRequestDelete(note.id) },
                         ]}
                       />
                     </div>

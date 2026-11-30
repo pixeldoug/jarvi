@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { CaretDown } from '@phosphor-icons/react';
 import styles from './ThinkingBlock.module.css';
 
@@ -30,6 +31,7 @@ export function ThinkingBlock({
   reasoningSegments,
   defaultExpanded = false,
 }: ThinkingBlockProps) {
+  const { t } = useTranslation('chat');
   const segments = getAllSegments(reasoning, reasoningSegments);
   const hasReasoning = segments.length > 0;
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
@@ -38,7 +40,7 @@ export function ThinkingBlock({
     return null;
   }
 
-  const label = isLive ? 'Pensando…' : 'Pensamento';
+  const label = isLive ? t('thinking.live') : t('thinking.done');
 
   return (
     <div className={styles.block}>
@@ -66,7 +68,7 @@ export function ThinkingBlock({
               {segments.map((segment, index) => (
                 <div key={index} className={styles.reasoningSegment}>
                   {segments.length > 1 && (
-                    <span className={styles.reasoningStep}>Etapa {index + 1}</span>
+                    <span className={styles.reasoningStep}>{t('thinking.step', { step: index + 1 })}</span>
                   )}
                   <p className={styles.reasoningText}>{segment}</p>
                 </div>

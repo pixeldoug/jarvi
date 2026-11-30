@@ -7,6 +7,7 @@
 
 import { ReactNode } from 'react';
 import { Hash, X } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import styles from './Badge.module.css';
 
 // ============================================================================
@@ -46,6 +47,7 @@ export function Badge({
   onRemove,
   className = '',
 }: BadgeProps) {
+  const { t } = useTranslation('ui');
   const badgeClasses = [
     styles.badge,
     disabled && styles.disabled,
@@ -85,7 +87,7 @@ export function Badge({
           className={styles.closeButton}
           onClick={handleRemove}
           type="button"
-          aria-label={`Remove ${label}`}
+          aria-label={t('badge.remove', { label })}
           disabled={disabled}
         >
           <X size={16} weight="regular" />

@@ -7,6 +7,8 @@
 
 import { useState, useMemo, useEffect } from 'react';
 import { CaretLeft, CaretRight } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
+import { useFormat } from '../../../i18n';
 import styles from './Calendar.module.css';
 
 export interface CalendarProps {
@@ -24,12 +26,11 @@ export interface CalendarProps {
   className?: string;
 }
 
-const MONTH_NAMES = [
-  'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
-  'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
-];
-
-const DAY_NAMES = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+/**
+ * The grid starts on Sunday in every language (as it always did in pt-BR,
+ * and as en-US expects).
+ */
+const WEEK_STARTS_ON = 0;
 
 export function Calendar({
   selectedDate,
@@ -39,6 +40,10 @@ export function Calendar({
   showOutsideDays = true,
   className = '',
 }: CalendarProps) {
+  const { t } = useTranslation('dates');
+  const { formatDate, weekdayNames } = useFormat();
+  const dayNames = useMemo(() => weekdayNames('short', WEEK_STARTS_ON), [weekdayNames]);
+
   const today = useMemo(() => {
     const d = new Date();
     d.setHours(0, 0, 0, 0);
@@ -64,9 +69,9 @@ export function Calendar({
     // First day of the month
     const firstDay = new Date(year, month, 1);
     
-    // Start from the Sunday of the week containing the first day
+    // Start from the first weekday (Sunday) of the week containing the first day
     const startDate = new Date(firstDay);
-    startDate.setDate(startDate.getDate() - firstDay.getDay());
+    startDate.setDate(startDate.getDate() - ((firstDay.getDay() - WEEK_STARTS_ON + 7) % 7));
     
     const days: Date[] = [];
     const current = new Date(startDate);
@@ -163,20 +168,20 @@ export function Calendar({
           type="button"
           className={styles.arrowButton}
           onClick={handlePrevMonth}
-          aria-label="Mês anterior"
+          aria-label={t('calendar.previousMonth')}
         >
           <CaretLeft weight="bold" />
         </button>
         
         <span className={styles.monthLabel}>
-          {MONTH_NAMES[viewDate.getMonth()]} {viewDate.getFullYear()}
+          {formatDate(viewDate, 'monthYear')}
         </span>
         
         <button
           type="button"
           className={styles.arrowButton}
           onClick={handleNextMonth}
-          aria-label="Próximo mês"
+          aria-label={t('calendar.nextMonth')}
         >
           <CaretRight weight="bold" />
         </button>
@@ -186,8 +191,8 @@ export function Calendar({
       <div className={styles.month}>
         {/* Day headers */}
         <div className={styles.week}>
-          {DAY_NAMES.map(day => (
-            <div key={day} className={styles.dayHeader}>
+          {dayNames.map((day, index) => (
+            <div key={index} className={styles.dayHeader}>
               {day}
             </div>
           ))}
@@ -210,7 +215,7 @@ export function Calendar({
                   className={getDayClasses(day)}
                   onClick={() => handleDayClick(day)}
                   disabled={isDisabled(day)}
-                  aria-label={day.toLocaleDateString('pt-BR')}
+                  aria-label={formatDate(day, 'numeric')}
                   aria-selected={selectedDate && isSameDay(day, selectedDate)}
                 >
                   {day.getDate()}

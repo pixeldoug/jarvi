@@ -10,10 +10,11 @@
 
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Lightning } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import styles from './UpgradeButton.module.css';
 
 export interface UpgradeButtonProps {
-  /** Button label text */
+  /** Button label text (defaults to the translated "Upgrade") */
   label?: string;
   /** Show PRO badge */
   showBadge?: boolean;
@@ -36,7 +37,7 @@ export interface UpgradeButtonProps {
 }
 
 export function UpgradeButton({
-  label = 'Upgrade',
+  label: labelProp,
   showBadge = false,
   size = 'medium',
   iconOnly = false,
@@ -47,6 +48,8 @@ export function UpgradeButton({
   to = '/subscribe',
   className = '',
 }: UpgradeButtonProps) {
+  const { t } = useTranslation('subscription');
+  const label = labelProp ?? t('upgradeButton.label');
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -112,7 +115,7 @@ export function UpgradeButton({
       className={buttonClasses}
       disabled={disabled || loading}
       onClick={handleClick}
-      aria-label={`${label} - Upgrade to Pro`}
+      aria-label={t('upgradeButton.ariaLabel', { label })}
     >
       {loading ? (
         renderSpinner()
@@ -125,7 +128,7 @@ export function UpgradeButton({
             aria-hidden="true"
           />
           {!iconOnly && <span className={styles.label}>{label}</span>}
-          {showBadge && !iconOnly && <span className={styles.badge}>PRO</span>}
+          {showBadge && !iconOnly && <span className={styles.badge}>{t('upgradeButton.badge')}</span>}
         </>
       )}
     </button>

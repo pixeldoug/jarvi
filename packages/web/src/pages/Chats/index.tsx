@@ -11,12 +11,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMatch, useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { ChatCircle, NotePencil } from '@phosphor-icons/react';
 import { MainLayout } from '../../components/layout';
 import { Sidebar, type TasksNavigationState } from '../../components/layout/Sidebar';
 import { AIChatPanel } from '../../components/features/tasks/AIChatPanel';
 import { TaskDetailsSidebar } from '../../components/features/tasks/TaskDetailsSidebar';
-import { DeleteChatDialog, UNTITLED_CHAT } from '../../components/features/chats';
+import { DeleteChatDialog } from '../../components/features/chats';
 import { NoteActionsMenu, NoteEmptyState } from '../../components/features/notes';
 import { Button, Loading } from '../../components/ui';
 import { toast } from '../../components/ui/Sonner';
@@ -43,6 +44,7 @@ const sessionFor = (chatId: string | null): ChatSession =>
     : { key: `new-${++newChatCount}`, conversationId: null, loadId: null };
 
 export function Chats() {
+  const { t } = useTranslation(['chat', 'common']);
   const navigate = useNavigate();
   const chatId = useMatch('/chats/:chatId')?.params.chatId ?? null;
 
@@ -125,18 +127,18 @@ export function Chats() {
       const deletedTask = await deleteTask(taskId, false);
       if (!deletedTask) return;
       setOpenTaskId(null);
-      toast.success('Tarefa excluída com sucesso', {
+      toast.success(t('page.taskDeleted'), {
         hasButton: true,
         action: {
-          label: 'Desfazer',
+          label: t('common:actions.undo'),
           onClick: async () => {
             try {
               // The restored task is a new one, with its own id
               const restoredTask = await undoDeleteTask(deletedTask.id);
               if (restoredTask) {
-                toast.success('Tarefa restaurada', {
+                toast.success(t('page.taskRestored'), {
                   hasButton: true,
-                  action: { label: 'Visualizar', onClick: () => setOpenTaskId(restoredTask.id) },
+                  action: { label: t('page.viewTask'), onClick: () => setOpenTaskId(restoredTask.id) },
                 });
               }
             } catch (error) {
@@ -148,7 +150,7 @@ export function Chats() {
     } catch (error) {
       console.error('Failed to delete task:', error);
     }
-  }, [deleteTask, undoDeleteTask]);
+  }, [deleteTask, undoDeleteTask, t]);
 
   const handleCategoryCardClick = useCallback((categoryName: string) => {
     navigate('/tasks', { state: { tasksCategory: categoryName } satisfies TasksNavigationState });
@@ -160,11 +162,11 @@ export function Chats() {
         return (
           <NoteEmptyState
             icon={ChatCircle}
-            title="Conversa não encontrada"
-            description="Ela pode ter sido excluída."
+            title={t('page.notFoundTitle')}
+            description={t('page.notFoundDescription')}
             action={
               <Button variant="secondary" onClick={() => navigate('/chats')}>
-                Novo chat
+                {t('common:actions.newChat')}
               </Button>
             }
           />
@@ -173,13 +175,13 @@ export function Chats() {
       if (chatQuery.isError) {
         return (
           <div className={styles.errorState}>
-            <p className={styles.errorText}>Não foi possível carregar a conversa.</p>
+            <p className={styles.errorText}>{t('page.loadError')}</p>
             <Button
               variant="secondary"
               loading={chatQuery.isFetching}
               onClick={() => void chatQuery.refetch()}
             >
-              Tentar novamente
+              {t('common:actions.tryAgain')}
             </Button>
           </div>
         );
@@ -206,7 +208,7 @@ export function Chats() {
   };
 
   const conversationId = session.conversationId;
-  const title = liveTitle || detail?.title || UNTITLED_CHAT;
+  const title = liveTitle || detail?.title || t('history.untitled');
 
   return (
     <>
@@ -225,10 +227,10 @@ export function Chats() {
                 iconPosition="left"
                 onClick={() => navigate('/chats')}
               >
-                Novo chat
+                {t('common:actions.newChat')}
               </Button>
               <NoteActionsMenu
-                items={[{ label: 'Excluir conversa', onSelect: () => setDeleteTargetId(conversationId) }]}
+                items={[{ label: t('history.deleteChat'), onSelect: () => setDeleteTargetId(conversationId) }]}
                 triggerVariant="secondary"
                 triggerSize="medium"
               />

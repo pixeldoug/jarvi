@@ -1,4 +1,5 @@
 import { createContext, useContext, useCallback, ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from './AuthContext';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../lib/apiClient';
@@ -56,6 +57,7 @@ interface CategoryProviderProps {
 
 export const CategoryProvider: React.FC<CategoryProviderProps> = ({ children }) => {
   const { token, user } = useAuth();
+  const { t } = useTranslation('taskDetails');
   const queryClient = useQueryClient();
 
   const normalizeCategory = (cat: Category): Category => ({
@@ -78,7 +80,7 @@ export const CategoryProvider: React.FC<CategoryProviderProps> = ({ children }) 
   });
 
   const categories = categoriesData ?? [];
-  const error = queryError ? 'Failed to fetch categories' : null;
+  const error = queryError ? t('errors.fetchCategories') : null;
 
   const fetchCategories = useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: ['categories'] });

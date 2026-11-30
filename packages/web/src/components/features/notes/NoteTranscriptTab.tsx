@@ -5,15 +5,16 @@
 
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { Microphone, UploadSimple } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import type { RecorderStatus } from './useNoteRecorder';
 import { Button, Tooltip } from '../../ui';
 import type { NoteTranscriptSegment } from '../../../lib/notesApi';
 import { MicPicker } from './MicPicker';
-import { AUDIO_IMPORT_ACCEPT, AUDIO_IMPORT_HINT, type AudioImportState } from './audioFileImport';
+import { AUDIO_IMPORT_ACCEPT, type AudioImportState } from './audioFileImport';
 import microphoneIllustration from '../../../assets/illustrations/microphone.webp';
 import microphoneIllustration2x from '../../../assets/illustrations/microphone@2x.webp';
 import { NoteEmptyState, type NoteEmptyStateIllustration } from './NoteEmptyState';
-import { formatClock } from './noteText';
+import { useFormat } from '../../../i18n';
 import styles from './NoteTranscriptTab.module.css';
 
 const MICROPHONE_ILLUSTRATION: NoteEmptyStateIllustration = {
@@ -75,19 +76,21 @@ export function NoteTranscriptTab({
   onImportAudio,
   onCancelImport,
 }: NoteTranscriptTabProps) {
+  const { t } = useTranslation(['notes', 'common']);
+  const { formatTime } = useFormat();
   const isFollowingRef = useRef(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   let statusLabel: string | null = null;
   if (audioImport?.phase === 'decoding') {
-    statusLabel = 'Lendo o arquivo…';
+    statusLabel = t('transcript.status.reading');
   } else if (audioImport) {
     const done = Math.max(audioImport.sentChunks - pendingUploads, 0);
-    statusLabel = `Transcrevendo o arquivo… ${done} de ${audioImport.totalChunks}`;
+    statusLabel = t('transcript.status.transcribingFile', { done, total: audioImport.totalChunks });
   } else if (pendingUploads > 0) {
-    statusLabel = 'Transcrevendo…';
+    statusLabel = t('transcript.status.transcribing');
   } else if (isListening) {
-    statusLabel = 'Ouvindo…';
+    statusLabel = t('transcript.status.listening');
   }
 
   const importDisabled = !!importDisabledReason || !!audioImport;
@@ -153,7 +156,7 @@ export function NoteTranscriptTab({
         disabled={importDisabled}
         onClick={openFilePicker}
       >
-        Enviar áudio
+        {t('transcript.upload')}
       </Button>
     );
     return importDisabledReason ? (
@@ -178,13 +181,13 @@ export function NoteTranscriptTab({
         disabled={!canRecord || recorderStatus !== 'idle' || !!audioImport}
         onClick={onStartRecording}
       >
-        Gravar
+        {t('record.start')}
       </Button>
     );
     return recordingSupported ? (
       button
     ) : (
-      <Tooltip label="Seu navegador não permite gravar áudio aqui." position="top">
+      <Tooltip label={t('record.unsupported')} position="top">
         {button}
       </Tooltip>
     );
@@ -205,7 +208,7 @@ export function NoteTranscriptTab({
       )}
 
       <div className={styles.topRow}>
-        <p className={styles.consent}>Sempre peça consentimento antes de gravar outras pessoas.</p>
+        <p className={styles.consent}>{t('transcript.consent')}</p>
         <div className={styles.topActions}>
           {canImportAudio && !isEmpty && uploadButton(true)}
           {canRecord && <MicPicker />}
@@ -219,8 +222,8 @@ export function NoteTranscriptTab({
           illustration={MICROPHONE_ILLUSTRATION}
           description={
             canImportAudio
-              ? 'Comece a gravar ou envie um áudio para ver a transcrição aqui.'
-              : 'Comece a gravar para ver a transcrição aqui.'
+              ? t('transcript.empty.withUpload')
+              : t('transcript.empty.recordOnly')
           }
           action={
             canImportAudio ? (
@@ -230,14 +233,14 @@ export function NoteTranscriptTab({
               </>
             ) : undefined
           }
-          helper={canImportAudio ? importDisabledReason ?? AUDIO_IMPORT_HINT : undefined}
+          helper={canImportAudio ? importDisabledReason ?? t('audioImport.hint') : undefined}
         />
       ) : (
         <ol className={styles.segments}>
           {segments.map((segment) => (
             <li key={segment.id} className={styles.segment}>
               <time className={styles.time} dateTime={segment.recorded_at}>
-                {formatClock(segment.recorded_at)}
+                {formatTime(segment.recorded_at, 'clock')}
               </time>
               <p className={styles.text}>{segment.text}</p>
             </li>
@@ -248,7 +251,7 @@ export function NoteTranscriptTab({
               {statusLabel}
               {audioImport && audioImport.sentChunks < audioImport.totalChunks && (
                 <Button variant="ghost" size="small" onClick={onCancelImport}>
-                  Cancelar
+                  {t('common:actions.cancel')}
                 </Button>
               )}
             </li>

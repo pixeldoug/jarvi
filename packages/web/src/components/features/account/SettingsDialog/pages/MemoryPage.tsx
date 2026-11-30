@@ -8,6 +8,8 @@
  */
 
 import { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
+import { i18n } from '../../../../../i18n';
 import { useAuth } from '../../../../../contexts/AuthContext';
 import { Button, TextArea, toast } from '../../../../ui';
 import styles from '../SettingsDialog.module.css';
@@ -15,6 +17,7 @@ import styles from '../SettingsDialog.module.css';
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
 
 export function MemoryPage() {
+  const { t } = useTranslation(['settings', 'common']);
   const { token } = useAuth();
   const [memoryText, setMemoryText] = useState('');
   const [originalMemoryText, setOriginalMemoryText] = useState('');
@@ -42,7 +45,7 @@ export function MemoryPage() {
       .catch((err) => {
         if (!cancelled) {
           console.error('[MemoryPage] Erro ao carregar memória:', err);
-          toast.error('Não foi possível carregar sua memória.');
+          toast.error(i18n.t('settings:memory.loadError'));
         }
       })
       .finally(() => {
@@ -66,11 +69,11 @@ export function MemoryPage() {
         body: JSON.stringify({ memoryText, consentAiMemory: true }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Erro ao salvar memória');
+      if (!response.ok) throw new Error(data.error || t('settings:memory.saveError'));
       setOriginalMemoryText(memoryText);
-      toast.success(data.message || 'Memória atualizada com sucesso!');
+      toast.success(data.message || t('settings:memory.saved'));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Erro ao salvar memória');
+      toast.error(error instanceof Error ? error.message : t('settings:memory.saveError'));
     } finally {
       setSaving(false);
     }
@@ -83,7 +86,7 @@ export function MemoryPage() {
   return (
     <>
       <p className={styles.sectionLabel}>
-        Gerencie o que a Jarvi sabe sobre você para respostas mais relevantes e personalizadas.
+        {t('settings:memory.description')}
       </p>
 
       <TextArea
@@ -102,14 +105,14 @@ export function MemoryPage() {
           loading={saving}
           onClick={handleSave}
         >
-          Salvar Memória
+          {t('settings:memory.save')}
         </Button>
         <Button
           variant="secondary"
           disabled={loading || saving}
           onClick={handleCancel}
         >
-          Cancelar
+          {t('common:actions.cancel')}
         </Button>
       </div>
     </>

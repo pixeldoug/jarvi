@@ -1,93 +1,137 @@
+/**
+ * Onboarding answer options. Only ids and catalog keys live here; the visible
+ * label is resolved with `t()` at render time (onboarding namespace), so
+ * switching the language re-renders it. `value` is what the backend stores.
+ */
+
+export type TrackingOptionKey =
+  | 'mobileNotes'
+  | 'paperNotebook'
+  | 'selfWhatsapp'
+  | 'agendaCalendar'
+  | 'spreadsheets'
+  | 'productivityApps'
+  | 'memoryOnly'
+  | 'noSystem'
+  | 'other';
+
+export type PainOptionKey =
+  | 'forgetFastCapture'
+  | 'hardPrioritization'
+  | 'overwhelmedManyTasks'
+  | 'procrastinateImportant'
+  | 'dontKnowStart'
+  | 'other';
+
+export type OnboardingOptionLabelKey =
+  | `options.tracking.${TrackingOptionKey}`
+  | `options.pain.${PainOptionKey}`;
+
 export interface OnboardingOption {
   value: string;
-  label: string;
+  labelKey: OnboardingOptionLabelKey;
 }
 
-export const TRACKING_METHOD_OPTIONS: OnboardingOption[] = [
-  { value: 'mobile-notes', label: 'Anotações no celular' },
-  { value: 'paper-notebook', label: 'Papel & caderno' },
-  { value: 'self-whatsapp', label: 'WhatsApp comigo mesmo' },
-  { value: 'agenda-calendar', label: 'Agenda & Calendário' },
-  { value: 'spreadsheets', label: 'Planilhas' },
-  { value: 'productivity-apps', label: 'Apps de produtividade (Notion, ClickUp, etc)' },
-  { value: 'memory-only', label: 'Tento lembrar de cabeça' },
-  { value: 'no-system', label: 'Não tenho um sistema para isso' },
-  { value: 'other', label: 'Outros' },
+export const TRACKING_METHOD_OPTIONS: readonly OnboardingOption[] = [
+  { value: 'mobile-notes', labelKey: 'options.tracking.mobileNotes' },
+  { value: 'paper-notebook', labelKey: 'options.tracking.paperNotebook' },
+  { value: 'self-whatsapp', labelKey: 'options.tracking.selfWhatsapp' },
+  { value: 'agenda-calendar', labelKey: 'options.tracking.agendaCalendar' },
+  { value: 'spreadsheets', labelKey: 'options.tracking.spreadsheets' },
+  { value: 'productivity-apps', labelKey: 'options.tracking.productivityApps' },
+  { value: 'memory-only', labelKey: 'options.tracking.memoryOnly' },
+  { value: 'no-system', labelKey: 'options.tracking.noSystem' },
+  { value: 'other', labelKey: 'options.tracking.other' },
 ];
 
-export const PAIN_POINT_OPTIONS: OnboardingOption[] = [
-  { value: 'forget-fast-capture', label: 'Esqueço tarefas se não anoto na hora' },
-  { value: 'hard-prioritization', label: 'Tenho dificuldade em decidir o que é mais importante' },
-  { value: 'overwhelmed-many-tasks', label: 'Me sinto sobrecarregado(a) com tudo que tenho pra fazer' },
-  { value: 'procrastinate-important', label: 'Procrastino tarefas importantes' },
-  { value: 'dont-know-start', label: 'Não sei por onde começar' },
-  { value: 'other', label: 'Outros' },
+export const PAIN_POINT_OPTIONS: readonly OnboardingOption[] = [
+  { value: 'forget-fast-capture', labelKey: 'options.pain.forgetFastCapture' },
+  { value: 'hard-prioritization', labelKey: 'options.pain.hardPrioritization' },
+  { value: 'overwhelmed-many-tasks', labelKey: 'options.pain.overwhelmedManyTasks' },
+  { value: 'procrastinate-important', labelKey: 'options.pain.procrastinateImportant' },
+  { value: 'dont-know-start', labelKey: 'options.pain.dontKnowStart' },
+  { value: 'other', labelKey: 'options.pain.other' },
 ];
 
+/**
+ * Labels of the selected options in the current language (`translate` is the
+ * onboarding-namespace `t`), plus the free "other" text as typed.
+ */
 export function getLabelsFromSelection(
-  options: OnboardingOption[],
+  options: readonly OnboardingOption[],
   selected: string[],
   otherText: string,
+  translate: (key: OnboardingOptionLabelKey) => string,
 ): string[] {
   const labels = options
     .filter((o) => selected.includes(o.value) && o.value !== 'other')
-    .map((o) => o.label);
+    .map((o) => translate(o.labelKey));
   if (selected.includes('other') && otherText.trim()) labels.push(otherText.trim());
   return labels;
 }
 
-export interface FirstTaskTopic {
-  id: string;
-  title: string;
-  examples: string[];
-}
+export type FirstTaskTopicId = 'health' | 'money' | 'home' | 'documents' | 'people';
 
-export const FIRST_TASK_TOPICS: FirstTaskTopic[] = [
+/**
+ * Idea topics for the first-tasks step. Examples are per-language content in
+ * `ideas.topics.<id>.examples.*` (en-US uses US equivalents, not literal
+ * translations of Brazil-only chores).
+ */
+export const FIRST_TASK_TOPICS = [
   {
     id: 'health',
-    title: 'Saúde',
-    examples: [
-      'Agendar check-up anual',
-      'Agendar consulta no dentista',
-      'Agendar consulta no oftalmologista',
-      'Pesquisar calendário de vacinas',
+    titleKey: 'ideas.topics.health.title',
+    exampleKeys: [
+      'ideas.topics.health.examples.checkup',
+      'ideas.topics.health.examples.dentist',
+      'ideas.topics.health.examples.eyeDoctor',
+      'ideas.topics.health.examples.vaccines',
     ],
   },
   {
     id: 'money',
-    title: 'Dinheiro',
-    examples: [
-      'Pagar fatura do cartão de crédito',
-      'Guardar dinheiro para a reserva de emergência',
-      'Revisar assinaturas de aplicativos',
-      'Fechar os gastos do mês passado',
+    titleKey: 'ideas.topics.money.title',
+    exampleKeys: [
+      'ideas.topics.money.examples.creditCard',
+      'ideas.topics.money.examples.emergencyFund',
+      'ideas.topics.money.examples.subscriptions',
+      'ideas.topics.money.examples.monthlySpending',
     ],
   },
   {
     id: 'home',
-    title: 'Casa',
-    examples: [
-      'Agendar limpeza do ar-condicionado',
-      'Comprar gás',
-      'Pagar a internet',
-      'Trocar o filtro de água',
+    titleKey: 'ideas.topics.home.title',
+    exampleKeys: [
+      'ideas.topics.home.examples.airConditioner',
+      'ideas.topics.home.examples.household',
+      'ideas.topics.home.examples.internet',
+      'ideas.topics.home.examples.waterFilter',
     ],
   },
   {
     id: 'documents',
-    title: 'Documentos',
-    examples: ['Renovar CNH', 'Renovar passaporte', 'Pagar IPVA', 'Declarar Imposto de Renda'],
+    titleKey: 'ideas.topics.documents.title',
+    exampleKeys: [
+      'ideas.topics.documents.examples.driversLicense',
+      'ideas.topics.documents.examples.passport',
+      'ideas.topics.documents.examples.vehicle',
+      'ideas.topics.documents.examples.taxes',
+    ],
   },
   {
     id: 'people',
-    title: 'Pessoas',
-    examples: ['Ligar para um parente', 'Agendar um almoço', 'Lembrar um aniversário', 'Mandar uma mensagem'],
+    titleKey: 'ideas.topics.people.title',
+    exampleKeys: [
+      'ideas.topics.people.examples.callRelative',
+      'ideas.topics.people.examples.lunch',
+      'ideas.topics.people.examples.birthday',
+      'ideas.topics.people.examples.message',
+    ],
   },
-];
+] as const satisfies ReadonlyArray<{
+  id: FirstTaskTopicId;
+  titleKey: `ideas.topics.${FirstTaskTopicId}.title`;
+  exampleKeys: readonly `ideas.topics.${FirstTaskTopicId}.examples.${string}`[];
+}>;
 
-export function formatList(labels: string[]): string {
-  if (labels.length === 0) return '';
-  if (labels.length === 1) return labels[0]!;
-  if (labels.length === 2) return `${labels[0]} e ${labels[1]}`;
-  return `${labels.slice(0, -1).join(', ')} e ${labels[labels.length - 1]}`;
-}
+export type FirstTaskTopic = (typeof FIRST_TASK_TOPICS)[number];

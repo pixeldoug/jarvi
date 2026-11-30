@@ -1,0 +1,89 @@
+{
+  "app": {
+    "name": "Jarvi",
+    "title": "Jarvi - Aplicativo de Produtividade"
+  },
+  "actions": {
+    "save": "Salvar",
+    "cancel": "Cancelar",
+    "delete": "Excluir",
+    "remove": "Remover",
+    "undo": "Desfazer",
+    "close": "Fechar",
+    "back": "Voltar",
+    "continue": "Continuar",
+    "confirm": "Confirmar",
+    "edit": "Editar",
+    "rename": "Renomear",
+    "copy": "Copiar",
+    "send": "Enviar",
+    "add": "Adicionar",
+    "search": "Buscar",
+    "connect": "Conectar",
+    "disconnect": "Desconectar",
+    "complete": "Concluir",
+    "tryAgain": "Tentar novamente",
+    "retry": "Tentar de novo",
+    "moreOptions": "Mais opções",
+    "logout": "Sair",
+    "upgrade": "Fazer upgrade",
+    "newNote": "Nova nota",
+    "newConversation": "Nova conversa",
+    "newChat": "Novo chat",
+    "askJarvi": "Perguntar pra Jarvi"
+  },
+  "status": {
+    "loading": "Carregando...",
+    "saving": "Salvando…",
+    "copied": "Copiado",
+    "done": "Concluído",
+    "comingSoon": "Em breve",
+    "emptyYet": "Nada por aqui ainda"
+  },
+  "errors": {
+    "generic": "Algo deu errado. Tente novamente.",
+    "unexpected": "Ocorreu um erro.",
+    "requestFailed": "Erro ao processar solicitação",
+    "sessionExpired": "Sessão expirada. Faça login novamente.",
+    "withMessage": "Erro: {{message}}"
+  },
+  "time": {
+    "today": "Hoje",
+    "tomorrow": "Amanhã",
+    "yesterday": "Ontem",
+    "noDate": "Sem data",
+    "thisWeek": "Esta semana",
+    "nextWeek": "Próxima semana",
+    "previousWeek": "Semana anterior",
+    "justNow": "agora mesmo",
+    "onDate": "em {{date}}",
+    "dateAtTime": "{{date}} às {{time}}",
+    "dateWithTime": "{{date}}, {{time}}"
+  },
+  "counts": {
+    "tasks_one": "{{count}} tarefa",
+    "tasks_other": "{{count}} tarefas"
+  },
+  "user": {
+    "you": "Você",
+    "fallbackName": "Usuário"
+  },
+  "language": {
+    "label": "Idioma",
+    "changeError": "Não foi possível salvar o idioma. Tente novamente."
+  },
+  "placeholderPages": {
+    "habits": {
+      "title": "Hábitos",
+      "subtitle": "Rastreie seus hábitos.",
+      "cardTitle": "Rastreamento de Hábitos",
+      "body": "Seus hábitos aparecerão aqui. Funcionalidade em desenvolvimento."
+    },
+    "finances": {
+      "title": "Finanças",
+      "subtitle": "Controle suas finanças.",
+      "cardTitle": "Controle Financeiro",
+      "body": "Seus dados financeiros aparecerão aqui. Funcionalidade em desenvolvimento."
+    }
+  }
+}

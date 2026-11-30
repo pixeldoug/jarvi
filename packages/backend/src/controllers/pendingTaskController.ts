@@ -9,6 +9,8 @@ import {
   rejectPending,
   updatePendingTaskFields,
 } from '../services/pendingTaskService';
+import { sendError } from '../i18n/http';
+import { planLimitBody, reserveQuota } from '../services/planService';
 
 const pickFirstString = (...candidates: unknown[]): string | undefined => {
   for (const candidate of candidates) {
@@ -21,7 +23,7 @@ export const getPendingTasks = async (req: Request, res: Response): Promise<void
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -53,7 +55,7 @@ export const getPendingTasks = async (req: Request, res: Response): Promise<void
     res.json(rows);
   } catch (error) {
     console.error('Error listing pending tasks:', error);
-    res.status(500).json({ error: 'Failed to list pending tasks' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -63,26 +65,39 @@ export const confirmPendingTask = async (req: Request, res: Response): Promise<v
     const { id } = req.params;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     const pendingTask = await getPendingTaskById(id, userId);
     if (!pendingTask) {
-      res.status(404).json({ error: 'Pending task not found' });
+      sendError(res, req, 404, 'PENDING_TASK_NOT_FOUND', 'errors.tasks.pendingNotFound');
       return;
     }
 
     if (pendingTask.status !== 'awaiting_confirmation') {
-      res.status(400).json({ error: 'Pending task can no longer be confirmed' });
+      sendError(res, req, 400, 'PENDING_TASK_NOT_CONFIRMABLE', 'errors.tasks.pendingNoLongerConfirmable');
       return;
     }
 
-    const task = await confirmPending(pendingTask, req.user?.email);
-    res.status(201).json({ task, pendingTaskId: id, status: 'confirmed' });
+    // Grátis: the new task takes a slot; at the limit the suggestion stays
+    // pending (the user can accept it later or after upgrading).
+    const hold = await reserveQuota(userId, 'task');
+    if (!hold.check.allowed) {
+      res.status(403).json(planLimitBody('task', hold.check, req.locale));
+      return;
+    }
+    try {
+      const task = await confirmPending(pendingTask, req.user?.email);
+      const taskId = (task as { id?: unknown } | null)?.id;
+      if (typeof taskId === 'string' && taskId) await hold.commit([taskId]);
+      res.status(201).json({ task, pendingTaskId: id, status: 'confirmed' });
+    } finally {
+      await hold.release();
+    }
   } catch (error) {
     console.error('Error confirming pending task:', error);
-    res.status(500).json({ error: 'Failed to confirm pending task' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -92,13 +107,13 @@ export const rejectPendingTask = async (req: Request, res: Response): Promise<vo
     const { id } = req.params;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     const pendingTask = await getPendingTaskById(id, userId);
     if (!pendingTask) {
-      res.status(404).json({ error: 'Pending task not found' });
+      sendError(res, req, 404, 'PENDING_TASK_NOT_FOUND', 'errors.tasks.pendingNotFound');
       return;
     }
 
@@ -106,7 +121,7 @@ export const rejectPendingTask = async (req: Request, res: Response): Promise<vo
     res.json({ success: true, pendingTaskId: id, status: 'rejected' });
   } catch (error) {
     console.error('Error rejecting pending task:', error);
-    res.status(500).json({ error: 'Failed to reject pending task' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -116,13 +131,13 @@ export const updatePendingTask = async (req: Request, res: Response): Promise<vo
     const { id } = req.params;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     const pendingTask = await getPendingTaskById(id, userId);
     if (!pendingTask) {
-      res.status(404).json({ error: 'Pending task not found' });
+      sendError(res, req, 404, 'PENDING_TASK_NOT_FOUND', 'errors.tasks.pendingNotFound');
       return;
     }
 
@@ -141,7 +156,7 @@ export const updatePendingTask = async (req: Request, res: Response): Promise<vo
     };
 
     if (Object.values(updates).every((v) => v === undefined)) {
-      res.status(400).json({ error: 'No fields to update' });
+      sendError(res, req, 400, 'NO_CHANGES', 'errors.noChanges');
       return;
     }
 
@@ -149,7 +164,7 @@ export const updatePendingTask = async (req: Request, res: Response): Promise<vo
     res.json(updated || null);
   } catch (error) {
     console.error('Error updating pending task:', error);
-    res.status(500).json({ error: 'Failed to update pending task' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -159,13 +174,13 @@ export const deletePendingTask = async (req: Request, res: Response): Promise<vo
     const { id } = req.params;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     const pendingTask = await getPendingTaskById(id, userId);
     if (!pendingTask) {
-      res.status(404).json({ error: 'Pending task not found' });
+      sendError(res, req, 404, 'PENDING_TASK_NOT_FOUND', 'errors.tasks.pendingNotFound');
       return;
     }
 
@@ -173,6 +188,6 @@ export const deletePendingTask = async (req: Request, res: Response): Promise<vo
     res.status(204).send();
   } catch (error) {
     console.error('Error deleting pending task:', error);
-    res.status(500).json({ error: 'Failed to delete pending task' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };

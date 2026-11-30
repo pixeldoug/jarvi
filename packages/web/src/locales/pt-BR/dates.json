@@ -1,0 +1,143 @@
+{
+  "taskDate": {
+    "recurrenceSchedule": "{{date}} {{time}}"
+  },
+  "recurrence": {
+    "repeat": {
+      "none": "Nenhuma",
+      "hourly": "A cada hora",
+      "daily": "Diariamente",
+      "weekdays": "Dias úteis",
+      "weekly": "Semanalmente",
+      "monthly": "Mensalmente",
+      "custom": "Personalizado"
+    },
+    "timeOfDay": {
+      "morning": "Manhã",
+      "afternoon": "Tarde",
+      "evening": "Noite",
+      "night": "Madrugada"
+    },
+    "chip": {
+      "everyHours": "A cada {{hours}}h",
+      "monthDay": "Todo dia {{day}}",
+      "everyInterval": {
+        "hourly_one": "A cada {{count}} hora",
+        "hourly_other": "A cada {{count}} horas",
+        "daily_one": "A cada {{count}} dia",
+        "daily_other": "A cada {{count}} dias",
+        "weekly_one": "A cada {{count}} semana",
+        "weekly_other": "A cada {{count}} semanas",
+        "monthly_one": "A cada {{count}} mês",
+        "monthly_other": "A cada {{count}} meses"
+      }
+    }
+  },
+  "frequencyPicker": {
+    "title": "Recorrência",
+    "fields": {
+      "repeat": "Repetir",
+      "every": "A cada",
+      "time": "Horário",
+      "exactTime": "Horário exato",
+      "monthDay": "Dia do mês",
+      "customFrequency": "Recorrência",
+      "ends": "Termina",
+      "date": "Data",
+      "weekdays": "Dias da semana"
+    },
+    "hourlyOption_one": "{{count}} hora",
+    "hourlyOption_other": "{{count}} horas",
+    "customFrequency": {
+      "hourly": "Hora em hora",
+      "daily": "Dias",
+      "weekly": "Semanas",
+      "monthly": "Meses"
+    },
+    "customUnit": {
+      "hourly": "horas",
+      "daily": "dias",
+      "weekly": "semanas",
+      "monthly": "meses"
+    },
+    "until": {
+      "never": "Sem término",
+      "onDate": "Em uma data"
+    },
+    "untilDate": "{{dayMonth}} {{year}}",
+    "monthDayValue": "Todo mês no dia {{day}}",
+    "set": "Definir",
+    "setDay": "Definir dia",
+    "setDate": "Definir data"
+  },
+  "datePicker": {
+    "selectDate": "Selecionar data",
+    "titleWithTime": "{{day}} {{time}}",
+    "shortcuts": {
+      "today": "Hoje",
+      "tomorrow": "Amanhã",
+      "nextWeek": "Semana que vem",
+      "noDate": "Sem Data",
+      "yesterday": "Ontem"
+    },
+    "timeButton": "Horário: {{time}}",
+    "setTime": "Definir Horário"
+  },
+  "timePicker": {
+    "title": "Defina um horário",
+    "placeholder": "00:00",
+    "remove": "Remover horário",
+    "clear": "Limpar horário"
+  },
+  "reminders": {
+    "title": "Lembretes",
+    "add": "Adicionar lembrete",
+    "removeAria": "Remover lembrete {{label}}",
+    "fields": {
+      "when": "Quando",
+      "date": "Data",
+      "time": "Horário",
+      "channel": "Canal"
+    },
+    "custom": "Customizado",
+    "set": "Definir",
+    "chipCount_one": "{{count}} lembrete",
+    "chipCount_other": "{{count}} lembretes",
+    "presets": {
+      "atTime": "No horário",
+      "minutesBefore": "{{minutes}} min antes",
+      "hoursBefore_one": "{{count}} hora antes",
+      "hoursBefore_other": "{{count}} horas antes",
+      "daysBefore_one": "{{count}} dia antes",
+      "daysBefore_other": "{{count}} dias antes"
+    },
+    "offset": {
+      "minutesBefore_one": "{{count}} minuto antes",
+      "minutesBefore_other": "{{count}} minutos antes",
+      "minutesAfter_one": "{{count}} minuto depois",
+      "minutesAfter_other": "{{count}} minutos depois",
+      "hoursBefore_one": "{{count}} hora antes",
+      "hoursBefore_other": "{{count}} horas antes",
+      "hoursAfter_one": "{{count}} hora depois",
+      "hoursAfter_other": "{{count}} horas depois",
+      "daysBefore_one": "{{count}} dia antes",
+      "daysBefore_other": "{{count}} dias antes",
+      "daysAfter_one": "{{count}} dia depois",
+      "daysAfter_other": "{{count}} dias depois"
+    },
+    "recurring": {
+      "daily": "Todos os dias às {{time}}",
+      "weekly": "Toda {{weekday}} às {{time}}",
+      "weeklyMasculine": "Todo {{weekday}} às {{time}}",
+      "everyWeek": "Toda semana às {{time}}"
+    },
+    "channels": {
+      "whatsapp": "Whatsapp",
+      "call": "Ligação"
+    }
+  },
+  "calendar": {
+    "previousMonth": "Mês anterior",
+    "nextMonth": "Próximo mês"
+  }
+}

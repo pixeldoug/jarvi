@@ -11,8 +11,11 @@
  */
 
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { i18n } from '../../../i18n';
 import { Button, Chip, Dialog } from '../../ui';
 import { TaskCheckbox } from '../tasks/TaskCheckbox';
+import { getCategoryLabel } from '../tasks/CategoryPicker/categoryLabels';
 import { formatTaskDate } from '../../../lib/utils';
 import type { SummaryTaskItem } from './summaryTasks';
 import type { ExistingTask } from './useSummaryTasks';
@@ -77,9 +80,10 @@ function sameWords(a: string, b: string): boolean {
  */
 function matchNote(stepText: string, match: ExistingTask, useExisting: boolean, selected: boolean): string {
   const renamed = !sameWords(match.title, stepText);
-  if (!selected) return renamed ? `Já está nas suas tarefas como “${match.title}”` : 'Já está nas suas tarefas';
-  if (!useExisting) return 'Vai virar uma tarefa nova';
-  return renamed ? `Vai usar a tarefa que você já tem: “${match.title}”` : 'Vai usar a tarefa que você já tem';
+  const title = match.title;
+  if (!selected) return renamed ? i18n.t('notes:convertDialog.alreadyAsNamed', { title }) : i18n.t('notes:convertDialog.alreadyAs');
+  if (!useExisting) return i18n.t('notes:convertDialog.willBeNew');
+  return renamed ? i18n.t('notes:convertDialog.willUseNamed', { title }) : i18n.t('notes:convertDialog.willUse');
 }
 
 function ConvertToTasksBody({
@@ -89,6 +93,7 @@ function ConvertToTasksBody({
   onClose,
   onConfirm,
 }: Omit<ConvertToTasksDialogProps, 'isOpen'>) {
+  const { t } = useTranslation(['notes', 'common']);
   // Default: every next step still open and not converted yet.
   const [selected, setSelected] = useState<ReadonlySet<number>>(
     () => new Set(items.filter((item) => !item.taskId && !item.checked).map((item) => item.index)),
@@ -132,17 +137,17 @@ function ConvertToTasksBody({
   return (
     <div className={styles.body}>
       <div className={styles.textBlock}>
-        <h2 className={styles.title}>Sincronizar com tarefas</h2>
+        <h2 className={styles.title}>{t('convertDialog.title')}</h2>
         <p className={styles.description} aria-live="polite">
           {isMatching
-            ? 'Conferindo se algum passo já está nas suas tarefas…'
+            ? t('convertDialog.matching')
             : hasMatches
-              ? 'Os passos marcados vão para Tarefas. Se um já estiver lá, a nota usa a tarefa que você já tem, sem repetir.'
-              : 'Os próximos passos selecionados vão para Tarefas.'}
+              ? t('convertDialog.descriptionWithMatches')
+              : t('convertDialog.description')}
         </p>
       </div>
 
-      <ul className={styles.list} aria-label="Próximos passos">
+      <ul className={styles.list} aria-label={t('nextSteps.title')}>
         {items.map((item) => {
           const isLinked = !!item.taskId;
           const isSelected = isLinked || selected.has(item.index);
@@ -172,10 +177,10 @@ function ConvertToTasksBody({
               </div>
               <div className={styles.chips}>
                 {isLinked ? (
-                  <Chip label="Já é tarefa" size="small" chipStyle="filled" />
+                  <Chip label={t('convertDialog.alreadyTask')} size="small" chipStyle="filled" />
                 ) : (
                   <>
-                    {!existing && item.category && <Chip label={item.category} size="small" />}
+                    {!existing && item.category && <Chip label={getCategoryLabel(item.category)} size="small" />}
                     {!existing && item.dueDate && (
                       <Chip label={formatTaskDate(item.dueDate, item.time ?? undefined) ?? item.dueDate} size="small" />
                     )}
@@ -189,7 +194,7 @@ function ConvertToTasksBody({
                           toggleCreateNew(item);
                         }}
                       >
-                        {existing ? 'Criar nova' : 'Usar a existente'}
+                        {existing ? t('convertDialog.createNew') : t('convertDialog.useExisting')}
                       </Button>
                     )}
                   </>
@@ -202,7 +207,7 @@ function ConvertToTasksBody({
 
       <div className={styles.actions}>
         <Button variant="secondary" onClick={onClose} disabled={isCreating}>
-          Cancelar
+          {t('common:actions.cancel')}
         </Button>
         <Button
           variant="primary"
@@ -210,7 +215,7 @@ function ConvertToTasksBody({
           disabled={picked.length === 0 || isMatching}
           loading={isCreating}
         >
-          Sincronizar tarefas
+          {t('convertDialog.confirm')}
         </Button>
       </div>
     </div>

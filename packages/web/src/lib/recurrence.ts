@@ -1,8 +1,9 @@
 /**
  * Recurrence helpers - Jarvi Web
  *
- * pt-BR formatting for the "Frequência" chip + small conversion helpers
- * shared between ControlBar, TaskDetailsSidebar and FrequencyPicker.
+ * Formatting for the "Frequência" chip (in the UI language) + small
+ * conversion helpers shared between ControlBar, TaskDetailsSidebar and
+ * FrequencyPicker. Text lives in `src/locales/<locale>/dates.json`.
  */
 import {
   RecurrenceConfig,
@@ -10,35 +11,66 @@ import {
   WEEKDAYS_DAYS_OF_WEEK,
   type TimeOfDay,
 } from '@jarvi/shared';
+import { i18n, weekdayNames } from '../i18n';
 
-export const WEEKDAY_SHORT_PT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+type CustomFrequency = 'hourly' | 'daily' | 'weekly' | 'monthly';
 
-export const REPEAT_OPTION_LABELS_PT: Record<RecurrenceType, string> = {
-  none: 'Nenhuma',
-  hourly: 'A cada hora',
-  daily: 'Diariamente',
-  weekdays: 'Dias úteis',
-  weekly: 'Semanalmente',
-  monthly: 'Mensalmente',
-  custom: 'Personalizado',
-};
+const RECURRENCE_TYPES: readonly RecurrenceType[] = [
+  'none',
+  'hourly',
+  'daily',
+  'weekdays',
+  'weekly',
+  'monthly',
+  'custom',
+];
 
-export const TIME_OF_DAY_LABELS_PT: Record<TimeOfDay, string> = {
-  morning: 'Manhã',
-  afternoon: 'Tarde',
-  evening: 'Noite',
-  night: 'Madrugada',
-};
+const TIMES_OF_DAY: readonly TimeOfDay[] = ['morning', 'afternoon', 'evening', 'night'];
 
-const CUSTOM_FREQUENCY_UNIT_PT: Record<'hourly' | 'daily' | 'weekly' | 'monthly', [string, string]> = {
-  hourly: ['hora', 'horas'],
-  daily: ['dia', 'dias'],
-  weekly: ['semana', 'semanas'],
-  monthly: ['mês', 'meses'],
-};
+/** Object whose values are read at access time, so they follow the UI language. */
+function liveRecord<K extends string>(keys: readonly K[], resolve: (key: K) => string): Record<K, string> {
+  const record = {} as Record<K, string>;
+  for (const key of keys) {
+    Object.defineProperty(record, key, { enumerable: true, get: () => resolve(key) });
+  }
+  return record;
+}
 
-const pluralizeUnit = (count: number, [singular, plural]: [string, string]): string =>
-  count === 1 ? singular : plural;
+/** Short weekday names indexed by `Date.getDay()` (0 = Sunday): pt "Dom", en "Sun". */
+export function getWeekdayShortLabels(): string[] {
+  return weekdayNames('short', 0);
+}
+
+/** Label of a "Repetir" option: pt "Diariamente", en "Daily". */
+export function getRepeatOptionLabel(type: RecurrenceType): string {
+  return i18n.t(`dates:recurrence.repeat.${type}`);
+}
+
+/** Label of a time of day: pt "Manhã", en "Morning". */
+export function getTimeOfDayLabel(timeOfDay: TimeOfDay): string {
+  return i18n.t(`dates:recurrence.timeOfDay.${timeOfDay}`);
+}
+
+/**
+ * @deprecated Use `getWeekdayShortLabels()`. Kept for existing imports; each
+ * index is read in the current UI language.
+ */
+export const WEEKDAY_SHORT_PT: string[] = (() => {
+  const labels: string[] = [];
+  for (let day = 0; day < 7; day++) {
+    Object.defineProperty(labels, day, { enumerable: true, get: () => getWeekdayShortLabels()[day] });
+  }
+  return labels;
+})();
+
+/** @deprecated Use `getRepeatOptionLabel(type)`. Values follow the UI language. */
+export const REPEAT_OPTION_LABELS_PT: Record<RecurrenceType, string> = liveRecord(
+  RECURRENCE_TYPES,
+  getRepeatOptionLabel,
+);
+
+/** @deprecated Use `getTimeOfDayLabel(timeOfDay)`. Values follow the UI language. */
+export const TIME_OF_DAY_LABELS_PT: Record<TimeOfDay, string> = liveRecord(TIMES_OF_DAY, getTimeOfDayLabel);
 
 export function parseRecurrenceConfig(raw: string | null | undefined): RecurrenceConfig | null {
   if (!raw) return null;
@@ -50,8 +82,9 @@ export function parseRecurrenceConfig(raw: string | null | undefined): Recurrenc
 }
 
 /**
- * Short pt-BR summary for the Frequência chip (e.g. "Diariamente", "A cada
- * 2h", "Seg, Qua, Sex", "Todo dia 5", "A cada 2 semanas"). Returns `null`
+ * Short summary for the Frequência chip in the UI language (pt "Diariamente",
+ * "A cada 2h", "Seg, Qua, Sex", "Todo dia 5", "A cada 2 semanas"; en "Daily",
+ * "Every 2 hours", "Mon, Wed, Fri", "Monthly on day 5", "Every 2 weeks"). Returns `null`
  * when there's no active recurrence, so the caller can fall back to the
  * static "Frequência" label.
  */
@@ -67,32 +100,36 @@ export function formatFrequencyChip(
   switch (recurrenceType) {
     case 'hourly': {
       const everyHours = config?.everyHours ?? 1;
-      return everyHours <= 1 ? 'A cada hora' : `A cada ${everyHours}h`;
+      return everyHours <= 1
+        ? getRepeatOptionLabel('hourly')
+        : i18n.t('dates:recurrence.chip.everyHours', { hours: everyHours });
     }
 
     case 'daily':
-      return 'Diariamente';
+      return getRepeatOptionLabel('daily');
 
     case 'weekdays':
-      return 'Dias úteis';
+      return getRepeatOptionLabel('weekdays');
 
     case 'weekly': {
       const daysOfWeek = config?.daysOfWeek?.length ? config.daysOfWeek : [];
-      if (daysOfWeek.length === 0) return 'Semanalmente';
+      if (daysOfWeek.length === 0) return getRepeatOptionLabel('weekly');
       const sorted = [...new Set(daysOfWeek)].sort((a: number, b: number) => a - b);
-      return sorted.map((day: number) => WEEKDAY_SHORT_PT[day]).join(', ');
+      const labels = getWeekdayShortLabels();
+      return sorted.map((day: number) => labels[day]).join(', ');
     }
 
     case 'monthly': {
       const monthDay = config?.monthDay;
-      return monthDay ? `Todo dia ${monthDay}` : 'Mensalmente';
+      return monthDay
+        ? i18n.t('dates:recurrence.chip.monthDay', { day: monthDay })
+        : getRepeatOptionLabel('monthly');
     }
 
     case 'custom': {
       const custom = config?.custom;
-      if (!custom) return 'Personalizado';
+      if (!custom) return getRepeatOptionLabel('custom');
       const interval = Math.max(1, custom.interval || 1);
-      const unit = CUSTOM_FREQUENCY_UNIT_PT[custom.frequency as 'hourly' | 'daily' | 'weekly' | 'monthly'];
 
       if (interval === 1) {
         // "every 1 <unit>" reads better as the plain label ("Diariamente" etc).
@@ -105,7 +142,8 @@ export function formatFrequencyChip(
         });
       }
 
-      return `A cada ${interval} ${pluralizeUnit(interval, unit)}`;
+      const frequency = custom.frequency as CustomFrequency;
+      return i18n.t(`dates:recurrence.chip.everyInterval.${frequency}`, { count: interval });
     }
 
     default:

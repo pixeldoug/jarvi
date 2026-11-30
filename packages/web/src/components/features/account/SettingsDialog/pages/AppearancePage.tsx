@@ -8,6 +8,7 @@
  */
 
 import { Check } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import { Switch, Divider } from '../../../../ui';
 import { useTheme } from '../../../../../contexts/ThemeContext';
 import {
@@ -22,6 +23,7 @@ import styles from './AppearancePage.module.css';
 // ============================================================================
 
 export function AppearancePage() {
+  const { t } = useTranslation('settings');
   const { isDark, toggleTheme } = useTheme();
   const { backgroundId, setBackground } = useBackground();
 
@@ -35,14 +37,14 @@ export function AppearancePage() {
           aria-labelledby="dark-mode-label"
         />
         <span id="dark-mode-label" className={styles.toggleLabel}>
-          Ativar modo escuro
+          {t('appearance.darkMode')}
         </span>
       </div>
 
       <Divider />
 
       {/* Background picker */}
-      <h2 className={styles.sectionTitle}>Escolher imagem de fundo</h2>
+      <h2 className={styles.sectionTitle}>{t('appearance.backgroundTitle')}</h2>
 
       <div className={styles.grid}>
         {BACKGROUND_OPTIONS.map((bg) => (
@@ -71,13 +73,14 @@ interface BackgroundCardProps {
 }
 
 function BackgroundCard({ bg, selected, isDark, onSelect }: BackgroundCardProps) {
+  const { t } = useTranslation('settings');
   return (
     <button
       type="button"
       className={`${styles.card} ${selected ? styles.cardSelected : ''}`}
       onClick={() => onSelect(bg.id)}
       aria-pressed={selected}
-      aria-label={`Fundo ${bg.id}`}
+      aria-label={t('appearance.backgroundAria', { id: bg.id })}
     >
       {/* Background image / solid dark */}
       {bg.src ? (

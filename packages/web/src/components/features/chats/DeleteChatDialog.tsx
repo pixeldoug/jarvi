@@ -6,6 +6,7 @@
 
 import { useState } from 'react';
 import { useMatch, useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { Button, Dialog } from '../../ui';
 import { toast } from '../../ui/Sonner';
 import { useChatMutations } from '../../../hooks/useChats';
@@ -18,6 +19,7 @@ export interface DeleteChatDialogProps {
 }
 
 export function DeleteChatDialog({ chatId, onClose }: DeleteChatDialogProps) {
+  const { t } = useTranslation(['chat', 'common']);
   const navigate = useNavigate();
   const openChatId = useMatch('/chats/:chatId')?.params.chatId;
   const { deleteChat } = useChatMutations();
@@ -30,10 +32,10 @@ export function DeleteChatDialog({ chatId, onClose }: DeleteChatDialogProps) {
       await deleteChat(chatId);
       if (openChatId === chatId) navigate('/chats', { replace: true });
       onClose();
-      toast.success('Conversa excluída');
+      toast.success(t('deleteDialog.deleted'));
     } catch (error) {
       console.error('Failed to delete chat:', error);
-      toast.error('Não foi possível excluir a conversa.');
+      toast.error(t('deleteDialog.deleteError'));
     } finally {
       setIsDeleting(false);
     }
@@ -49,19 +51,16 @@ export function DeleteChatDialog({ chatId, onClose }: DeleteChatDialogProps) {
     >
       <div className={styles.body}>
         <div className={styles.textBlock}>
-          <h2 className={styles.title}>Excluir conversa?</h2>
-          <p className={styles.description}>
-            As mensagens desta conversa serão apagadas do seu histórico. As tarefas criadas nela
-            continuam. Essa ação não pode ser desfeita.
-          </p>
+          <h2 className={styles.title}>{t('deleteDialog.title')}</h2>
+          <p className={styles.description}>{t('deleteDialog.description')}</p>
         </div>
 
         <div className={styles.actions}>
           <Button variant="secondary" onClick={onClose} disabled={isDeleting}>
-            Cancelar
+            {t('common:actions.cancel')}
           </Button>
           <Button variant="destructive" onClick={() => void handleConfirm()} loading={isDeleting}>
-            Excluir
+            {t('common:actions.delete')}
           </Button>
         </div>
       </div>

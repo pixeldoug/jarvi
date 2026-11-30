@@ -1,0 +1,127 @@
+{
+  "page": {
+    "title": "Apps"
+  },
+  "catalog": {
+    "whatsapp": {
+      "name": "Whatsapp",
+      "description": "Interaja com a Jarvi no seu whatsapp."
+    },
+    "ai": {
+      "name": "Assistentes de IA",
+      "description": "Use suas tarefas no ChatGPT, Claude e outros."
+    },
+    "gmail": {
+      "name": "Gmail",
+      "description": "Deixe a Jarvi te ajudar com seus emails do Google."
+    },
+    "outlook-mail": {
+      "name": "Outlook Mail",
+      "description": "Deixe a Jarvi te ajudar com seus emails do Outlook."
+    },
+    "google-calendar": {
+      "name": "Google Calendar",
+      "description": "Compartilhe sua agenda do Google com a Jarvi."
+    },
+    "alexa": {
+      "name": "Alexa",
+      "description": "Use a Alexa para conversar com a Jarvi."
+    },
+    "siri": {
+      "name": "Siri",
+      "description": "Use a Siri para conversar com a Jarvi."
+    }
+  },
+  "list": {
+    "connected": "Conectados",
+    "available": "Disponíveis",
+    "connectApp": "Conectar {{app}}",
+    "manage": "Gerenciar",
+    "manageApp": "Gerenciar {{app}}",
+    "moreOptions": "Mais opções do {{app}}",
+    "connectedTo": "Conectado em {{phone}}."
+  },
+  "whatsapp": {
+    "title": "Whatsapp",
+    "iconAlt": "WhatsApp",
+    "subtitle": "Interaja com a Jarvi no seu WhatsApp.",
+    "phoneLabel": "Número do WhatsApp",
+    "phonePlaceholder": "+551199999999",
+    "phoneHelper": "Use DDI + DDD + número",
+    "sendCode": "Enviar Código",
+    "resendCode": "Reenviar Código",
+    "codeLabel": "Código de verificação",
+    "codePlaceholder": "Digite o código de 6 dígitos",
+    "addEmailToUnlink": "Adicione um email em Meu perfil para poder desconectar o WhatsApp.",
+    "errors": {
+      "sendCode": "Erro ao enviar código de verificação",
+      "sendCodeShort": "Erro ao enviar código",
+      "resendCode": "Erro ao reenviar código",
+      "verifyCode": "Erro ao validar código",
+      "unlink": "Erro ao desvincular WhatsApp"
+    },
+    "success": {
+      "codeSent": "Código enviado com sucesso.",
+      "codeResent": "Código reenviado com sucesso.",
+      "linked": "WhatsApp vinculado com sucesso.",
+      "unlinked": "WhatsApp desvinculado com sucesso."
+    }
+  },
+  "gmail": {
+    "title": "Gmail",
+    "subtitle": "Conecte seu Gmail para que a Jarvi identifique emails que precisam de ação e os transforme em tarefas automaticamente.",
+    "connectWithGoogle": "Conectar com Google",
+    "redirectHelper": "Você será redirecionado para autenticação do Google. Jarvi solicitará apenas acesso de leitura aos seus emails.",
+    "syncNew": "Sincronizar novos",
+    "reanalyzeAll": "Re-analisar tudo",
+    "syncHelper": "\"Sincronizar novos\" analisa apenas emails ainda não verificados. \"Re-analisar tudo\" refaz a análise dos últimos 3 dias completos.",
+    "syncResultCreated": "{{created}} tarefa(s) sugerida(s) a partir de {{analyzed}} email(s) analisado(s).",
+    "syncResultNone": "{{analyzed}} email(s) analisado(s). Nenhuma ação necessária encontrada.",
+    "success": {
+      "connected": "Gmail conectado com sucesso!",
+      "disconnected": "Gmail desconectado com sucesso."
+    },
+    "errors": {
+      "connectFailed": "Falha ao conectar Gmail: {{reason}}",
+      "status": "Erro ao verificar status do Gmail",
+      "startConnect": "Erro ao iniciar conexão com Gmail",
+      "connect": "Erro ao conectar Gmail",
+      "disconnect": "Erro ao desconectar Gmail",
+      "sync": "Erro ao sincronizar emails",
+      "resync": "Erro ao re-sincronizar emails"
+    }
+  },
+  "ai": {
+    "title": "Assistentes de IA",
+    "intro": "Conecte o ChatGPT, o Claude ou outro app compatível para ler e alterar suas tarefas. A conversa fica no app deles.",
+    "addressLabel": "Endereço",
+    "addressLoading": "Carregando endereço",
+    "steps": {
+      "chatgpt": "No ChatGPT, abra Configurações, depois Conectores, e adicione este endereço.",
+      "claude": "No Claude, abra Configurações, depois Conectores, e use o mesmo endereço.",
+      "firstTime": "Na primeira vez, a Jarvi pede para você entrar e permitir o acesso às tarefas."
+    },
+    "connectedTitle": "Conectados",
+    "clientFallbackName": "Aplicativo",
+    "clientDescription": "Pode ler e alterar suas tarefas.",
+    "keysTitle": "Chave para apps sem login",
+    "keysIntro": "Use uma chave só se o app pedir um token no lugar do login. Ela aparece uma vez.",
+    "keyNamePlaceholder": "Nome da chave",
+    "create": "Criar",
+    "creating": "Criando",
+    "copyKey": "Copiar chave",
+    "revoke": "Revogar",
+    "createdOn": "Criada em {{date}}",
+    "notices": {
+      "addressCopied": "Endereço copiado.",
+      "keyCopied": "Chave copiada."
+    },
+    "errors": {
+      "load": "Não foi possível carregar a conexão.",
+      "copy": "Não foi possível copiar.",
+      "create": "Não foi possível criar a chave.",
+      "revoke": "Não foi possível revogar a chave.",
+      "disconnect": "Não foi possível desconectar."
+    }
+  }
+}

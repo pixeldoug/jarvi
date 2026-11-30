@@ -8,6 +8,7 @@
 import React, { forwardRef, useState, useMemo } from 'react';
 import zxcvbn from 'zxcvbn';
 import { Eye, EyeSlash } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import { translateWarning, translateSuggestions } from '../../../utils/passwordTranslations';
 import styles from './PasswordInput.module.css';
 
@@ -62,10 +63,8 @@ export interface PasswordInputProps {
 // HELPERS
 // ============================================================================
 
-const getStrengthLabel = (score: number): string => {
-  const labels = ['Muito fraca', 'Fraca', 'Razoável', 'Boa', 'Forte'];
-  return labels[score] || '';
-};
+/** zxcvbn score (0-4) → key under `auth:passwordInput.strength`. */
+const STRENGTH_LABEL_KEYS = ['veryWeak', 'weak', 'fair', 'good', 'strong'] as const;
 
 const getStrengthColor = (score: number): string => {
   const colors = [
@@ -104,6 +103,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(({
   onStrengthChange,
   userInputs = [],
 }, ref) => {
+  const { t, i18n } = useTranslation('auth');
   const [isFocused, setIsFocused] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
@@ -112,7 +112,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(({
     if (!value || !showStrengthMeter) return null;
     const result = zxcvbn(value, userInputs);
     
-    // Translate feedback to PT-BR
+    // zxcvbn answers in English; show its feedback in the UI language
     return {
       ...result,
       feedback: {
@@ -120,7 +120,8 @@ export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(({
         suggestions: translateSuggestions(result.feedback.suggestions || []),
       },
     };
-  }, [value, showStrengthMeter, userInputs]);
+    // i18n.language: re-translate the feedback when the language changes
+  }, [value, showStrengthMeter, userInputs, i18n.language]);
 
   // Notify parent of strength changes
   React.useEffect(() => {
@@ -158,6 +159,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(({
 
   const score = strengthResult?.score ?? -1;
   const hasValue = value && value.length > 0;
+  const strengthKey = score >= 0 ? STRENGTH_LABEL_KEYS[score as 0 | 1 | 2 | 3 | 4] : undefined;
   const isTooWeak = showStrengthMeter && hasValue && score >= 0 && score < minStrength;
 
   return (
@@ -193,7 +195,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(({
           type="button"
           onClick={togglePasswordVisibility}
           disabled={disabled}
-          aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+          aria-label={showPassword ? t('passwordInput.hide') : t('passwordInput.show')}
           className={styles.actionButton}
         >
           {showPassword ? (
@@ -223,7 +225,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(({
               className={styles.strengthLabel}
               style={{ color: getStrengthColor(score) }}
             >
-              {getStrengthLabel(score)}
+              {strengthKey ? t(`passwordInput.strength.${strengthKey}`) : ''}
             </span>
           </div>
         </div>

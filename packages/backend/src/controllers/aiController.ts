@@ -6,13 +6,21 @@ import {
   MAX_ATTACHMENTS,
 } from '../services/chatAttachmentService';
 import type { AgentPendingQuestionRef } from '../services/agent/core/types';
-import { beginChatTurn, toAttachmentNames, type ChatTurnRecorder } from '../services/chatHistoryService';
+import {
+  beginChatTurn,
+  conversationExists,
+  toAttachmentNames,
+  type ChatTurnRecorder,
+} from '../services/chatHistoryService';
+import { planLimitBody, reserveQuota, type UsageHold } from '../services/planService';
 import { buildNoteChatContext, getNoteAccess, getUserTimezone } from '../services/noteService';
 import {
   isTextRewriteAction,
   rewriteSelection,
   TextRewriteInputError,
 } from '../services/textRewriteService';
+import { sendError } from '../i18n/http';
+import { t, type TranslationKey } from '../i18n';
 
 /** Tríade fields, plus the first-tasks journey nudge ("Continuar"). */
 const PENDING_FIELDS = new Set(['due_date', 'time', 'reminders', 'journey']);
@@ -67,7 +75,7 @@ export const handleChat = async (req: Request, res: Response): Promise<void> => 
   const userName = req.user?.name || '';
 
   if (!userId) {
-    res.status(401).json({ error: 'User not authenticated' });
+    sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
     return;
   }
 
@@ -95,46 +103,63 @@ export const handleChat = async (req: Request, res: Response): Promise<void> => 
   const pendingQuestion = parsePendingQuestion(rawPendingQuestion);
 
   if (!messages || !Array.isArray(messages) || messages.length === 0) {
-    res.status(400).json({ error: 'messages is required and must be a non-empty array' });
+    sendError(res, req, 400, 'INVALID_MESSAGES', 'errors.ai.messagesRequired');
     return;
   }
 
   if (mode !== 'task' && mode !== 'general' && mode !== 'note') {
-    res.status(400).json({ error: 'mode must be "task", "general" or "note"' });
+    sendError(res, req, 400, 'INVALID_MODE', 'errors.ai.invalidMode');
     return;
   }
 
   if (mode === 'task' && !taskId) {
-    res.status(400).json({ error: 'taskId is required when mode is "task"' });
+    sendError(res, req, 400, 'TASK_ID_REQUIRED', 'errors.ai.taskIdRequired');
     return;
   }
 
   if (mode === 'note' && (typeof noteId !== 'string' || !noteId || noteId.length > 64)) {
-    res.status(400).json({ error: 'noteId is required when mode is "note"' });
+    sendError(res, req, 400, 'NOTE_ID_REQUIRED', 'errors.ai.noteIdRequired');
     return;
   }
 
   if (attachments !== undefined && !Array.isArray(attachments)) {
-    res.status(400).json({ error: 'attachments must be an array when provided' });
+    sendError(res, req, 400, 'INVALID_ATTACHMENTS', 'errors.ai.attachmentsMustBeArray');
     return;
   }
 
   if (Array.isArray(attachments) && attachments.length > MAX_ATTACHMENTS) {
-    res.status(400).json({ error: `attachments must contain at most ${MAX_ATTACHMENTS} files` });
+    sendError(res, req, 400, 'TOO_MANY_ATTACHMENTS', 'errors.ai.tooManyAttachments', {
+      max: MAX_ATTACHMENTS,
+    });
     return;
+  }
+
+  const boundedMessages = boundChatHistory(messages);
+  if (boundedMessages.length === 0) {
+    sendError(res, req, 400, 'INVALID_MESSAGES', 'errors.ai.messagesNeedTurn');
+    return;
+  }
+
+  // Grátis: a new conversation takes a slot of the month's limit. Held here,
+  // before the attachments are read (paid calls) and before the SSE headers,
+  // so a refusal costs nothing and the web gets a plain JSON error. Given
+  // back below if the conversation doesn't start.
+  const startsConversation = !(await conversationExists(conversationId, userId));
+  let hold: UsageHold | null = null;
+  if (startsConversation) {
+    hold = await reserveQuota(userId, 'conversation');
+    if (!hold.check.allowed) {
+      res.status(403).json(planLimitBody('conversation', hold.check, req.locale));
+      return;
+    }
   }
 
   // Turn any uploaded files into text and fold them into the latest user turn.
   // Done before SSE headers are flushed so failures surface as a JSON error.
-  const boundedMessages = boundChatHistory(messages);
-  if (boundedMessages.length === 0) {
-    res.status(400).json({ error: 'messages must include a user or assistant turn' });
-    return;
-  }
   let finalMessages: ChatMessage[] = boundedMessages;
   if (Array.isArray(attachments) && attachments.length > 0) {
     try {
-      const attachmentContext = await buildAttachmentContext(attachments);
+      const attachmentContext = await buildAttachmentContext(attachments, req.locale);
       if (attachmentContext) {
         finalMessages = [...boundedMessages];
         for (let i = finalMessages.length - 1; i >= 0; i--) {
@@ -151,7 +176,8 @@ export const handleChat = async (req: Request, res: Response): Promise<void> => 
       }
     } catch (err) {
       console.error('Failed to process chat attachments:', err);
-      res.status(500).json({ error: 'Failed to process attachments' });
+      await hold?.release();
+      sendError(res, req, 500, 'ATTACHMENTS_FAILED', 'errors.ai.attachmentsFailed');
       return;
     }
   }
@@ -163,16 +189,18 @@ export const handleChat = async (req: Request, res: Response): Promise<void> => 
     try {
       const access = await getNoteAccess(noteId as string, userId);
       const context = access
-        ? await buildNoteChatContext(noteId as string, await getUserTimezone(userId))
+        ? await buildNoteChatContext(noteId as string, await getUserTimezone(userId), req.locale)
         : null;
       if (!context) {
-        res.status(404).json({ error: 'Nota não encontrada' });
+        await hold?.release();
+        sendError(res, req, 404, 'NOTE_NOT_FOUND', 'errors.notes.notFound');
         return;
       }
       noteContext = context;
     } catch (err) {
       console.error('Failed to load note for chat:', err);
-      res.status(500).json({ error: 'Failed to load note' });
+      await hold?.release();
+      sendError(res, req, 500, 'INTERNAL', 'errors.internal');
       return;
     }
   }
@@ -190,9 +218,14 @@ export const handleChat = async (req: Request, res: Response): Promise<void> => 
       messages,
       priorMessages,
       attachments: toAttachmentNames(attachments),
+      locale: req.locale,
     });
   } catch (err) {
     console.error('[chats] failed to record the turn:', err);
+  }
+  if (hold) {
+    if (recorder) await hold.commit([recorder.conversationId]);
+    await hold.release();
   }
 
   res.setHeader('Content-Type', 'text/event-stream');
@@ -232,11 +265,14 @@ export const handleChat = async (req: Request, res: Response): Promise<void> => 
       mode === 'note' ? 'general' : mode,
       mode === 'note' ? undefined : taskId,
       sendEvent,
-      mode === 'note' ? { pendingQuestion, noteContext } : { pendingQuestion },
+      mode === 'note'
+        ? { pendingQuestion, noteContext, locale: req.locale }
+        : { pendingQuestion, locale: req.locale },
     );
   } catch (err: any) {
     console.error('AI chat controller error:', err);
-    sendEvent({ type: 'error', message: err?.message || 'Internal server error' });
+    // The raw error stays in the log; the user gets a message in their language.
+    sendEvent({ type: 'error', message: t(req.locale, 'errors.internal') });
     sendEvent({ type: 'done' });
   }
 
@@ -250,31 +286,41 @@ export const handleChat = async (req: Request, res: Response): Promise<void> => 
  * Body: `{ action: 'grammar' | 'improve' | 'shorten' | 'expand', doc }`, where
  * `doc` is the selection as a TipTap doc. Returns `{ markdown }`.
  */
+/** TextRewriteInputError codes (services/textRewriteService.ts) -> messages. */
+const REWRITE_ERROR_KEYS: Record<string, TranslationKey> = {
+  invalid_doc: 'errors.ai.invalidDoc',
+  empty_text: 'errors.ai.emptyText',
+  text_too_long: 'errors.ai.textTooLong',
+};
+
 export const handleRewrite = async (req: Request, res: Response): Promise<void> => {
   const userId = req.user?.id;
   if (!userId) {
-    res.status(401).json({ error: 'User not authenticated' });
+    sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
     return;
   }
 
   const { action, doc } = (req.body ?? {}) as { action?: unknown; doc?: unknown };
   if (!isTextRewriteAction(action)) {
-    res.status(400).json({ error: 'invalid_action' });
+    sendError(res, req, 400, 'INVALID_ACTION', 'errors.ai.invalidAction');
     return;
   }
 
   try {
-    const markdown = await rewriteSelection(action, doc, {
-      userId,
-      email: req.user?.email,
-    });
+    const markdown = await rewriteSelection(
+      action,
+      doc,
+      { userId, email: req.user?.email },
+      req.locale,
+    );
     res.json({ markdown });
   } catch (error) {
     if (error instanceof TextRewriteInputError) {
-      res.status(error.status).json({ error: error.code });
+      const key = REWRITE_ERROR_KEYS[error.code] ?? 'errors.validation';
+      sendError(res, req, error.status, error.code.toUpperCase(), key);
       return;
     }
     console.error('[ai] text rewrite failed:', error);
-    res.status(502).json({ error: 'rewrite_failed' });
+    sendError(res, req, 502, 'REWRITE_FAILED', 'errors.ai.rewriteFailed');
   }
 };

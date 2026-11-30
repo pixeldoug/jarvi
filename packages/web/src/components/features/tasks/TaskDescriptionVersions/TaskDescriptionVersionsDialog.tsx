@@ -9,6 +9,9 @@
 
 import { useEffect, useState } from 'react';
 import { CaretRight } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
+import { useFormat } from '../../../../i18n';
 import { Button, Dialog, ListItem } from '../../../ui';
 import { RichTextEditor } from '../../../ui/RichTextEditor/RichTextEditor';
 import type {
@@ -17,35 +20,14 @@ import type {
 } from '../../../../lib/taskDescriptionVersionsApi';
 import styles from './TaskDescriptionVersionsDialog.module.css';
 
-const SOURCE_LABELS: Record<TaskDescriptionVersionSource, string> = {
-  agent_web: 'Antes de uma alteração da IA',
-  agent_whatsapp: 'Antes de uma alteração da IA pelo WhatsApp',
-  mcp: 'Antes de uma alteração por um app conectado',
-  restore: 'Antes de restaurar outra versão',
-};
-
-/** A version kept by a restore over a description that had no text. */
-const EMPTY_VERSION_LABEL = 'A descrição estava vazia.';
-
-/** "19 Nov, 14:32" (with the year when it isn't this one) */
-function formatVersionDate(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  const month = date
-    .toLocaleDateString('pt-BR', { month: 'short' })
-    .replace('.', '')
-    .replace(/^./, (char) => char.toUpperCase());
-  const time = date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-  const year = date.getFullYear() === new Date().getFullYear() ? '' : ` ${date.getFullYear()}`;
-  return `${date.getDate()} ${month}${year}, ${time}`;
-}
+const SOURCES: TaskDescriptionVersionSource[] = ['agent_web', 'agent_whatsapp', 'mcp', 'restore'];
 
 /** The row's second line: what this version has, or still lacks, compared with what came next. */
-function describeVersion(version: TaskDescriptionVersion): string {
+function describeVersion(version: TaskDescriptionVersion, t: TFunction<'taskDetails'>): string {
   const { change } = version;
-  if (!change) return version.preview || EMPTY_VERSION_LABEL;
-  const more = change.more > 0 ? ` (e mais ${change.more})` : '';
-  return change.kind === 'had' ? `Ainda tinha: ${change.line}${more}` : `Ainda não tinha: ${change.line}${more}`;
+  if (!change) return version.preview || t('descriptionVersions.emptyVersion');
+  const text = t(change.kind === 'had' ? 'descriptionVersions.had' : 'descriptionVersions.lacked', { line: change.line });
+  return change.more > 0 ? t('descriptionVersions.more', { text, count: change.more }) : text;
 }
 
 const noop = () => {};
@@ -68,7 +50,24 @@ export function TaskDescriptionVersionsDialog({
   restoringId,
   onRestore,
 }: TaskDescriptionVersionsDialogProps) {
+  const { t } = useTranslation('taskDetails');
+  const { formatDate } = useFormat();
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // "19 Nov, 14:32" (en "Nov 19, 2:32 PM"), with the year when it isn't this one.
+  const formatVersionDate = (iso: string) => {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return '';
+    const sameYear = date.getFullYear() === new Date().getFullYear();
+    return formatDate(date, {
+      day: 'numeric',
+      month: 'short',
+      ...(sameYear ? {} : { year: 'numeric' }),
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  };
+  const sourceLabel = (source: TaskDescriptionVersionSource) =>
+    t(`descriptionVersions.sources.${SOURCES.includes(source) ? source : 'agent_web'}`);
   const selected = versions.find((version) => version.id === selectedId) ?? null;
   const isRestoring = restoringId !== null;
 
@@ -93,8 +92,8 @@ export function TaskDescriptionVersionsDialog({
       {selected ? (
         <div className={styles.body}>
           <div className={styles.textBlock}>
-            <h2 className={styles.title}>Versão de {formatVersionDate(selected.created_at)}</h2>
-            <p className={styles.description}>{SOURCE_LABELS[selected.source] ?? SOURCE_LABELS.agent_web}.</p>
+            <h2 className={styles.title}>{t('descriptionVersions.versionOf', { date: formatVersionDate(selected.created_at) })}</h2>
+            <p className={styles.description}>{sourceLabel(selected.source)}.</p>
           </div>
 
           {selected.preview ? (
@@ -106,41 +105,38 @@ export function TaskDescriptionVersionsDialog({
                 readOnly
                 variant="document"
                 placeholder=""
-                ariaLabel="Versão anterior da descrição"
+                ariaLabel={t('descriptionVersions.previewAria')}
               />
             </div>
           ) : (
-            <p className={styles.empty}>{EMPTY_VERSION_LABEL}</p>
+            <p className={styles.empty}>{t('descriptionVersions.emptyVersion')}</p>
           )}
 
           <div className={styles.actions}>
             <Button variant="secondary" onClick={() => setSelectedId(null)} disabled={isRestoring}>
-              Voltar
+              {t('descriptionVersions.back')}
             </Button>
             <Button variant="primary" onClick={() => void handleRestore()} loading={isRestoring}>
-              Restaurar esta versão
+              {t('descriptionVersions.restore')}
             </Button>
           </div>
         </div>
       ) : (
         <div className={styles.body}>
           <div className={styles.textBlock}>
-            <h2 className={styles.title}>Versões anteriores</h2>
-            <p className={styles.description}>
-              O que a descrição dizia antes de cada alteração feita pela IA. Restaurar uma versão não apaga a
-              atual: ela também fica guardada aqui.
-            </p>
+            <h2 className={styles.title}>{t('descriptionVersions.title')}</h2>
+            <p className={styles.description}>{t('descriptionVersions.description')}</p>
           </div>
 
           {versions.length === 0 ? (
-            <p className={styles.empty}>Ainda não há versões anteriores desta descrição.</p>
+            <p className={styles.empty}>{t('descriptionVersions.empty')}</p>
           ) : (
             <div className={styles.list} role="list">
               {versions.map((version) => (
                 <div key={version.id} role="listitem">
                   <ListItem
                     label={formatVersionDate(version.created_at)}
-                    description={describeVersion(version)}
+                    description={describeVersion(version, t)}
                     trailing={<CaretRight size={16} weight="regular" aria-hidden="true" />}
                     className={styles.row}
                     onClick={() => setSelectedId(version.id)}

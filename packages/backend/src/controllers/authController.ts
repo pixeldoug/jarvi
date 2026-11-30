@@ -19,6 +19,21 @@ import { clientPlatformProperties } from '../utils/clientPlatform';
 import { notifyNewAccountCreated, persistOnboardingLead } from './earlyAccessController';
 import { triggerMemoryReconciliation } from '../services/agent/core/memory';
 import { allowLocalOtpBypass } from '../config/environment';
+import { normalizeLocale } from '../i18n/userLocale';
+import { DEFAULT_LOCALE, type Locale } from '../i18n/locale';
+import { getRequestLocale, peekUserLocale } from '../middleware/locale';
+import { sendError } from '../i18n/http';
+import { t } from '../i18n';
+
+/**
+ * Language stored on a new account: the locale the client detected and sent
+ * in the body (`locale`), else the request locale (X-Jarvi-Locale /
+ * Accept-Language, middleware/locale.ts), else pt-BR.
+ */
+export const signupLocale = (req: Request): Locale =>
+  normalizeLocale((req.body as { locale?: unknown } | undefined)?.locale) ??
+  req.locale ??
+  DEFAULT_LOCALE;
 
 const firstNameOf = (fullName?: string | null): string | undefined =>
   (fullName || '').trim().split(/\s+/)[0] || undefined;
@@ -189,6 +204,7 @@ export const toPublicUser = (user: {
   email_verified?: boolean | number | null;
   subscription_status?: string | null;
   overdue_recap_enabled?: boolean | number | null;
+  locale?: string | null;
 }) => {
   const authProvider =
     user.auth_provider === 'google' || user.auth_provider === 'whatsapp'
@@ -216,6 +232,8 @@ export const toPublicUser = (user: {
     // Opt-in: NULL (no value yet) counts as off
     overdueRecapEnabled:
       user.overdue_recap_enabled == null ? false : parseDbBoolean(user.overdue_recap_enabled),
+    // Stored language (docs/decisions/0005-i18n.md); old rows read as pt-BR.
+    locale: normalizeLocale(user.locale) ?? DEFAULT_LOCALE,
   };
 };
 
@@ -346,9 +364,10 @@ export const googleAuth = async (
         : null;
     const metaFbc = fbc || null;
     const metaFbp = fbp || null;
+    const newUserLocale = signupLocale(req);
 
     if (!idToken) {
-      res.status(400).json({ error: 'ID token is required' });
+      sendError(res, req, 400, 'ID_TOKEN_REQUIRED', 'errors.auth.googleTokenRequired');
       return;
     }
 
@@ -372,26 +391,26 @@ export const googleAuth = async (
     }
     
     if (!ticket) {
-      res.status(400).json({ error: 'Invalid ID token for any supported client' });
+      sendError(res, req, 400, 'INVALID_ID_TOKEN', 'errors.auth.googleTokenInvalid');
       return;
     }
 
     const payload = ticket.getPayload();
 
     if (!payload) {
-      res.status(400).json({ error: 'Invalid ID token' });
+      sendError(res, req, 400, 'INVALID_ID_TOKEN', 'errors.auth.googleTokenInvalid');
       return;
     }
 
     const { email, name, picture } = payload;
 
     if (!email) {
-      res.status(400).json({ error: 'Email is required' });
+      sendError(res, req, 400, 'GOOGLE_EMAIL_MISSING', 'errors.auth.googleEmailMissing');
       return;
     }
 
     if (payload.email_verified !== true) {
-      res.status(400).json({ error: 'Google account email is not verified' });
+      sendError(res, req, 400, 'GOOGLE_EMAIL_NOT_VERIFIED', 'errors.auth.googleEmailNotVerified');
       return;
     }
 
@@ -415,8 +434,8 @@ export const googleAuth = async (
           isNewUser = true;
           const userId = uuidv4();
           await client.query(
-            `INSERT INTO users (id, email, name, password, avatar, auth_provider, has_password, email_verified, subscription_status, trial_ends_at, meta_fbc, meta_fbp, created_at, updated_at, overdue_recap_enabled)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, FALSE)`,
+            `INSERT INTO users (id, email, name, password, avatar, auth_provider, has_password, email_verified, subscription_status, trial_ends_at, meta_fbc, meta_fbp, created_at, updated_at, overdue_recap_enabled, locale)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, FALSE, $15)`,
             [
               userId,
               email,
@@ -432,6 +451,7 @@ export const googleAuth = async (
               metaFbp,
               now,
               now,
+              newUserLocale,
             ]
           );
 
@@ -497,8 +517,8 @@ export const googleAuth = async (
         isNewUser = true;
         const userId = uuidv4();
         await db.run(
-          `INSERT INTO users (id, email, name, password, avatar, auth_provider, has_password, email_verified, subscription_status, trial_ends_at, meta_fbc, meta_fbp, created_at, updated_at, overdue_recap_enabled)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE)`,
+          `INSERT INTO users (id, email, name, password, avatar, auth_provider, has_password, email_verified, subscription_status, trial_ends_at, meta_fbc, meta_fbp, created_at, updated_at, overdue_recap_enabled, locale)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, ?)`,
           [
             userId,
             email,
@@ -514,6 +534,7 @@ export const googleAuth = async (
             metaFbp,
             now,
             now,
+            newUserLocale,
           ]
         );
 
@@ -637,7 +658,7 @@ export const googleAuth = async (
       timestamp: new Date().toISOString(),
       ip: req.ip
     });
-    res.status(500).json({ error: 'Authentication failed' });
+    sendError(res, req, 500, 'GOOGLE_AUTH_FAILED', 'errors.auth.googleAuthFailed');
   }
 };
 
@@ -657,7 +678,7 @@ export const register = async (
     };
 
     if (!email || !name || !password) {
-      res.status(400).json({ error: 'Email, name and password are required' });
+      sendError(res, req, 400, 'FIELDS_REQUIRED', 'errors.auth.registerFieldsRequired');
       return;
     }
 
@@ -665,12 +686,14 @@ export const register = async (
     const metaFbc = fbc || null;
     const metaFbp = fbp || null;
     const metaEventId = eventId || null;
+    const newUserLocale = signupLocale(req);
 
     // Validate password strength
-    const passwordValidation = validatePasswordStrength(password, [normalizedEmail, name], 2);
+    const passwordValidation = validatePasswordStrength(password, [normalizedEmail, name], 2, req.locale);
     if (!passwordValidation.isValid) {
       res.status(400).json({ 
         error: passwordValidation.message,
+        code: passwordValidation.code,
         feedback: passwordValidation.feedback,
       });
       return;
@@ -692,15 +715,15 @@ export const register = async (
         // Check if user already exists
         const existingResult = await client.query('SELECT * FROM users WHERE LOWER(email) = LOWER($1)', [normalizedEmail]);
         if (existingResult.rows.length > 0) {
-          res.status(400).json({ error: 'User already exists' });
+          sendError(res, req, 400, 'USER_EXISTS', 'errors.auth.userExists');
           return;
         }
 
         // Create new user with email_verified = false
         await client.query(
-          `INSERT INTO users (id, email, name, password, auth_provider, has_password, email_verified, email_verification_token, email_verification_expires, subscription_status, trial_ends_at, meta_fbc, meta_fbp, meta_event_id, created_at, updated_at, overdue_recap_enabled)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, FALSE)`,
-          [userId, normalizedEmail, name, hashedPassword, 'email', true, false, verificationToken, tokenExpires, 'trialing', trialEndsAt, metaFbc, metaFbp, metaEventId, now, now]
+          `INSERT INTO users (id, email, name, password, auth_provider, has_password, email_verified, email_verification_token, email_verification_expires, subscription_status, trial_ends_at, meta_fbc, meta_fbp, meta_event_id, created_at, updated_at, overdue_recap_enabled, locale)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, FALSE, $17)`,
+          [userId, normalizedEmail, name, hashedPassword, 'email', true, false, verificationToken, tokenExpires, 'trialing', trialEndsAt, metaFbc, metaFbp, metaEventId, now, now, newUserLocale]
         );
 
         const result = await client.query('SELECT * FROM users WHERE id = $1', [userId]);
@@ -715,15 +738,15 @@ export const register = async (
       // Check if user already exists
       const existingUser = await db.get('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [normalizedEmail]);
       if (existingUser) {
-        res.status(400).json({ error: 'User already exists' });
+        sendError(res, req, 400, 'USER_EXISTS', 'errors.auth.userExists');
         return;
       }
 
       // Create new user with email_verified = false
       await db.run(
-        `INSERT INTO users (id, email, name, password, auth_provider, has_password, email_verified, email_verification_token, email_verification_expires, subscription_status, trial_ends_at, meta_fbc, meta_fbp, meta_event_id, created_at, updated_at, overdue_recap_enabled)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE)`,
-        [userId, normalizedEmail, name, hashedPassword, 'email', true, false, verificationToken, tokenExpires, 'trialing', trialEndsAt, metaFbc, metaFbp, metaEventId, now, now]
+        `INSERT INTO users (id, email, name, password, auth_provider, has_password, email_verified, email_verification_token, email_verification_expires, subscription_status, trial_ends_at, meta_fbc, meta_fbp, meta_event_id, created_at, updated_at, overdue_recap_enabled, locale)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, ?)`,
+        [userId, normalizedEmail, name, hashedPassword, 'email', true, false, verificationToken, tokenExpires, 'trialing', trialEndsAt, metaFbc, metaFbp, metaEventId, now, now, newUserLocale]
       );
 
       newUser = await db.get('SELECT * FROM users WHERE id = ?', [userId]);
@@ -783,7 +806,7 @@ export const register = async (
 
     // Send verification email
     try {
-      await sendVerificationEmail(normalizedEmail, name, verificationToken);
+      await sendVerificationEmail(normalizedEmail, name, verificationToken, newUserLocale);
     } catch (emailError) {
       console.error('Failed to send verification email:', emailError);
       // Don't fail registration if email fails, user can resend
@@ -792,7 +815,7 @@ export const register = async (
     res.status(201).json({
       pendingVerification: true,
       email: newUser.email,
-      message: 'Conta criada. Verifique seu email para entrar.',
+      message: t(req.locale, 'common.messages.auth.accountCreated'),
     });
   } catch (error) {
     // Log error without exposing sensitive details
@@ -801,7 +824,7 @@ export const register = async (
       timestamp: new Date().toISOString(),
       ip: req.ip
     });
-    res.status(500).json({ error: 'Registration failed' });
+    sendError(res, req, 500, 'REGISTRATION_FAILED', 'errors.auth.registrationFailed');
   }
 };
 
@@ -813,7 +836,7 @@ export const login = async (
     const { email, password } = req.body;
 
     if (!email || !password) {
-      res.status(400).json({ error: 'Email and password are required' });
+      sendError(res, req, 400, 'FIELDS_REQUIRED', 'errors.auth.emailAndPasswordRequired');
       return;
     }
 
@@ -837,37 +860,40 @@ export const login = async (
     }
 
     if (!user) {
-      res.status(401).json({ error: 'E-mail ou senha incorretos' });
+      sendError(res, req, 401, 'INVALID_CREDENTIALS', 'errors.auth.invalidCredentials');
       return;
     }
 
     // Check if user has a password (not Google-only / WhatsApp-only user)
     if (user.auth_provider === 'google' || user.password === 'google-auth') {
-      res.status(401).json({ error: 'Please use Google Sign-In for this account' });
+      sendError(res, req, 401, 'USE_GOOGLE_SIGN_IN', 'errors.auth.useGoogleSignIn');
       return;
     }
     const isWhatsappOnly =
       (user.auth_provider === 'whatsapp' || user.password === 'whatsapp-auth') &&
       !parseDbBoolean(user.has_password);
     if (isWhatsappOnly) {
-      res.status(401).json({ error: 'Entre pelo WhatsApp em Criar conta.' });
+      sendError(res, req, 401, 'USE_WHATSAPP_SIGN_IN', 'errors.auth.useWhatsappSignIn');
       return;
     }
 
     // Verify password
     const isValidPassword = await bcrypt.compare(password, user.password);
     if (!isValidPassword) {
-      res.status(401).json({ error: 'E-mail ou senha incorretos' });
+      sendError(res, req, 401, 'INVALID_CREDENTIALS', 'errors.auth.invalidCredentials');
       return;
     }
 
     // Check if email is verified
     if (!user.email_verified) {
-      res.status(403).json({ 
-        error: 'Email não verificado',
+      // The user is known now, so users.locale counts (no X-Jarvi-Locale case).
+      const locale = await getRequestLocale(req, user.id);
+      res.status(403).json({
+        error: t(locale, 'errors.auth.emailNotVerified'),
+        code: 'EMAIL_NOT_VERIFIED',
         pendingVerification: true,
         email: user.email,
-        message: 'Por favor, verifique seu email antes de fazer login.'
+        message: t(locale, 'errors.auth.emailNotVerifiedMessage'),
       });
       return;
     }
@@ -895,7 +921,7 @@ export const login = async (
       timestamp: new Date().toISOString(),
       ip: req.ip
     });
-    res.status(500).json({ error: 'Login failed' });
+    sendError(res, req, 500, 'LOGIN_FAILED', 'errors.auth.loginFailed');
   }
 };
 
@@ -907,7 +933,7 @@ export const getProfile = async (
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -921,7 +947,7 @@ export const getProfile = async (
         const result = await client.query(
           `SELECT id, email, name, preferred_name, avatar, auth_provider, has_password,
                   created_at, onboarding_completed_at, whatsapp_verified, whatsapp_phone,
-                  email_verified, subscription_status, overdue_recap_enabled
+                  email_verified, subscription_status, overdue_recap_enabled, locale
            FROM users WHERE id = $1`,
           [userId]
         );
@@ -935,14 +961,14 @@ export const getProfile = async (
       user = await db.get(
         `SELECT id, email, name, preferred_name, avatar, auth_provider, has_password,
                 created_at, onboarding_completed_at, whatsapp_verified, whatsapp_phone,
-                email_verified, subscription_status, overdue_recap_enabled
+                email_verified, subscription_status, overdue_recap_enabled, locale
          FROM users WHERE id = ?`,
         [userId]
       );
     }
 
     if (!user) {
-      res.status(404).json({ error: 'User not found' });
+      sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
       return;
     }
 
@@ -959,7 +985,7 @@ export const getProfile = async (
       timestamp: new Date().toISOString(),
       ip: req.ip
     });
-    res.status(500).json({ error: 'Failed to get profile' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -971,7 +997,7 @@ export const verifyEmail = async (
     const { token } = req.body;
 
     if (!token) {
-      res.status(400).json({ error: 'Token is required' });
+      sendError(res, req, 400, 'TOKEN_REQUIRED', 'errors.auth.tokenRequired');
       return;
     }
 
@@ -990,13 +1016,13 @@ export const verifyEmail = async (
         user = result.rows[0];
 
         if (!user) {
-          res.status(400).json({ error: 'Token inválido ou expirado' });
+          sendError(res, req, 400, 'INVALID_TOKEN', 'errors.auth.tokenInvalid');
           return;
         }
 
         // Check if token is expired
         if (user.email_verification_expires && new Date(user.email_verification_expires) < new Date()) {
-          res.status(400).json({ error: 'Token expirado. Solicite um novo email de verificação.' });
+          sendError(res, req, 400, 'TOKEN_EXPIRED', 'errors.auth.verificationTokenExpired');
           return;
         }
 
@@ -1020,13 +1046,13 @@ export const verifyEmail = async (
       );
 
       if (!user) {
-        res.status(400).json({ error: 'Token inválido ou expirado' });
+        sendError(res, req, 400, 'INVALID_TOKEN', 'errors.auth.tokenInvalid');
         return;
       }
 
       // Check if token is expired
       if (user.email_verification_expires && new Date(user.email_verification_expires) < new Date()) {
-        res.status(400).json({ error: 'Token expirado. Solicite um novo email de verificação.' });
+        sendError(res, req, 400, 'TOKEN_EXPIRED', 'errors.auth.verificationTokenExpired');
         return;
       }
 
@@ -1045,7 +1071,7 @@ export const verifyEmail = async (
 
     res.json({ 
       success: true, 
-      message: 'Email verificado com sucesso! Você já pode fazer login.' 
+      message: t(req.locale, 'common.messages.auth.emailVerified') 
     });
   } catch (error) {
     console.error('Verify email error:', {
@@ -1053,7 +1079,7 @@ export const verifyEmail = async (
       timestamp: new Date().toISOString(),
       ip: req.ip
     });
-    res.status(500).json({ error: 'Failed to verify email' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -1069,7 +1095,7 @@ export const verifyEmailOtp = async (
     const { email, code } = req.body as { email?: string; code?: string };
 
     if (!email || !code) {
-      res.status(400).json({ error: 'Email e código são obrigatórios' });
+      sendError(res, req, 400, 'FIELDS_REQUIRED', 'errors.auth.emailAndCodeRequired');
       return;
     }
 
@@ -1077,7 +1103,7 @@ export const verifyEmailOtp = async (
     const normalizedCode = String(code).replace(/\D/g, '').slice(0, 6);
 
     if (normalizedCode.length !== 6) {
-      res.status(400).json({ error: 'Código inválido ou expirado' });
+      sendError(res, req, 400, 'INVALID_CODE', 'errors.auth.codeInvalidOrExpired');
       return;
     }
 
@@ -1093,18 +1119,18 @@ export const verifyEmailOtp = async (
 
         // Não revelar existência de e-mail: mesma mensagem de erro
         if (!user || user.email_verified || !user.email_verification_token) {
-          res.status(400).json({ error: 'Código inválido ou expirado' });
+          sendError(res, req, 400, 'INVALID_CODE', 'errors.auth.codeInvalidOrExpired');
           return;
         }
 
         if (user.email_verification_expires && new Date(user.email_verification_expires) < new Date()) {
-          res.status(400).json({ error: 'Código inválido ou expirado' });
+          sendError(res, req, 400, 'INVALID_CODE', 'errors.auth.codeInvalidOrExpired');
           return;
         }
 
         const expected = generateOtpFromToken(user.email_verification_token);
         if (expected !== normalizedCode) {
-          res.status(400).json({ error: 'Código inválido ou expirado' });
+          sendError(res, req, 400, 'INVALID_CODE', 'errors.auth.codeInvalidOrExpired');
           return;
         }
 
@@ -1124,18 +1150,18 @@ export const verifyEmailOtp = async (
       user = await db.get('SELECT * FROM users WHERE email = ?', [normalizedEmail]);
 
       if (!user || user.email_verified || !user.email_verification_token) {
-        res.status(400).json({ error: 'Código inválido ou expirado' });
+        sendError(res, req, 400, 'INVALID_CODE', 'errors.auth.codeInvalidOrExpired');
         return;
       }
 
       if (user.email_verification_expires && new Date(user.email_verification_expires) < new Date()) {
-        res.status(400).json({ error: 'Código inválido ou expirado' });
+        sendError(res, req, 400, 'INVALID_CODE', 'errors.auth.codeInvalidOrExpired');
         return;
       }
 
       const expected = generateOtpFromToken(user.email_verification_token);
       if (expected !== normalizedCode) {
-        res.status(400).json({ error: 'Código inválido ou expirado' });
+        sendError(res, req, 400, 'INVALID_CODE', 'errors.auth.codeInvalidOrExpired');
         return;
       }
 
@@ -1170,7 +1196,7 @@ export const verifyEmailOtp = async (
       timestamp: new Date().toISOString(),
       ip: req.ip,
     });
-    res.status(500).json({ error: 'Failed to verify email' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -1182,7 +1208,7 @@ export const resendVerification = async (
     const { email } = req.body;
 
     if (!email) {
-      res.status(400).json({ error: 'Email is required' });
+      sendError(res, req, 400, 'EMAIL_REQUIRED', 'errors.auth.emailRequired');
       return;
     }
 
@@ -1200,12 +1226,12 @@ export const resendVerification = async (
 
         if (!user) {
           // Don't reveal if email exists or not for security
-          res.json({ success: true, message: 'Se o email existir, você receberá um código de verificação.' });
+          res.json({ success: true, message: t(req.locale, 'common.messages.auth.verificationCodeIfExists') });
           return;
         }
 
         if (user.email_verified) {
-          res.status(400).json({ error: 'Este email já está verificado.' });
+          sendError(res, req, 400, 'EMAIL_ALREADY_VERIFIED', 'errors.auth.emailAlreadyVerified');
           return;
         }
 
@@ -1224,12 +1250,12 @@ export const resendVerification = async (
       user = await db.get('SELECT * FROM users WHERE email = ?', [email]);
 
       if (!user) {
-        res.json({ success: true, message: 'Se o email existir, você receberá um código de verificação.' });
+        res.json({ success: true, message: t(req.locale, 'common.messages.auth.verificationCodeIfExists') });
         return;
       }
 
       if (user.email_verified) {
-        res.status(400).json({ error: 'Este email já está verificado.' });
+        sendError(res, req, 400, 'EMAIL_ALREADY_VERIFIED', 'errors.auth.emailAlreadyVerified');
         return;
       }
 
@@ -1244,21 +1270,21 @@ export const resendVerification = async (
 
     // Send verification email
     try {
-      await sendVerificationEmail(user.email, user.name, newToken);
+      await sendVerificationEmail(user.email, user.name, newToken, await peekUserLocale(req, user.id));
     } catch (emailError) {
       console.error('Failed to send verification email:', emailError);
-      res.status(500).json({ error: 'Failed to send verification email' });
+      sendError(res, req, 500, 'SEND_EMAIL_FAILED', 'errors.auth.sendVerificationFailed');
       return;
     }
 
-    res.json({ success: true, message: 'Código de verificação enviado!' });
+    res.json({ success: true, message: t(req.locale, 'common.messages.auth.verificationCodeSent') });
   } catch (error) {
     console.error('Resend verification error:', {
       message: error instanceof Error ? error.message : 'Unknown error',
       timestamp: new Date().toISOString(),
       ip: req.ip
     });
-    res.status(500).json({ error: 'Failed to resend verification email' });
+    sendError(res, req, 500, 'SEND_EMAIL_FAILED', 'errors.auth.sendVerificationFailed');
   }
 };
 
@@ -1270,7 +1296,7 @@ export const forgotPassword = async (
     const { email } = req.body;
 
     if (!email) {
-      res.status(400).json({ error: 'Email is required' });
+      sendError(res, req, 400, 'EMAIL_REQUIRED', 'errors.auth.emailRequired');
       return;
     }
 
@@ -1288,19 +1314,19 @@ export const forgotPassword = async (
 
         if (!user) {
           // Don't reveal if email exists for security
-          res.json({ success: true, message: 'Se o email existir, você receberá um link para redefinir sua senha.' });
+          res.json({ success: true, message: t(req.locale, 'common.messages.auth.resetLinkIfExists') });
           return;
         }
 
         // Can't reset password for Google-only users - send notice email
         if (user.auth_provider === 'google' || user.password === 'google-auth') {
           try {
-            await sendGoogleAccountNoticeEmail(user.email, user.name);
+            await sendGoogleAccountNoticeEmail(user.email, user.name, await peekUserLocale(req, user.id));
           } catch (emailError) {
             console.error('Failed to send Google account notice email:', emailError);
             // Don't return error - respond with generic message for security
           }
-          res.json({ success: true, message: 'Se o email existir, você receberá um link para redefinir sua senha.' });
+          res.json({ success: true, message: t(req.locale, 'common.messages.auth.resetLinkIfExists') });
           return;
         }
 
@@ -1319,18 +1345,18 @@ export const forgotPassword = async (
       user = await db.get('SELECT * FROM users WHERE email = ?', [email]);
 
       if (!user) {
-        res.json({ success: true, message: 'Se o email existir, você receberá um link para redefinir sua senha.' });
+        res.json({ success: true, message: t(req.locale, 'common.messages.auth.resetLinkIfExists') });
         return;
       }
 
       if (user.password === 'google-auth' || user.auth_provider === 'google') {
         try {
-          await sendGoogleAccountNoticeEmail(user.email, user.name);
+          await sendGoogleAccountNoticeEmail(user.email, user.name, await peekUserLocale(req, user.id));
         } catch (emailError) {
           console.error('Failed to send Google account notice email:', emailError);
           // Don't return error - respond with generic message for security
         }
-        res.json({ success: true, message: 'Se o email existir, você receberá um link para redefinir sua senha.' });
+        res.json({ success: true, message: t(req.locale, 'common.messages.auth.resetLinkIfExists') });
         return;
       }
 
@@ -1345,21 +1371,21 @@ export const forgotPassword = async (
 
     // Send reset email
     try {
-      await sendPasswordResetEmail(user.email, user.name, resetToken);
+      await sendPasswordResetEmail(user.email, user.name, resetToken, await peekUserLocale(req, user.id));
     } catch (emailError) {
       console.error('Failed to send password reset email:', emailError);
-      res.status(500).json({ error: 'Failed to send password reset email' });
+      sendError(res, req, 500, 'SEND_EMAIL_FAILED', 'errors.auth.sendResetFailed');
       return;
     }
 
-    res.json({ success: true, message: 'Se o email existir, você receberá um link para redefinir sua senha.' });
+    res.json({ success: true, message: t(req.locale, 'common.messages.auth.resetLinkIfExists') });
   } catch (error) {
     console.error('Forgot password error:', {
       message: error instanceof Error ? error.message : 'Unknown error',
       timestamp: new Date().toISOString(),
       ip: req.ip
     });
-    res.status(500).json({ error: 'Failed to process forgot password request' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -1371,15 +1397,16 @@ export const resetPassword = async (
     const { token, password } = req.body;
 
     if (!token || !password) {
-      res.status(400).json({ error: 'Token and password are required' });
+      sendError(res, req, 400, 'FIELDS_REQUIRED', 'errors.auth.tokenAndPasswordRequired');
       return;
     }
 
     // Validate password strength
-    const passwordValidation = validatePasswordStrength(password, [], 2);
+    const passwordValidation = validatePasswordStrength(password, [], 2, req.locale);
     if (!passwordValidation.isValid) {
       res.status(400).json({ 
         error: passwordValidation.message,
+        code: passwordValidation.code,
         feedback: passwordValidation.feedback,
       });
       return;
@@ -1401,13 +1428,13 @@ export const resetPassword = async (
         user = result.rows[0];
 
         if (!user) {
-          res.status(400).json({ error: 'Token inválido ou expirado' });
+          sendError(res, req, 400, 'INVALID_TOKEN', 'errors.auth.tokenInvalid');
           return;
         }
 
         // Check if token is expired
         if (user.password_reset_expires && new Date(user.password_reset_expires) < new Date()) {
-          res.status(400).json({ error: 'Token expirado. Solicite um novo link de redefinição.' });
+          sendError(res, req, 400, 'TOKEN_EXPIRED', 'errors.auth.resetTokenExpired');
           return;
         }
 
@@ -1431,13 +1458,13 @@ export const resetPassword = async (
       );
 
       if (!user) {
-        res.status(400).json({ error: 'Token inválido ou expirado' });
+        sendError(res, req, 400, 'INVALID_TOKEN', 'errors.auth.tokenInvalid');
         return;
       }
 
       // Check if token is expired
       if (user.password_reset_expires && new Date(user.password_reset_expires) < new Date()) {
-        res.status(400).json({ error: 'Token expirado. Solicite um novo link de redefinição.' });
+        sendError(res, req, 400, 'TOKEN_EXPIRED', 'errors.auth.resetTokenExpired');
         return;
       }
 
@@ -1452,7 +1479,7 @@ export const resetPassword = async (
 
     res.json({ 
       success: true, 
-      message: 'Senha redefinida com sucesso! Você já pode fazer login.' 
+      message: t(req.locale, 'common.messages.auth.passwordReset') 
     });
   } catch (error) {
     console.error('Reset password error:', {
@@ -1460,7 +1487,7 @@ export const resetPassword = async (
       timestamp: new Date().toISOString(),
       ip: req.ip
     });
-    res.status(500).json({ error: 'Failed to reset password' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -1473,20 +1500,21 @@ export const addPasswordToGoogleAccount = async (
     const { password } = req.body;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     if (!password) {
-      res.status(400).json({ error: 'Password is required' });
+      sendError(res, req, 400, 'PASSWORD_REQUIRED', 'errors.auth.passwordRequired');
       return;
     }
 
     // Validate password strength
-    const passwordValidation = validatePasswordStrength(password, [], 2);
+    const passwordValidation = validatePasswordStrength(password, [], 2, req.locale);
     if (!passwordValidation.isValid) {
       res.status(400).json({ 
         error: passwordValidation.message,
+        code: passwordValidation.code,
         feedback: passwordValidation.feedback,
       });
       return;
@@ -1505,13 +1533,13 @@ export const addPasswordToGoogleAccount = async (
         user = result.rows[0];
 
         if (!user) {
-          res.status(404).json({ error: 'User not found' });
+          sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
           return;
         }
 
         // Verify user is Google-authenticated
         if (user.auth_provider !== 'google' && user.password !== 'google-auth') {
-          res.status(400).json({ error: 'This account is not connected with Google or already has a password' });
+          sendError(res, req, 400, 'CANNOT_ADD_PASSWORD', 'errors.auth.cannotAddPassword');
           return;
         }
 
@@ -1532,13 +1560,13 @@ export const addPasswordToGoogleAccount = async (
       user = await db.get('SELECT * FROM users WHERE id = ?', [userId]);
 
       if (!user) {
-        res.status(404).json({ error: 'User not found' });
+        sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
         return;
       }
 
       // Verify user is Google-authenticated
       if (user.auth_provider !== 'google' && user.password !== 'google-auth') {
-        res.status(400).json({ error: 'This account is not connected with Google or already has a password' });
+        sendError(res, req, 400, 'CANNOT_ADD_PASSWORD', 'errors.auth.cannotAddPassword');
         return;
       }
 
@@ -1553,7 +1581,7 @@ export const addPasswordToGoogleAccount = async (
 
     res.json({ 
       success: true, 
-      message: 'Senha criada com sucesso! Sua conta agora usa email/senha.',
+      message: t(req.locale, 'common.messages.auth.passwordCreated'),
       authProvider: 'email',
       hasPassword: true
     });
@@ -1563,7 +1591,7 @@ export const addPasswordToGoogleAccount = async (
       timestamp: new Date().toISOString(),
       ip: req.ip
     });
-    res.status(500).json({ error: 'Failed to add password to account' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -1587,7 +1615,7 @@ export const disconnectGoogle = async (
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -1602,14 +1630,14 @@ export const disconnectGoogle = async (
         user = result.rows[0];
 
         if (!user) {
-          res.status(404).json({ error: 'User not found' });
+          sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
           return;
         }
 
         const isGoogleLinked = user.auth_provider === 'google' || user.password === 'google-auth';
         if (!isGoogleLinked) {
           res.status(400).json({
-            error: 'Esta conta não está vinculada ao Google.',
+            error: t(req.locale, 'errors.auth.googleNotLinked'),
             code: 'NOT_CONNECTED',
           });
           return;
@@ -1619,7 +1647,7 @@ export const disconnectGoogle = async (
         const hasWhatsapp = parseDbBoolean(user.whatsapp_verified) && Boolean(user.whatsapp_phone);
         if (!hasRealPassword && !hasWhatsapp) {
           res.status(400).json({
-            error: 'Crie uma senha antes de desvincular o Google.',
+            error: t(req.locale, 'errors.auth.passwordBeforeUnlinkGoogle'),
             code: 'PASSWORD_REQUIRED',
           });
           return;
@@ -1653,14 +1681,14 @@ export const disconnectGoogle = async (
       user = await db.get('SELECT * FROM users WHERE id = ?', [userId]);
 
       if (!user) {
-        res.status(404).json({ error: 'User not found' });
+        sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
         return;
       }
 
       const isGoogleLinked = user.auth_provider === 'google' || user.password === 'google-auth';
       if (!isGoogleLinked) {
         res.status(400).json({
-          error: 'Esta conta não está vinculada ao Google.',
+          error: t(req.locale, 'errors.auth.googleNotLinked'),
           code: 'NOT_CONNECTED',
         });
         return;
@@ -1670,7 +1698,7 @@ export const disconnectGoogle = async (
       const hasWhatsapp = parseDbBoolean(user.whatsapp_verified) && Boolean(user.whatsapp_phone);
       if (!hasRealPassword && !hasWhatsapp) {
         res.status(400).json({
-          error: 'Crie uma senha antes de desvincular o Google.',
+          error: t(req.locale, 'errors.auth.passwordBeforeUnlinkGoogle'),
           code: 'PASSWORD_REQUIRED',
         });
         return;
@@ -1701,8 +1729,8 @@ export const disconnectGoogle = async (
     res.json({
       success: true,
       message: publicUser.authProvider === 'whatsapp'
-        ? 'Google desvinculado. Você passa a entrar só com o WhatsApp.'
-        : 'Google desvinculado com sucesso. Faça login com email e senha na próxima vez.',
+        ? t(req.locale, 'common.messages.auth.googleUnlinkedWhatsapp')
+        : t(req.locale, 'common.messages.auth.googleUnlinked'),
       authProvider: publicUser.authProvider,
       hasPassword: publicUser.hasPassword,
       user: publicUser,
@@ -1713,7 +1741,7 @@ export const disconnectGoogle = async (
       timestamp: new Date().toISOString(),
       ip: req.ip
     });
-    res.status(500).json({ error: 'Failed to disconnect Google account' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -1736,13 +1764,13 @@ export const linkGoogleAccount = async (
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     const { idToken } = req.body;
     if (!idToken) {
-      res.status(400).json({ error: 'ID token is required' });
+      sendError(res, req, 400, 'ID_TOKEN_REQUIRED', 'errors.auth.googleTokenRequired');
       return;
     }
 
@@ -1759,13 +1787,13 @@ export const linkGoogleAccount = async (
     }
 
     if (!ticket) {
-      res.status(400).json({ error: 'Invalid Google ID token' });
+      sendError(res, req, 400, 'INVALID_ID_TOKEN', 'errors.auth.googleTokenInvalid');
       return;
     }
 
     const payload = ticket.getPayload();
     if (!payload?.email) {
-      res.status(400).json({ error: 'Could not read email from Google token' });
+      sendError(res, req, 400, 'GOOGLE_EMAIL_MISSING', 'errors.auth.googleEmailMissing');
       return;
     }
 
@@ -1773,7 +1801,7 @@ export const linkGoogleAccount = async (
     // verified it; otherwise a WhatsApp account could adopt someone else's
     // email and later receive that person's Google sign-in.
     if (payload.email_verified !== true) {
-      res.status(400).json({ error: 'Google account email is not verified' });
+      sendError(res, req, 400, 'GOOGLE_EMAIL_NOT_VERIFIED', 'errors.auth.googleEmailNotVerified');
       return;
     }
 
@@ -1788,19 +1816,22 @@ export const linkGoogleAccount = async (
         user = result.rows[0];
 
         if (!user) {
-          res.status(404).json({ error: 'User not found' });
+          sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
           return;
         }
 
         if (user.auth_provider === 'google') {
-          res.status(400).json({ error: 'Conta já está vinculada ao Google.', code: 'ALREADY_LINKED' });
+          sendError(res, req, 400, 'ALREADY_LINKED', 'errors.auth.googleAlreadyLinked');
           return;
         }
 
         const canAdoptGoogleEmail = isPlaceholderWhatsappEmail(user.email);
         if (!canAdoptGoogleEmail && user.email.toLowerCase() !== payload.email.toLowerCase()) {
           res.status(400).json({
-            error: `A conta Google (${payload.email}) não corresponde ao email da sua conta (${user.email}).`,
+            error: t(req.locale, 'errors.auth.googleEmailMismatch', {
+              googleEmail: payload.email,
+              accountEmail: user.email,
+            }),
             code: 'EMAIL_MISMATCH',
           });
           return;
@@ -1813,7 +1844,7 @@ export const linkGoogleAccount = async (
           );
           if (taken.rows.length > 0) {
             res.status(409).json({
-              error: 'Este email do Google já está em uso em outra conta.',
+              error: t(req.locale, 'errors.auth.googleEmailTaken'),
               code: 'EMAIL_TAKEN',
             });
             return;
@@ -1839,19 +1870,22 @@ export const linkGoogleAccount = async (
       user = await db.get('SELECT * FROM users WHERE id = ?', [userId]);
 
       if (!user) {
-        res.status(404).json({ error: 'User not found' });
+        sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
         return;
       }
 
       if (user.auth_provider === 'google') {
-        res.status(400).json({ error: 'Conta já está vinculada ao Google.', code: 'ALREADY_LINKED' });
+        sendError(res, req, 400, 'ALREADY_LINKED', 'errors.auth.googleAlreadyLinked');
         return;
       }
 
       const canAdoptGoogleEmail = isPlaceholderWhatsappEmail(user.email);
       if (!canAdoptGoogleEmail && user.email.toLowerCase() !== payload.email.toLowerCase()) {
         res.status(400).json({
-          error: `A conta Google (${payload.email}) não corresponde ao email da sua conta (${user.email}).`,
+          error: t(req.locale, 'errors.auth.googleEmailMismatch', {
+              googleEmail: payload.email,
+              accountEmail: user.email,
+            }),
           code: 'EMAIL_MISMATCH',
         });
         return;
@@ -1864,7 +1898,7 @@ export const linkGoogleAccount = async (
         );
         if (taken) {
           res.status(409).json({
-            error: 'Este email do Google já está em uso em outra conta.',
+            error: t(req.locale, 'errors.auth.googleEmailTaken'),
             code: 'EMAIL_TAKEN',
           });
           return;
@@ -1885,7 +1919,7 @@ export const linkGoogleAccount = async (
 
     res.json({
       success: true,
-      message: 'Google vinculado com sucesso.',
+      message: t(req.locale, 'common.messages.auth.googleLinked'),
       authProvider: 'google',
       user: toPublicUser(user),
     });
@@ -1895,7 +1929,7 @@ export const linkGoogleAccount = async (
       timestamp: new Date().toISOString(),
       ip: req.ip
     });
-    res.status(500).json({ error: 'Failed to link Google account' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -1910,7 +1944,7 @@ export const addEmailToWhatsappAccount = async (
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -1918,20 +1952,21 @@ export const addEmailToWhatsappAccount = async (
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
     if (!email || !password) {
-      res.status(400).json({ error: 'Email e senha são obrigatórios' });
+      sendError(res, req, 400, 'FIELDS_REQUIRED', 'errors.auth.emailAndPasswordRequired');
       return;
     }
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(email)) {
-      res.status(400).json({ error: 'Formato de email inválido' });
+      sendError(res, req, 400, 'INVALID_EMAIL', 'errors.auth.invalidEmailFormat');
       return;
     }
 
-    const passwordValidation = validatePasswordStrength(password, [email], 2);
+    const passwordValidation = validatePasswordStrength(password, [email], 2, req.locale);
     if (!passwordValidation.isValid) {
       res.status(400).json({
         error: passwordValidation.message,
+        code: passwordValidation.code,
         feedback: passwordValidation.feedback,
       });
       return;
@@ -1951,15 +1986,15 @@ export const addEmailToWhatsappAccount = async (
         const result = await client.query('SELECT * FROM users WHERE id = $1', [userId]);
         user = result.rows[0];
         if (!user) {
-          res.status(404).json({ error: 'User not found' });
+          sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
           return;
         }
         if (user.auth_provider !== 'whatsapp') {
-          res.status(400).json({ error: 'Esta conta já tem um email.' });
+          sendError(res, req, 400, 'EMAIL_ALREADY_SET', 'errors.auth.accountHasEmail');
           return;
         }
         if (hasRealUserEmail(user.email)) {
-          res.status(400).json({ error: 'Esta conta já tem um email.' });
+          sendError(res, req, 400, 'EMAIL_ALREADY_SET', 'errors.auth.accountHasEmail');
           return;
         }
         const taken = await client.query(
@@ -1967,7 +2002,7 @@ export const addEmailToWhatsappAccount = async (
           [email, userId]
         );
         if (taken.rows.length > 0) {
-          res.status(409).json({ error: 'Este email já está em uso' });
+          sendError(res, req, 409, 'EMAIL_TAKEN', 'errors.auth.emailInUse');
           return;
         }
         await client.query(
@@ -1986,15 +2021,15 @@ export const addEmailToWhatsappAccount = async (
       const db = getDatabase();
       user = await db.get('SELECT * FROM users WHERE id = ?', [userId]);
       if (!user) {
-        res.status(404).json({ error: 'User not found' });
+        sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
         return;
       }
       if (user.auth_provider !== 'whatsapp') {
-        res.status(400).json({ error: 'Esta conta já tem um email.' });
+        sendError(res, req, 400, 'EMAIL_ALREADY_SET', 'errors.auth.accountHasEmail');
         return;
       }
       if (hasRealUserEmail(user.email)) {
-        res.status(400).json({ error: 'Esta conta já tem um email.' });
+        sendError(res, req, 400, 'EMAIL_ALREADY_SET', 'errors.auth.accountHasEmail');
         return;
       }
       const taken = await db.get(
@@ -2002,7 +2037,7 @@ export const addEmailToWhatsappAccount = async (
         [email, userId]
       );
       if (taken) {
-        res.status(409).json({ error: 'Este email já está em uso' });
+        sendError(res, req, 409, 'EMAIL_TAKEN', 'errors.auth.emailInUse');
         return;
       }
       await db.run(
@@ -2016,7 +2051,7 @@ export const addEmailToWhatsappAccount = async (
     }
 
     try {
-      await sendVerificationEmail(email, user.name, verificationToken);
+      await sendVerificationEmail(email, user.name, verificationToken, req.locale);
     } catch (emailError) {
       console.error('Failed to send add-email verification:', emailError);
     }
@@ -2029,7 +2064,7 @@ export const addEmailToWhatsappAccount = async (
     res.json({
       success: true,
       pendingVerification: true,
-      message: 'Enviamos um código para este email. Confirme para ativá-lo.',
+      message: t(req.locale, 'common.messages.auth.emailCodeSent'),
       user: toPublicUser(user),
       ...(localOtpBypass ? { delivery: 'local', devCode } : {}),
     });
@@ -2038,7 +2073,7 @@ export const addEmailToWhatsappAccount = async (
       message: error instanceof Error ? error.message : 'Unknown error',
       timestamp: new Date().toISOString(),
     });
-    res.status(500).json({ error: 'Não foi possível adicionar o email' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.auth.addEmailFailed');
   }
 };
 
@@ -2057,12 +2092,12 @@ export const verifyAddedEmail = async (
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     const normalizedCode = String(req.body?.code ?? '').replace(/\D/g, '').slice(0, 6);
-    const invalid = () => res.status(400).json({ error: 'Código inválido ou expirado' });
+    const invalid = () => sendError(res, req, 400, 'INVALID_CODE', 'errors.auth.codeInvalidOrExpired');
     if (normalizedCode.length !== 6) {
       invalid();
       return;
@@ -2102,7 +2137,7 @@ export const verifyAddedEmail = async (
       userId,
     ]);
     if (taken) {
-      res.status(409).json({ error: 'Este email já está em uso' });
+      sendError(res, req, 409, 'EMAIL_TAKEN', 'errors.auth.emailInUse');
       return;
     }
 
@@ -2123,7 +2158,7 @@ export const verifyAddedEmail = async (
       message: error instanceof Error ? error.message : 'Unknown error',
       timestamp: new Date().toISOString(),
     });
-    res.status(500).json({ error: 'Não foi possível confirmar o email' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.auth.confirmEmailFailed');
   }
 };
 
@@ -2138,7 +2173,7 @@ export const disconnectEmailLogin = async (
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -2152,25 +2187,25 @@ export const disconnectEmailLogin = async (
         const result = await client.query('SELECT * FROM users WHERE id = $1', [userId]);
         user = result.rows[0];
         if (!user) {
-          res.status(404).json({ error: 'User not found' });
+          sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
           return;
         }
         if (!parseDbBoolean(user.whatsapp_verified) || !user.whatsapp_phone) {
           res.status(400).json({
-            error: 'Conecte um WhatsApp antes de desconectar o email.',
+            error: t(req.locale, 'errors.auth.whatsappRequiredToRemoveEmail'),
             code: 'WHATSAPP_REQUIRED',
           });
           return;
         }
         if (user.auth_provider === 'google' || user.password === 'google-auth') {
           res.status(400).json({
-            error: 'Desconecte o Google em Formas de entrar antes de remover o email.',
+            error: t(req.locale, 'errors.auth.unlinkGoogleBeforeRemovingEmail'),
             code: 'GOOGLE_LINKED',
           });
           return;
         }
         if (!hasRealUserEmail(user.email)) {
-          res.status(400).json({ error: 'Esta conta não tem um email para desconectar.' });
+          sendError(res, req, 400, 'NO_EMAIL', 'errors.auth.noEmailToDisconnect');
           return;
         }
 
@@ -2192,25 +2227,25 @@ export const disconnectEmailLogin = async (
       const db = getDatabase();
       user = await db.get('SELECT * FROM users WHERE id = ?', [userId]);
       if (!user) {
-        res.status(404).json({ error: 'User not found' });
+        sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
         return;
       }
       if (!parseDbBoolean(user.whatsapp_verified) || !user.whatsapp_phone) {
         res.status(400).json({
-          error: 'Conecte um WhatsApp antes de desconectar o email.',
+          error: t(req.locale, 'errors.auth.whatsappRequiredToRemoveEmail'),
           code: 'WHATSAPP_REQUIRED',
         });
         return;
       }
       if (user.auth_provider === 'google' || user.password === 'google-auth') {
         res.status(400).json({
-          error: 'Desconecte o Google em Formas de entrar antes de remover o email.',
+          error: t(req.locale, 'errors.auth.unlinkGoogleBeforeRemovingEmail'),
           code: 'GOOGLE_LINKED',
         });
         return;
       }
       if (!hasRealUserEmail(user.email)) {
-        res.status(400).json({ error: 'Esta conta não tem um email para desconectar.' });
+        sendError(res, req, 400, 'NO_EMAIL', 'errors.auth.noEmailToDisconnect');
         return;
       }
 
@@ -2228,7 +2263,7 @@ export const disconnectEmailLogin = async (
 
     res.json({
       success: true,
-      message: 'Email desconectado. Você passa a entrar só com o WhatsApp.',
+      message: t(req.locale, 'common.messages.auth.emailDisconnected'),
       user: toPublicUser(user),
     });
   } catch (error) {
@@ -2236,6 +2271,6 @@ export const disconnectEmailLogin = async (
       message: error instanceof Error ? error.message : 'Unknown error',
       timestamp: new Date().toISOString(),
     });
-    res.status(500).json({ error: 'Não foi possível desconectar o email' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.auth.disconnectEmailFailed');
   }
 };

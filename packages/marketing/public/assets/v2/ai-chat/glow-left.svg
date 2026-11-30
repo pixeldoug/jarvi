@@ -1,0 +1,12 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="520" height="460" viewBox="0 0 520 460" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Brilho" filter="url(#filter0_f_0_2351)">
+<ellipse cx="260" cy="230" rx="180" ry="150" fill="white" fill-opacity="0.55"/>
+</g>
+<defs>
+<filter id="filter0_f_0_2351" x="0" y="0" width="520" height="460" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+<feGaussianBlur stdDeviation="40" result="effect1_foregroundBlur_0_2351"/>
+</filter>
+</defs>
+</svg>

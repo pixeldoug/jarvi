@@ -5,6 +5,7 @@
  */
 
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { EnvelopeSimple } from '@phosphor-icons/react';
 import { Button, Dialog, toast } from '../../../../ui';
 import { useAuth } from '../../../../../contexts/AuthContext';
@@ -16,6 +17,8 @@ export interface DisconnectEmailDialogProps {
 }
 
 export function DisconnectEmailDialog({ isOpen, onClose }: DisconnectEmailDialogProps) {
+  const { t } = useTranslation('account');
+  const { t: tc } = useTranslation('common');
   const { user, disconnectEmailLogin } = useAuth();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -25,10 +28,10 @@ export function DisconnectEmailDialog({ isOpen, onClose }: DisconnectEmailDialog
     try {
       setIsSubmitting(true);
       await disconnectEmailLogin();
-      toast.success('Email desconectado. Você passa a entrar só com o WhatsApp.');
+      toast.success(t('disconnectEmail.success'));
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao desconectar o email.');
+      setError(err instanceof Error ? err.message : t('disconnectEmail.error'));
     } finally {
       setIsSubmitting(false);
     }
@@ -48,11 +51,11 @@ export function DisconnectEmailDialog({ isOpen, onClose }: DisconnectEmailDialog
         </div>
 
         <div className={styles.textBlock}>
-          <h2 className={styles.title}>Desconectar email</h2>
+          <h2 className={styles.title}>{t('disconnectEmail.title')}</h2>
           <p className={styles.description}>
             {user?.email
-              ? `Você deixa de entrar com ${user.email} e passa a usar só o WhatsApp.`
-              : 'Você deixa de entrar com este email e passa a usar só o WhatsApp.'}
+              ? t('disconnectEmail.description', { email: user.email })
+              : t('disconnectEmail.descriptionNoEmail')}
           </p>
         </div>
 
@@ -60,7 +63,7 @@ export function DisconnectEmailDialog({ isOpen, onClose }: DisconnectEmailDialog
 
         <div className={styles.actions}>
           <Button type="button" variant="secondary" onClick={onClose} disabled={isSubmitting}>
-            Cancelar
+            {tc('actions.cancel')}
           </Button>
           <Button
             type="button"
@@ -69,7 +72,7 @@ export function DisconnectEmailDialog({ isOpen, onClose }: DisconnectEmailDialog
             disabled={isSubmitting}
             onClick={handleConfirm}
           >
-            Desconectar
+            {tc('actions.disconnect')}
           </Button>
         </div>
       </div>

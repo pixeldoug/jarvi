@@ -1,0 +1,481 @@
+{
+  "metadata": {
+    "home": {
+      "title": "Jarvi – App de tarefas com memória inteligente",
+      "description": "Jarvi é um app de tarefas com IA e memória inteligente que te ajuda a organizar desde pequenas tarefas até as mais complexas.",
+      "socialDescription": "Organize tarefas complexas e tarefas do dia a dia com o Jarvi, um app de produtividade com IA e memória inteligente."
+    },
+    "manifesto": {
+      "title": "Manifesto – Jarvi",
+      "description": "Por que estou criando a Jarvi: a vida pessoal não deveria acontecer apenas no tempo que sobra."
+    },
+    "terms": {
+      "title": "Termos de Uso – Jarvi",
+      "description": "Leia os Termos de Uso da plataforma Jarvi."
+    },
+    "privacy": {
+      "title": "Política de Privacidade – Jarvi",
+      "description": "Leia a Política de Privacidade da plataforma Jarvi."
+    },
+    "ogImage": {
+      "alt": "Jarvi – App de tarefas com memória inteligente",
+      "headline": "App de tarefas com memória inteligente",
+      "subline": "Organize desde pequenas tarefas até as mais complexas com IA."
+    }
+  },
+  "nav": {
+    "homeAriaLabel": "Jarvi – página inicial",
+    "manifesto": "Manifesto",
+    "login": "Login",
+    "signup": "Criar conta"
+  },
+  "landing": {
+    "betaTag": "VERSÃO BETA",
+    "heroTitle": "Assistente de tarefas com IA que funciona no WhatsApp",
+    "heroDescription": "Jarvi é um assistente de IA que te ajuda a anotar, organizar e lembrar o que importa. Aprende com você, no WhatsApp e em outros apps.",
+    "previewAlt": "Preview do app Jarvi",
+    "featuresTag": "FUNCIONALIDADES",
+    "featuresTitle": "Um app que aprende com você",
+    "featuresDescription": "A Jarvi cria memória a partir das suas tarefas e quanto mais você usa o app, mais ela aprende a ajudar você.",
+    "featuresTablistLabel": "Funcionalidades",
+    "playback": {
+      "restart": "Reiniciar apresentação",
+      "play": "Reproduzir apresentação",
+      "pause": "Pausar apresentação"
+    },
+    "features": {
+      "whatsapp": {
+        "title": "Crie tarefas pelo WhatsApp",
+        "description": "Envie textos, áudios ou documentos e a Jarvi entende o contexto e cria a tarefa para você."
+      },
+      "email": {
+        "title": "Centralize suas tarefas",
+        "description": "Integre suas ferramentas e acompanhe tudo o que precisa fazer em um único lugar, sem perder nada."
+      },
+      "calendar": {
+        "title": "Memória que evolui com você",
+        "description": "A Jarvi aprende com suas interações e com os dados de apps conectados para construir seu contexto."
+      },
+      "wand": {
+        "title": "Do seu jeito, com ou sem IA",
+        "description": "Crie e edite tarefas manualmente ou com ajuda da IA. Você escolhe o que for mais prático."
+      },
+      "cards": {
+        "title": "Organize suas ideias conversando com a Jarvi",
+        "description": "Interaja com a Jarvi para clarear prioridades e transformar pensamentos em ações."
+      },
+      "checks": {
+        "title": "A experiência com a sua cara",
+        "description": "Customize tema e visual para deixar tudo mais leve e agradável no dia a dia."
+      }
+    }
+  },
+  "cta": {
+    "title": "Pronto para experimentar?",
+    "description": "Seja um dos primeiros a testar a Jarvi e contribuir com feedbacks",
+    "button": "Criar conta"
+  },
+  "footer": {
+    "madeBy": "{year} – Uma empresa desenvolvida por <link>Strides Digital</link>",
+    "manifesto": "Manifesto",
+    "terms": "Termos de Uso",
+    "privacy": "Política de Privacidade",
+    "languageLabel": "Idioma"
+  },
+  "legal": {
+    "backToSite": "← Voltar ao site"
+  },
+  "notFound": {
+    "title": "Página não encontrada",
+    "description": "A página que você procura não existe ou foi movida.",
+    "backHome": "Voltar para o início"
+  },
+  "error": {
+    "title": "Algo deu errado",
+    "description": "Ocorreu um erro inesperado. Tente novamente ou volte para a página principal.",
+    "retry": "Tentar novamente",
+    "backHome": "Voltar para o início"
+  },
+  "v2": {
+    "metadata": {
+      "pricing": {
+        "title": "Preços – Jarvi",
+        "description": "Organize tarefas e notas sem pagar nada. Assine o Pro quando quiser uma mãozinha extra da Jarvi."
+      }
+    },
+    "nav": {
+      "ariaLabel": "Principal",
+      "manifesto": "Manifesto",
+      "pricing": "Preço",
+      "login": "Login",
+      "signup": "Criar conta",
+      "openMenu": "Abrir menu",
+      "closeMenu": "Fechar menu",
+      "language": "Idioma"
+    },
+    "cta": {
+      "title": "Pronto para tirar as listas da sua cabeça?",
+      "lead": "Crie sua conta e tire a primeira tarefa da cabeça em segundos.",
+      "button": "Criar conta"
+    },
+    "footer": {
+      "madeBy": "2026 - Uma empresa desenvolvida por <link>Strides Digital</link>",
+      "manifesto": "Manifesto",
+      "terms": "Termos de Uso",
+      "privacy": "Política de Privacidade"
+    },
+    "plans": {
+      "title": "Seu ritmo, seu plano.",
+      "free": "Grátis",
+      "pro": "Pro",
+      "startFree": "Começar grátis",
+      "tryPro": "Testar 7 dias grátis",
+      "trialChip": "7 dias grátis",
+      "perMonth": "/mês"
+    },
+    "home": {
+      "betaTag": "Versão beta",
+      "heroTitle": "Sua cabeça não é <br></br>uma lista de tarefas",
+      "heroLead": "Jogue tudo na Jarvi, por voz, texto ou pelos apps que você já usa. <wideBr></wideBr>Tudo vira tarefa ou anotação, num lugar só.",
+      "previewAlt": "A tela de tarefas da Jarvi, com a lista do dia e os detalhes de uma tarefa",
+      "capture": {
+        "tag": "Capture tarefas",
+        "title": "Um lugar calmo em meio ao caos",
+        "lead": "Ideias que surgem. Pedidos que chegam. Coisas para lembrar. A Jarvi te ajuda a capturar tudo e organizar em um só lugar."
+      },
+      "carousel": {
+        "ariaLabel": "Funcionalidades",
+        "roleDescription": "carrossel",
+        "slideRoleDescription": "slide",
+        "slideLabel": "{index} de {total}: {title}",
+        "goTo": "Ir para: {title}",
+        "replay": "Ver de novo",
+        "resume": "Continuar",
+        "pause": "Pausar",
+        "previous": "Anterior",
+        "next": "Próximo"
+      },
+      "slides": {
+        "whatsapp": {
+          "title": "Capture tarefas de qualquer jeito, onde estiver",
+          "description": "Envie textos, áudios ou documentos e a Jarvi entende o contexto e cria as tarefas para você."
+        },
+        "apps": {
+          "title": "Tudo o que chega vira tarefa",
+          "description": "Um áudio no WhatsApp, um e-mail com prazo, uma conversa com o ChatGPT. Conecte seus apps e acompanhe tudo num lugar só."
+        },
+        "memory": {
+          "title": "Memória que evolui com você",
+          "description": "A Jarvi aprende com suas interações e com os dados de apps conectados para construir seu contexto."
+        },
+        "withOrWithoutAi": {
+          "title": "Do seu jeito, com ou sem IA",
+          "description": "Crie e edite tarefas manualmente ou com ajuda da IA. Você escolhe o que for mais prático."
+        },
+        "chat": {
+          "title": "Organize suas ideias conversando com a Jarvi",
+          "description": "Interaja com a Jarvi para clarear prioridades e transformar pensamentos em ações."
+        },
+        "theme": {
+          "title": "A experiência com a sua cara",
+          "description": "Customize tema e visual para deixar tudo mais leve e agradável no dia a dia."
+        }
+      },
+      "notes": {
+        "tag": "Notas inteligentes",
+        "title": "Da ideia solta <br></br>ao que fazer",
+        "lead": "Grave uma reflexão, uma conversa ou uma ideia solta. A Jarvi resume o conteúdo e transforma os próximos passos em tarefas.",
+        "features": {
+          "record": "Grave suas ideias",
+          "transcript": "Veja a transcrição",
+          "summarize": "Resuma com IA",
+          "tasks": "Gere tarefas"
+        }
+      },
+      "assistants": {
+        "title": "Do seu assistente de IA para a sua lista",
+        "lead": "Planejou algo numa conversa com IA? Peça para mandar para a Jarvi. As tarefas chegam organizadas, sem copiar e colar.",
+        "more": "e mais"
+      },
+      "manage": {
+        "tag": "Organização",
+        "title": "Gerencie sem esforço",
+        "lead": "A Jarvi reúne tudo o que você precisa para gerenciar suas tarefas sem esforço.",
+        "more": "E muiiiitas outras funcionalidades a mais.",
+        "cards": {
+          "reminders": {
+            "title": "Lembretes",
+            "description": "Ative lembretes de tarefas por WhatsApp ou ligação"
+          },
+          "recurrence": {
+            "title": "Recorrência",
+            "description": "Todo dia, toda semana ou do seu jeito. A tarefa volta sozinha."
+          },
+          "aiEditing": {
+            "title": "Edição com IA",
+            "description": "Corrija, melhore, encurte ou expanda qualquer trecho do texto."
+          }
+        }
+      },
+      "mobile": {
+        "title": "Sua Jarvi em <br></br>dispositivos móveis",
+        "lead": "Capture o que importa, onde quer que você esteja. Tudo conectado, sempre em sincronia."
+      },
+      "plans": {
+        "tag": "Preços",
+        "lead": "Organize suas tarefas e notas de graça e migre <br></br>para o Pro quando quiser uma mãozinha extra da Jarvi.",
+        "freeDescription": "Todos os recursos essenciais para organizar suas tarefas, com acesso limitado à IA.",
+        "proDescription": "Acesso ilimitado a todas as conexões e funcionalidades por menos de {amount} por dia.",
+        "more": "Veja mais detalhes dos planos →"
+      }
+    },
+    "pricing": {
+      "tag": "Preços",
+      "lead": "Organize tarefas e notas sem pagar nada. Assine o Pro quando quiser uma mãozinha extra da Jarvi.",
+      "plansAriaLabel": "Planos",
+      "billingAriaLabel": "Forma de cobrança",
+      "annual": "Anual",
+      "monthly": "Mensal",
+      "forever": "Para sempre",
+      "billedYearly": "Cobrado {amount} por ano",
+      "billedMonthly": "Cobrado todo mês",
+      "freeDescription": "Para quem quer um jeito simples de organizar suas tarefas do dia a dia.",
+      "proDescription": "A Jarvi tira as coisas da sua cabeça: por voz, WhatsApp ou conversa.",
+      "showUsd": "Ver preços em dólar (US$)",
+      "showBrl": "Ver preços em reais (R$)",
+      "compareTitle": "Compare os planos",
+      "compareSubtitle": "Grátis e Pro lado a lado, cada um na sua coluna.",
+      "included": "Incluído",
+      "notIncluded": "Não incluído",
+      "infoAbout": "Sobre: {label}",
+      "faqTitle": "Perguntas frequentes",
+      "features": {
+        "free": {
+          "limits": "15 tarefas e 5 notas por mês",
+          "organize": "Categorias, datas e recorrência",
+          "aiEditing": "Editar texto com IA",
+          "chats": "10 conversas com a Jarvi por mês",
+          "recordings": "2 gravações com transcrição e resumo por mês",
+          "devices": "Web e mobile, sempre sincronizados"
+        },
+        "pro": {
+          "everythingFree": "Tudo do plano grátis e mais:",
+          "whatsapp": "Tarefas por texto, áudio e foto no WhatsApp",
+          "assistants": "Integração com assistentes de IA",
+          "memory": "Construção de memória",
+          "reminders": "Lembretes no app, por WhatsApp ou ligação",
+          "appleWatch": "Apple Watch"
+        }
+      },
+      "groups": {
+        "capture": "Captura",
+        "manage": "Gestão",
+        "devices": "Dispositivos"
+      },
+      "rows": {
+        "newTasks": {
+          "label": "Tarefas novas",
+          "tooltip": "No Grátis, você cria até 15 tarefas novas por mês. No Pro, quantas quiser.",
+          "free": "15 por mês",
+          "pro": "Sem limite"
+        },
+        "newNotes": {
+          "label": "Notas novas",
+          "tooltip": "No Grátis, você cria até 5 notas novas por mês. No Pro, quantas quiser.",
+          "free": "5 por mês",
+          "pro": "Sem limite"
+        },
+        "whatsapp": {
+          "label": "Tarefas pelo WhatsApp",
+          "tooltip": "Converse com a Jarvi no WhatsApp: mande texto, áudio ou foto e ela cria as tarefas para você."
+        },
+        "aiAssistants": {
+          "label": "ChatGPT e Claude",
+          "tooltip": "Conecte a Jarvi ao ChatGPT ou ao Claude e crie ou consulte suas tarefas direto por lá.",
+          "pro": "Sem limite"
+        },
+        "recordings": {
+          "label": "Gravação com transcrição e resumo",
+          "tooltip": "Grave uma reunião ou um áudio no app. A Jarvi transcreve, resume e sugere os próximos passos. No Grátis, são 2 gravações por mês.",
+          "free": "2 por mês",
+          "pro": "Sem limite"
+        },
+        "categoriesDates": {
+          "label": "Categorias e datas",
+          "tooltip": "Organize suas tarefas por categoria e defina datas e horários."
+        },
+        "recurrence": {
+          "label": "Recorrência",
+          "tooltip": "Repita tarefas todo dia, toda semana, todo mês ou do jeito que quiser. A Jarvi cria a próxima sozinha."
+        },
+        "aiEditing": {
+          "label": "Editar texto com IA",
+          "tooltip": "Selecione um trecho e peça para a IA reescrever, corrigir ou resumir."
+        },
+        "chat": {
+          "label": "Conversa com a Jarvi",
+          "tooltip": "Converse com a Jarvi para planejar o dia, reorganizar tarefas ou tirar dúvidas sobre a sua lista. No Grátis, são 10 conversas por mês.",
+          "free": "10 conversas/mês",
+          "pro": "Sem limite"
+        },
+        "memory": {
+          "label": "Memória",
+          "tooltip": "Com o tempo, a Jarvi aprende sobre as pessoas, projetos e preferências que você menciona e usa isso para te ajudar melhor."
+        },
+        "reminders": {
+          "label": "Lembretes",
+          "tooltip": "A Jarvi te avisa na hora certa: no app, por mensagem no WhatsApp ou por ligação."
+        },
+        "themes": {
+          "label": "Temas e aparência",
+          "tooltip": "Escolha tema claro ou escuro e ajuste a aparência do app."
+        },
+        "webMobile": {
+          "label": "Web e mobile",
+          "tooltip": "Use a Jarvi no navegador e no app do celular."
+        },
+        "appleWatch": {
+          "label": "Apple Watch",
+          "tooltip": "Fale no relógio e a tarefa é criada. Veja e conclua tarefas direto no pulso."
+        },
+        "sync": {
+          "label": "Sincronização entre aparelhos",
+          "tooltip": "O que você muda num aparelho aparece nos outros na hora."
+        }
+      },
+      "faq": {
+        "free": {
+          "question": "Como funciona o plano Grátis?",
+          "answer": "Você cria e organiza tarefas e notas à mão, sem limite e sem prazo, na web e no iPhone. Também pode pedir para a IA reescrever ou corrigir um texto. O resto da IA fica no Pro."
+        },
+        "pro": {
+          "question": "O que é do Pro?",
+          "answer": "Tudo em que a Jarvi trabalha por você: transformar texto, áudio ou foto do WhatsApp e pedidos do ChatGPT e do Claude em tarefa, gravar reuniões com resumo, conversar com a Jarvi, lembrar do seu contexto, Apple Watch e lembretes por WhatsApp ou ligação."
+        },
+        "trial": {
+          "question": "O que acontece depois dos 7 dias de teste?",
+          "answer": "Você passa para o plano Grátis e continua com tudo o que guardou, inclusive o que a IA criou. Se quiser manter o Pro, é só assinar."
+        }
+      }
+    },
+    "illustrations": {
+      "aiChat": {
+        "ariaLabel": "Uma conversa no ChatGPT que manda duas tarefas para a Jarvi",
+        "userMessage": "Resuma nossa conversa sobre a mudança e coloca o que falta fazer na minha Jarvi.",
+        "answer": "A transferência no cartório já foi. Agora falta registrar o carro na sua cidade e trocar para a placa Mercosul.",
+        "tasksTitle": "2 tarefas recomendadas",
+        "task1": "Verificar transferência no Detran-SP",
+        "task2": "Agendar vistoria do carro",
+        "question": "Quer que eu adicione direto na sua Jarvi?",
+        "placeholder": "Pergunte alguma coisa"
+      },
+      "manage": {
+        "reminderTask": "Pagar o DAS de novembro",
+        "remindMe": "Me lembre",
+        "when": "Quando",
+        "dayBefore": "Um dia antes",
+        "via": "Por onde",
+        "call": "Ligação",
+        "recurrenceTask": "Regar plantas",
+        "date": "Data",
+        "reminders": "Lembretes",
+        "repeat": "Repetir",
+        "daily": "Diariamente",
+        "weekly": "Semanalmente",
+        "monthly": "Mensalmente",
+        "custom": "Personalizado",
+        "before": "Antes",
+        "beforeText": "precisamo mandar as nota fiscal de outubro ate sexta e ve o DAS",
+        "after": "Depois",
+        "afterText": "Precisamos mandar as notas fiscais de outubro até sexta e ver o DAS.",
+        "fixGrammar": "Corrigir gramática"
+      },
+      "note": {
+        "ariaLabel": "Uma nota de voz resumida pela Jarvi, com os próximos passos prontos para virar tarefa",
+        "title": "Reflexão da semana",
+        "summaryTab": "Resumo",
+        "date": "26 Nov",
+        "tag": "Pessoal",
+        "summary": "Semana corrida: dormi pouco, deixei a academia de lado e adiei a ligação para a minha mãe. Quero manhãs mais calmas.",
+        "nextSteps": "Próximos passos",
+        "addToList": "Adicionar à minha lista de tarefas",
+        "steps": {
+          "callMom": {
+            "title": "Ligar para a minha mãe",
+            "chip": "Amanhã"
+          },
+          "gym": {
+            "title": "Voltar à academia",
+            "chip": "Terça"
+          },
+          "phoneOff": {
+            "title": "Desligar o celular às 23h",
+            "chip": "Todo dia"
+          }
+        },
+        "promptPlaceholder": "Pergunte algo sobre esta nota…",
+        "stop": "Parar"
+      },
+      "devices": {
+        "ariaLabel": "A lista de tarefas da Jarvi no iPhone e o botão de falar no Apple Watch",
+        "screenTitle": "Tarefas",
+        "date": "domingo, 22 de novembro",
+        "groups": {
+          "overdue": "Vencidas",
+          "today": "Hoje",
+          "tomorrow": "Amanhã",
+          "thisWeek": "Esta semana",
+          "later": "Mais tarde",
+          "inbox": "Caixa de entrada"
+        },
+        "filters": {
+          "all": "Todas",
+          "inbox": "Caixa de entrada",
+          "overdue": "Vencidas",
+          "recurring": "Recorrentes"
+        },
+        "categories": {
+          "work": "Trabalho",
+          "personal": "Pessoal",
+          "shopping": "Compras"
+        },
+        "repeatMonthly": "Todo mês",
+        "tasks": {
+          "proposal": {
+            "title": "Enviar proposta para o cliente",
+            "when": "Hoje, 14:00"
+          },
+          "electricity": {
+            "title": "Pagar conta de luz",
+            "when": "Hoje"
+          },
+          "dentist": {
+            "title": "Ligar para o dentista",
+            "when": "Hoje, 17:30"
+          },
+          "planning": {
+            "title": "Reunião de planejamento com o time",
+            "when": "Amanhã, 09:00"
+          },
+          "gift": {
+            "title": "Comprar presente da Bia",
+            "when": "Amanhã"
+          },
+          "book": {
+            "title": "Ler o livro que a Ana indicou"
+          }
+        },
+        "tabs": {
+          "tasks": "Tarefas",
+          "calendar": "Calendário",
+          "notes": "Notas",
+          "jarvi": "Jarvi",
+          "settings": "Ajustes"
+        },
+        "voiceLabel": "Toque e fale",
+        "watchToday": "Hoje",
+        "watchUpcoming": "Próximas"
+      }
+    }
+  }
+}

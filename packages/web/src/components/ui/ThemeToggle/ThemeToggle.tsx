@@ -7,6 +7,7 @@
  * Figma: https://www.figma.com/design/TM2wS5y3DkyW9bvfP7xzHK/JarviDS-App?node-id=40001384-86158
  */
 
+import { useTranslation } from 'react-i18next';
 import { useTheme } from '../../../contexts/ThemeContext';
 import styles from './ThemeToggle.module.css';
 
@@ -65,13 +66,14 @@ export interface ThemeToggleProps {
 
 export function ThemeToggle({ compact = false, className }: ThemeToggleProps) {
   const { isDark, toggleTheme } = useTheme();
+  const { t } = useTranslation('ui');
 
   return (
     <button
       type="button"
       role="switch"
       aria-checked={isDark}
-      aria-label={isDark ? 'Ativar modo claro' : 'Ativar modo escuro'}
+      aria-label={isDark ? t('themeToggle.toLight') : t('themeToggle.toDark')}
       className={[
         styles.track,
         compact ? styles.compact : '',

@@ -4,13 +4,21 @@
  */
 
 import zxcvbn from 'zxcvbn';
+import { t, type Locale } from '../i18n';
 
 export const MAX_PASSWORD_LENGTH = 128;
+export const MIN_PASSWORD_LENGTH = 8;
+
+/** Stable codes clients can branch on (`{ error, code }` responses). */
+export type PasswordErrorCode = 'PASSWORD_TOO_SHORT' | 'PASSWORD_TOO_LONG' | 'WEAK_PASSWORD';
 
 export interface PasswordValidationResult {
   isValid: boolean;
   score: number;
+  /** Localized message (request language). */
   message?: string;
+  code?: PasswordErrorCode;
+  /** zxcvbn hints; zxcvbn only speaks English. */
   feedback?: {
     warning?: string;
     suggestions?: string[];
@@ -22,19 +30,22 @@ export interface PasswordValidationResult {
  * @param password - Password to validate
  * @param userInputs - Optional user inputs (email, name, etc) to check against
  * @param minScore - Minimum required score (0-4), default is 2
+ * @param locale - Language of `message` (req.locale); pt-BR when omitted
  * @returns Validation result
  */
 export const validatePasswordStrength = (
   password: string,
   userInputs: string[] = [],
-  minScore: number = 2
+  minScore: number = 2,
+  locale?: Locale | string | null
 ): PasswordValidationResult => {
   // Basic validation
-  if (typeof password !== 'string' || password.length < 8) {
+  if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
     return {
       isValid: false,
       score: 0,
-      message: 'A senha deve ter pelo menos 8 caracteres',
+      code: 'PASSWORD_TOO_SHORT',
+      message: t(locale, 'errors.password.tooShort', { min: MIN_PASSWORD_LENGTH }),
     };
   }
 
@@ -44,7 +55,8 @@ export const validatePasswordStrength = (
     return {
       isValid: false,
       score: 0,
-      message: `A senha deve ter no máximo ${MAX_PASSWORD_LENGTH} caracteres`,
+      code: 'PASSWORD_TOO_LONG',
+      message: t(locale, 'errors.password.tooLong', { max: MAX_PASSWORD_LENGTH }),
     };
   }
 
@@ -59,7 +71,8 @@ export const validatePasswordStrength = (
     return {
       isValid: false,
       score: result.score,
-      message: 'A senha é muito fraca. Por favor, escolha uma senha mais forte.',
+      code: 'WEAK_PASSWORD',
+      message: t(locale, 'errors.password.weak'),
       feedback: {
         warning: result.feedback.warning,
         suggestions: result.feedback.suggestions,

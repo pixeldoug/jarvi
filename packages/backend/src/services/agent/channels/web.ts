@@ -9,11 +9,13 @@
  */
 
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
+import { getUserLocale, hasTranslation, t, tDynamic, type Locale } from '../../../i18n';
 import {
   extractMemoryPostResponse,
   getUserProfile,
   triggerMemoryReconciliation,
 } from '../core/memory';
+import { isProUser } from '../../planService';
 import { buildSystemPrompt, buildTaskFocusedPrompt, buildWebExtras } from '../core/prompt';
 import { runAgent, isContextTooLargeError, isRateLimitError, isRequestTooLargeError } from '../core/runAgent';
 import { parseTaskDescription, type TaskImageAttachment } from '../core/taskDescription';
@@ -58,6 +60,8 @@ export type SSEEvent =
       /** Empty when the question was already asked in the text (conversational intro). */
       question: string;
       choices: string[];
+      /** Stable ids for `choices` (same order); see AgentPendingQuestion.choiceIds. */
+      choiceIds?: string[];
       field: AgentPendingQuestion['field'];
       reason: AgentPendingQuestion['reason'];
       taskId?: string;
@@ -106,27 +110,14 @@ const WEB_PROFILE: ChannelProfile = {
   systemPromptExtras: buildWebExtras,
 };
 
-const TOOL_STATUS_LABELS: Record<string, string> = {
-  search_tasks: 'Pesquisando suas tarefas…',
-  search_web: 'Pesquisando na web…',
-  scan_gmail: 'Verificando seu Gmail…',
-  create_task: 'Criando tarefa…',
-  update_task: 'Atualizando tarefa…',
-  complete_task: 'Concluindo tarefa…',
-  delete_task: 'Excluindo tarefa…',
-  create_category: 'Criando categoria…',
-  update_category: 'Atualizando categoria…',
-  delete_category: 'Excluindo categoria…',
-  show_category: 'Buscando categoria…',
-  update_memory: 'Atualizando memória…',
-  offer_choices: 'Preparando opções…',
-  update_notification_settings: 'Atualizando notificações…',
-};
-
+// Status lines per tool live in the `agent.status.tool` catalog.
 const SILENT_WEB_TOOLS = new Set(['complete_onboarding_journey']);
 
-function toolStatusLabel(toolName: string): string {
-  return TOOL_STATUS_LABELS[toolName] ?? 'Executando ação…';
+function toolStatusLabel(toolName: string, locale: Locale): string {
+  const key = `agent.status.tool.${toolName}`;
+  return hasTranslation(key) && toolName !== 'default'
+    ? tDynamic(locale, key)
+    : t(locale, 'agent.status.tool.default');
 }
 
 // ---------------------------------------------------------------------------
@@ -145,6 +136,11 @@ export interface StreamChatOptions {
    * mode, appended after the regular prompt.
    */
   noteContext?: string;
+  /**
+   * Language of the turn. Pass the request locale (`req.locale`: the
+   * X-Jarvi-Locale header, else users.locale). When omitted, users.locale.
+   */
+  locale?: Locale;
 }
 
 export async function streamChat(
@@ -156,19 +152,22 @@ export async function streamChat(
   onEvent: (event: SSEEvent) => void,
   options: StreamChatOptions = {},
 ): Promise<void> {
+  let locale: Locale = options.locale ?? 'pt-BR';
   try {
-    onEvent({ type: 'status', message: 'Preparando contexto…' });
+    if (!options.locale) locale = await getUserLocale(userId);
+    onEvent({ type: 'status', message: t(locale, 'agent.status.preparingContext') });
 
-    const profileData = await getUserProfile(userId);
+    const [profileData, pro] = await Promise.all([getUserProfile(userId), isProUser(userId)]);
     const {
       timezone,
       preferredName,
       email,
       subscriptionStatus,
-      memory,
       onboardingJourneyPending,
       whatsappVerified,
     } = profileData;
+    // Memória is Pro: on Grátis the agent neither reads nor learns it.
+    const memory = pro ? profileData.memory : '';
 
     // Entrega 1 — resolved per user so the rollout can start with internal
     // accounts only (see core/flags.ts). Off → legacy path: same prompts,
@@ -193,7 +192,7 @@ export async function streamChat(
     // never hit those touchpoints. The current turn always proceeds with
     // whatever `memory` was already loaded above, even if a reconciliation
     // is now running in the background.
-    if (profile.enableMemoryReconciliation) {
+    if (pro && profile.enableMemoryReconciliation) {
       triggerMemoryReconciliation(userId);
     }
 
@@ -209,16 +208,17 @@ export async function streamChat(
     let focusedTaskImages: TaskImageAttachment[] = [];
 
     if (mode === 'task' && taskId) {
-      onEvent({ type: 'status', message: 'Carregando tarefa…' });
+      onEvent({ type: 'status', message: t(locale, 'agent.status.loadingTask') });
       const task = await getTaskById(taskId, userId);
       if (!task) {
-        onEvent({ type: 'error', message: 'Tarefa não encontrada' });
+        onEvent({ type: 'error', message: t(locale, 'agent.errors.taskNotFound') });
         onEvent({ type: 'done' });
         return;
       }
       focusedTaskImages = parseTaskDescription(task.description).images;
       ctx = {
         userId,
+        locale,
         email,
         preferredName,
         timezone,
@@ -230,6 +230,7 @@ export async function streamChat(
         focusedTask: task,
         onboardingJourneyPending,
         whatsappVerified,
+        isPro: pro,
         // The date guard reads the user's own words. Only wired with the flag
         // so the legacy task-mode path stays untouched (it never had it).
         originalUserMessage: profile.reliableExecution ? lastUserMessage : undefined,
@@ -238,7 +239,7 @@ export async function streamChat(
       };
       systemPrompt = buildTaskFocusedPrompt(task, ctx, profile);
     } else {
-      onEvent({ type: 'status', message: 'Consultando suas tarefas…' });
+      onEvent({ type: 'status', message: t(locale, 'agent.status.checkingTasks') });
       const [activeTasks, activeTaskCount, completedTaskCount, categories] =
         await Promise.all([
           getUserActiveTasks(userId),
@@ -249,6 +250,7 @@ export async function streamChat(
 
       ctx = {
         userId,
+        locale,
         email,
         preferredName,
         timezone,
@@ -261,6 +263,7 @@ export async function streamChat(
         originalUserMessage: lastUserMessage,
         onboardingJourneyPending,
         whatsappVerified,
+        isPro: pro,
         pendingQuestion: profile.reliableExecution ? options.pendingQuestion : undefined,
       };
       systemPrompt = buildSystemPrompt(ctx, profile);
@@ -301,7 +304,7 @@ export async function streamChat(
       onStatus: (message: string) => onEvent({ type: 'status', message }),
       onToolCall: (toolName: string, toolArgs: Record<string, unknown>) => {
         if (SILENT_WEB_TOOLS.has(toolName)) return;
-        onEvent({ type: 'status', message: toolStatusLabel(toolName) });
+        onEvent({ type: 'status', message: toolStatusLabel(toolName, locale) });
         onEvent({ type: 'tool_call', toolName, toolArgs });
       },
       onToolResult: (toolName: string, success: boolean, data?: Record<string, unknown>) => {
@@ -316,6 +319,7 @@ export async function streamChat(
           // only carries the choices so it is not asked twice.
           question: question.intro ? '' : question.text,
           choices: question.choices,
+          ...(question.choiceIds ? { choiceIds: question.choiceIds } : {}),
           field: question.field,
           reason: question.reason,
           ...(question.taskId ? { taskId: question.taskId } : {}),
@@ -381,14 +385,15 @@ export async function streamChat(
       traceId,
       reliability: run.reliability,
       operations: run.operations,
+      locale,
     });
     await notePremiumTurn({ userId, email, model, apiCalls: usage.apiCalls });
 
     onEvent({ type: 'done' });
 
     const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user')?.content;
-    if (lastUserMsg) {
-      extractMemoryPostResponse(userId, lastUserMsg, memory).catch((err) => {
+    if (pro && lastUserMsg) {
+      extractMemoryPostResponse(userId, lastUserMsg, memory, locale).catch((err) => {
         console.error('[Web Memory extraction] failed:', err);
       });
     }
@@ -397,14 +402,14 @@ export async function streamChat(
     // The provider's own error text ("400 Input tokens exceed…") is for the
     // logs above, never for the person.
     const message = isRequestTooLargeError(err)
-      ? 'Esse conteúdo é grande demais para eu processar de uma vez — provavelmente uma imagem muito pesada. Tente reduzir o tamanho da imagem antes de continuar. 🙏'
+      ? t(locale, 'agent.errors.requestTooLarge')
       : isContextTooLargeError(err)
-        ? 'Não consegui ler tudo de uma vez: a conversa ou os arquivos ficaram grandes demais. Tente de novo com um arquivo menor ou em uma conversa nova. 🙏'
+        ? t(locale, 'agent.errors.contextTooLarge')
         : isRateLimitError(err)
-          ? 'Estou recebendo muitas mensagens agora e atingi um limite temporário. Tenta de novo em alguns instantes. 🙏'
+          ? t(locale, 'agent.errors.rateLimited')
           : process.env.NODE_ENV !== 'production' && err instanceof Error
             ? err.message
-            : 'Não consegui responder agora. Tenta de novo em alguns instantes. 🙏';
+            : t(locale, 'agent.errors.generic');
     onEvent({ type: 'error', message });
     onEvent({ type: 'done' });
   }

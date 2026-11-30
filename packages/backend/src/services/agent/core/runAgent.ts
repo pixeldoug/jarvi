@@ -15,7 +15,9 @@ import type {
   ChatCompletionToolMessageParam,
 } from 'openai/resources/chat/completions';
 import { captureServer, getPostHogClient, isEvalAnalyticsDistinctId } from '../../posthogService';
+import { t } from '../../../i18n';
 import { findRecentDuplicateTitle } from './guardrails';
+import { agentLocale } from './locale';
 import { PROMPT_VERSION } from './prompt';
 import { executeToolCall, getToolDefinition, getToolsForChannel, triadPolicyFor } from './tools';
 import {
@@ -23,7 +25,7 @@ import {
   filterModelText,
   gateContextFor,
   isWriteTool,
-  NOTHING_CHANGED_FALLBACK,
+  nothingChangedFallback,
   SentenceGate,
   TaskRefGuard,
   tidy,
@@ -292,8 +294,8 @@ interface PendingToolCall {
 
 const NO_TOOL_RESULT_MESSAGE = 'Ferramenta não executada.';
 
-/** A bare "ok"/"sim" to a system question: the question is simply put back. */
-const ACK_REASK_TEXT = 'Beleza! Então só falta isto:';
+// A bare "ok"/"sim" to a system question: the question is simply put back,
+// after `agent.reply.ackReask` ("Beleza! Então só falta isto:").
 
 /** Executor result → operations-record entry. */
 function toOperation(
@@ -340,7 +342,9 @@ export async function runAgent(
   options: RunAgentOptions = {},
 ): Promise<AgentRunResult> {
   const openai = getOpenAIClient();
-  const tools = getToolsForChannel(profile);
+  // The person's language for everything this run writes (see core/locale.ts).
+  const locale = agentLocale(ctx);
+  const tools = getToolsForChannel(profile, locale);
   const model = options.model ?? getConfiguredAgentModel();
   const samplingParams = chatCompletionsSamplingParams(model);
   const determinismParams = getDeterminismParams();
@@ -355,6 +359,7 @@ export async function runAgent(
     channel: profile.id,
     mode: ctx.mode,
     prompt_version: PROMPT_VERSION,
+    locale,
     environment: process.env.NODE_ENV ?? 'development',
     model,
     ...options.traceProperties,
@@ -429,7 +434,7 @@ export async function runAgent(
   // The user answered the prazo question with a period ("essa semana"): the
   // question continues with concrete days, whatever the model does this turn.
   const bareperiod = nextQuestionPolicy
-    ? bareperiodReply(ctx.originalUserMessage, ctx.timezone)
+    ? bareperiodReply(ctx.originalUserMessage, ctx.timezone, locale)
     : null;
 
   const baseGateCtx = gateContextFor(operations);
@@ -469,7 +474,7 @@ export async function runAgent(
       composedBlocks.push(nudge.text);
       lastModelText = '';
     } else {
-      emitBlock(journeyNudgeText(nudge));
+      emitBlock(journeyNudgeText(nudge, locale));
     }
   };
 
@@ -565,11 +570,12 @@ export async function runAgent(
       pending,
       ctx.timezone,
       dueDate ? { dueDate, time: normalizeTaskTime(task.time) } : undefined,
+      locale,
     );
 
     // "Esta semana" to the prazo question: narrow it to concrete days, no model.
     if (!answer && pending.field === 'due_date' && bareperiod) {
-      askQuestion(periodQuestion(bareperiod, ctx.timezone, taskRef));
+      askQuestion(periodQuestion(bareperiod, ctx.timezone, taskRef, locale));
       return true;
     }
     if (!answer) return false;
@@ -584,7 +590,7 @@ export async function runAgent(
       // "ok" answers nothing: the question on screen is still the question.
       const question = await currentQuestion();
       if (!question) return false;
-      emitBlock(ACK_REASK_TEXT);
+      emitBlock(t(locale, 'agent.reply.ackReask'));
       askQuestion(question);
       return true;
     }
@@ -619,7 +625,9 @@ export async function runAgent(
     operations.push(op);
     callbacks.onSeparator?.();
 
-    const confirmation = tidy(buildConfirmation([op], profile, { preferredName: ctx.preferredName }) ?? '');
+    const confirmation = tidy(
+      buildConfirmation([op], profile, { preferredName: ctx.preferredName, locale }) ?? '',
+    );
     if (confirmation) emitBlock(confirmation);
     if (op.pendingQuestion) askQuestion(op.pendingQuestion);
     else if (result.success) await settleOnboarding(task.id);
@@ -637,7 +645,7 @@ export async function runAgent(
       options.forceToolChoice && !reliable && iteration === 0 ? 'required' : 'auto';
 
     callbacks.onStatus?.(
-      iteration === 0 ? 'Analisando sua mensagem…' : 'Continuando a análise…',
+      iteration === 0 ? t(locale, 'agent.status.analyzing') : t(locale, 'agent.status.continuing'),
     );
 
     let textContent = '';
@@ -854,7 +862,7 @@ export async function runAgent(
       let validationNotes: string[] = [];
       let rejected = false;
       if (reliable) {
-        const validation = validateToolArguments(getToolDefinition(tc.name, profile), parsedArgs);
+        const validation = validateToolArguments(getToolDefinition(tc.name, profile, locale), parsedArgs);
         if (parseFailed) {
           validation.ok = false;
           validation.issues.unshift({ path: '', message: 'argumentos não são JSON válido' });
@@ -900,7 +908,7 @@ export async function runAgent(
         rejected = true;
         const pending =
           [...operations].reverse().find((op) => op.pendingQuestion)?.pendingQuestion ??
-          (bareperiod ? periodQuestion(bareperiod, ctx.timezone) : undefined);
+          (bareperiod ? periodQuestion(bareperiod, ctx.timezone, undefined, locale) : undefined);
         result = {
           success: false,
           error_code: 'question_pending',
@@ -1004,7 +1012,7 @@ export async function runAgent(
     // streams after it in the next iteration.
     if (reliable && iterationOps.length > 0) {
       const confirmation = tidy(
-        buildConfirmation(iterationOps, profile, { preferredName: ctx.preferredName }) ?? '',
+        buildConfirmation(iterationOps, profile, { preferredName: ctx.preferredName, locale }) ?? '',
       );
       if (confirmation) {
         composedBlocks.push(confirmation);
@@ -1035,7 +1043,14 @@ export async function runAgent(
     const focused = ctx.focusedTask ?? (ctx.pendingQuestion?.taskId
       ? await getTaskById(ctx.pendingQuestion.taskId, ctx.userId)
       : null);
-    askQuestion(periodQuestion(bareperiod, ctx.timezone, focused ? { id: focused.id, title: focused.title } : undefined));
+    askQuestion(
+      periodQuestion(
+        bareperiod,
+        ctx.timezone,
+        focused ? { id: focused.id, title: focused.title } : undefined,
+        locale,
+      ),
+    );
   }
 
   // Onboarding: a task was written this turn and nothing is left to ask on it
@@ -1054,7 +1069,7 @@ export async function runAgent(
     if (!composed && reliability.claimsStripped > 0 && !gateCtx.hasWrites()) {
       // The model only claimed things that never happened: say so instead of
       // re-running the turn with a forced tool call.
-      composed = NOTHING_CHANGED_FALLBACK;
+      composed = nothingChangedFallback(locale);
       emitText(composed);
     }
     finalText = composed;

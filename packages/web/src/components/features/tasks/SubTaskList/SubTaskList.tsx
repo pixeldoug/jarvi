@@ -1,4 +1,5 @@
 import { useState, useRef, KeyboardEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import styles from './SubTaskList.module.css';
 import { SubTask } from '../../../../contexts/TaskContext';
 
@@ -18,6 +19,7 @@ export function SubTaskList({
   onDelete,
   onUpdateTitle,
 }: SubTaskListProps) {
+  const { t } = useTranslation('taskDetails');
   const [isAdding, setIsAdding] = useState(false);
   const [addValue, setAddValue] = useState('');
   const addInputRef = useRef<HTMLInputElement>(null);
@@ -79,7 +81,7 @@ export function SubTaskList({
   return (
     <div className={styles.section}>
       <div className={styles.sectionHeader}>
-        <span className={styles.sectionTitle}>Sub-tasks</span>
+        <span className={styles.sectionTitle}>{t('subtasks.title')}</span>
         {total > 0 && (
           <span className={styles.progress}>
             {completedCount}/{total}
@@ -130,7 +132,8 @@ export function SubTaskList({
                 type="button"
                 className={styles.deleteBtn}
                 onClick={() => onDelete(subtask.id)}
-                title="Delete sub-task"
+                title={t('subtasks.delete')}
+                aria-label={t('subtasks.delete')}
               >
                 <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
                   <path d="M2 2l8 8M10 2 2 10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
@@ -155,7 +158,7 @@ export function SubTaskList({
             onChange={e => setAddValue(e.target.value)}
             onKeyDown={handleAddKeyDown}
             onBlur={handleAddConfirm}
-            placeholder="Nome da sub-task..."
+            placeholder={t('subtasks.placeholder')}
           />
         </div>
       ) : (
@@ -165,7 +168,7 @@ export function SubTaskList({
               <path d="M4 1v6M1 4h6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
             </svg>
           </button>
-          <span className={styles.addLabel}>Adicionar sub-task</span>
+          <span className={styles.addLabel}>{t('subtasks.add')}</span>
         </div>
       )}
     </div>

@@ -12,6 +12,7 @@ import { getDatabase, getPool, isPostgreSQL } from '../database';
 import { sanitizeTimeString } from '../utils/taskTime';
 import { getIO, hasIO } from '../utils/ioManager';
 import { pendingSourceToAnalytics, recordTaskCreated } from './taskTelemetry';
+import { getUserLocale, t } from '../i18n';
 
 export interface PendingTaskRecord {
   id: string;
@@ -138,13 +139,19 @@ export const createTaskFromPending = async (
   const taskId = uuidv4();
   const now = new Date().toISOString();
   const source = pendingTask.source || 'manual';
+  // Written into the user's task, so in the owner's language.
+  const locale = await getUserLocale(pendingTask.user_id);
   const rawContext =
     (pendingTask.original_whatsapp_content || pendingTask.raw_content)?.trim() ||
-    'Sem texto original.';
+    t(locale, 'notifications.pendingTask.noOriginalText');
   const sourceLabel = source === 'gmail' ? 'Gmail' : 'WhatsApp';
   const aiSummary =
-    pendingTask.suggested_description?.trim() || 'Resumo não informado pela IA.';
-  const finalDescription = `${aiSummary}\n\n---\nContexto original (${sourceLabel}):\n${rawContext}`;
+    pendingTask.suggested_description?.trim() || t(locale, 'notifications.pendingTask.noSummary');
+  const finalDescription = t(locale, 'notifications.pendingTask.description', {
+    summary: aiSummary,
+    source: sourceLabel,
+    context: rawContext,
+  });
   const sanitizedTime = sanitizeTimeString(pendingTask.suggested_time);
   const recurrenceType = pendingTask.recurrence_type || 'none';
   const recurrenceConfig = pendingTask.recurrence_config || null;

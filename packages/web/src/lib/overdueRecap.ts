@@ -10,6 +10,7 @@
  */
 
 import type { Task } from '../contexts/TaskContext';
+import { i18n } from '../i18n';
 
 export interface OverdueRecapItem {
   /** Stable key: `task:<id>`, or `series:<root id>` for a recurring task */
@@ -114,23 +115,14 @@ function daysBetween(fromKey: string, toKey: string): number {
   return Math.round((toUtc(toKey) - toUtc(fromKey)) / 86_400_000);
 }
 
-const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
-
-/** "Venceu ontem", "Venceu há 3 dias", "Venceu há 2 semanas", … */
+/** "Venceu ontem", "Venceu há 3 dias", "Venceu há 2 semanas", … (in the UI language, at call time) */
 export function describeOverdue(dueKey: string, todayKey: string): string {
   const days = daysBetween(dueKey, todayKey);
-  if (days <= 1) return 'Venceu ontem';
-  if (days < 7) return `Venceu há ${days} dias`;
-  if (days < 30) {
-    const weeks = Math.floor(days / 7);
-    return `Venceu há ${weeks} ${plural(weeks, 'semana', 'semanas')}`;
-  }
-  if (days < 365) {
-    const months = Math.floor(days / 30);
-    return `Venceu há ${months} ${plural(months, 'mês', 'meses')}`;
-  }
-  const years = Math.floor(days / 365);
-  return `Venceu há ${years} ${plural(years, 'ano', 'anos')}`;
+  if (days <= 1) return i18n.t('tasks:overdueRecap.dueAgo.yesterday');
+  if (days < 7) return i18n.t('tasks:overdueRecap.dueAgo.days', { count: days });
+  if (days < 30) return i18n.t('tasks:overdueRecap.dueAgo.weeks', { count: Math.floor(days / 7) });
+  if (days < 365) return i18n.t('tasks:overdueRecap.dueAgo.months', { count: Math.floor(days / 30) });
+  return i18n.t('tasks:overdueRecap.dueAgo.years', { count: Math.floor(days / 365) });
 }
 
 // ── Once a day ───────────────────────────────────────────────────────────────

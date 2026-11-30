@@ -7,6 +7,7 @@
 
 import React, { forwardRef, useState } from 'react';
 import { IconProps } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import styles from './TextInput.module.css';
 
 // ============================================================================
@@ -87,9 +88,10 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(({
   showLabel = true,
   actionIcon: ActionIcon,
   onActionClick,
-  actionAriaLabel = 'Action',
+  actionAriaLabel,
   actionDisabled = false,
 }, ref) => {
+  const { t } = useTranslation('ui');
   const [isFocused, setIsFocused] = useState(false);
 
   const handleFocus = (e: React.FocusEvent<HTMLInputElement>) => {
@@ -150,7 +152,7 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(({
             type="button"
             onClick={onActionClick}
             disabled={disabled || actionDisabled}
-            aria-label={actionAriaLabel}
+            aria-label={actionAriaLabel ?? t('textInput.action')}
             className={styles.actionButton}
           >
             <ActionIcon size={20} weight="regular" />

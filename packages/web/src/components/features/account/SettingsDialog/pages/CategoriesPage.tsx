@@ -25,10 +25,12 @@ import {
   arrayMove,
 } from '@dnd-kit/sortable';
 import { Check, X } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import { useCategories } from '../../../../../contexts/CategoryContext';
 import { CategoryRow } from '../../../../ui/CategoryRow';
 import { PrimaryButton } from '../../../../ui';
 import { toast } from '../../../../ui/Sonner';
+import { getCategoryLabel } from '../../../tasks/CategoryPicker/categoryLabels';
 import styles from './CategoriesPage.module.css';
 
 // ============================================================================
@@ -36,6 +38,7 @@ import styles from './CategoriesPage.module.css';
 // ============================================================================
 
 export function CategoriesPage({ hideHeader = false }: { hideHeader?: boolean } = {}) {
+  const { t } = useTranslation(['settings', 'common', 'taskDetails']);
   const { categories, createCategory, updateCategory, deleteCategory, reorderCategories, isLoading } = useCategories();
 
   // Local order: mirrors the server order; updated optimistically on drag
@@ -44,6 +47,9 @@ export function CategoriesPage({ hideHeader = false }: { hideHeader?: boolean } 
   // Inline editing
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState('');
+  // Label the edit started from: a default name ("Trabalho") is shown and
+  // edited in the current language, and only saved when actually changed.
+  const [editInitialValue, setEditInitialValue] = useState('');
 
   // Inline creation
   const [isCreating, setIsCreating] = useState(false);
@@ -74,15 +80,16 @@ export function CategoriesPage({ hideHeader = false }: { hideHeader?: boolean } 
 
   // ── Edit ────────────────────────────────────────────────────────────────
 
-  const handleEditStart = useCallback((id: string, currentName: string) => {
+  const handleEditStart = useCallback((id: string, currentLabel: string) => {
     setEditingId(id);
-    setEditValue(currentName);
+    setEditValue(currentLabel);
+    setEditInitialValue(currentLabel);
   }, []);
 
   const handleEditSave = useCallback(async () => {
     if (!editingId) return;
     const trimmed = editValue.trim();
-    if (trimmed) {
+    if (trimmed && trimmed !== editInitialValue) {
       try {
         await updateCategory(editingId, { name: trimmed });
       } catch {
@@ -92,7 +99,7 @@ export function CategoriesPage({ hideHeader = false }: { hideHeader?: boolean } 
     }
     setEditingId(null);
     setEditValue('');
-  }, [editingId, editValue, updateCategory]);
+  }, [editingId, editValue, editInitialValue, updateCategory]);
 
   const handleEditCancel = useCallback(() => {
     setEditingId(null);
@@ -107,10 +114,10 @@ export function CategoriesPage({ hideHeader = false }: { hideHeader?: boolean } 
         await deleteCategory(id);
         setOrderedIds((prev) => prev.filter((oid) => oid !== id));
       } catch {
-        toast.error('Não foi possível excluir a categoria. Tente novamente.');
+        toast.error(t('settings:categories.toast.deleteFailed'));
       }
     },
-    [deleteCategory],
+    [deleteCategory, t],
   );
 
   // ── Create ──────────────────────────────────────────────────────────────
@@ -125,11 +132,11 @@ export function CategoriesPage({ hideHeader = false }: { hideHeader?: boolean } 
     setIsSaving(true);
     try {
       await createCategory({ name: trimmed });
-      toast.success('Categoria criada com sucesso');
+      toast.success(t('settings:categories.toast.created'));
     } catch (err: any) {
       const msg = err?.status === 409
-        ? 'Já existe uma categoria com esse nome.'
-        : 'Não foi possível criar a categoria. Tente novamente.';
+        ? t('settings:categories.toast.duplicate')
+        : t('settings:categories.toast.createFailed');
       toast.error(msg);
       setIsSaving(false);
       return;
@@ -138,7 +145,7 @@ export function CategoriesPage({ hideHeader = false }: { hideHeader?: boolean } 
       setIsCreating(false);
       setCreateValue('');
     }
-  }, [createValue, createCategory]);
+  }, [createValue, createCategory, t]);
 
   const handleCreateCancel = useCallback(() => {
     setIsCreating(false);
@@ -178,9 +185,9 @@ export function CategoriesPage({ hideHeader = false }: { hideHeader?: boolean } 
       <div className={styles.header}>
         {!hideHeader && (
           <div className={styles.headerText}>
-            <h1 className={styles.title}>Categorias</h1>
+            <h1 className={styles.title}>{t('settings:categories.title')}</h1>
             <p className={styles.subtitle}>
-              Gerencie as categorias que aparecem na sua barra lateral.
+              {t('settings:categories.subtitle')}
             </p>
           </div>
         )}
@@ -191,7 +198,7 @@ export function CategoriesPage({ hideHeader = false }: { hideHeader?: boolean } 
           }}
           disabled={isCreating}
         >
-          Nova Categoria
+          {t('settings:categories.newCategory')}
         </PrimaryButton>
       </div>
 
@@ -205,7 +212,7 @@ export function CategoriesPage({ hideHeader = false }: { hideHeader?: boolean } 
               ref={createInputRef}
               type="text"
               autoFocus
-              placeholder="Nome da categoria"
+              placeholder={t('settings:categories.namePlaceholder')}
               value={createValue}
               onChange={(e) => setCreateValue(e.target.value)}
               onKeyDown={(e) => {
@@ -221,7 +228,7 @@ export function CategoriesPage({ hideHeader = false }: { hideHeader?: boolean } 
                 type="button"
                 className={`${styles.newRowBtn} ${styles.newRowBtnSave}`}
                 onMouseDown={(e) => { e.preventDefault(); void handleCreateSave(); }}
-                title="Salvar"
+                title={t('common:actions.save')}
                 disabled={isSaving || !createValue.trim()}
               >
                 <Check size={16} weight="bold" />
@@ -230,7 +237,7 @@ export function CategoriesPage({ hideHeader = false }: { hideHeader?: boolean } 
                 type="button"
                 className={styles.newRowBtn}
                 onMouseDown={(e) => { e.preventDefault(); handleCreateCancel(); }}
-                title="Cancelar"
+                title={t('common:actions.cancel')}
                 disabled={isSaving}
               >
                 <X size={16} weight="bold" />
@@ -241,10 +248,10 @@ export function CategoriesPage({ hideHeader = false }: { hideHeader?: boolean } 
 
         {/* Sortable category rows */}
         {isLoading ? (
-          <p className={styles.emptyText}>Carregando…</p>
+          <p className={styles.emptyText}>{t('settings:categories.loading')}</p>
         ) : sortedCategories.length === 0 && !isCreating ? (
           <p className={styles.emptyText}>
-            Nenhuma categoria ainda. Clique em "Nova Categoria" para começar.
+            {t('settings:categories.empty')}
           </p>
         ) : (
           <DndContext
@@ -260,14 +267,14 @@ export function CategoriesPage({ hideHeader = false }: { hideHeader?: boolean } 
                 <CategoryRow
                   key={category.id}
                   id={category.id}
-                  label={category.name}
+                  label={getCategoryLabel(category.name)}
                   visible={isVisible(category)}
                   editing={editingId === category.id}
                   editValue={editValue}
                   onEditChange={setEditValue}
                   onEditSave={() => void handleEditSave()}
                   onEditCancel={handleEditCancel}
-                  onEdit={() => handleEditStart(category.id, category.name)}
+                  onEdit={() => handleEditStart(category.id, getCategoryLabel(category.name))}
                   onDelete={() => void handleDelete(category.id)}
                   onToggleVisibility={() => handleToggleVisibility(category.id, isVisible(category))}
                 />

@@ -1,15 +1,8 @@
 import { Clock, ClockCounterClockwise, Trash } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import type { Task } from '../../../../contexts/TaskContext';
+import { useFormat } from '../../../../i18n';
 import { Button, Chip, Tooltip } from '../../../ui';
-
-function formatCreatedChip(date: Date): string {
-  const day = date.getDate();
-  const month = date.toLocaleDateString('pt-BR', { month: 'short' })
-    .replace('.', '')
-    .replace(/^./, str => str.toUpperCase());
-  const year = String(date.getFullYear()).slice(-2);
-  return `Criada em ${day} ${month}, ${year}`;
-}
 
 export function TaskDetailsFooter({
   task,
@@ -21,22 +14,24 @@ export function TaskDetailsFooter({
   /** Opens "Versões anteriores" (passed when the description has any) */
   onShowVersions?: () => void;
 }) {
+  const { t } = useTranslation('taskDetails');
+  const { formatDate } = useFormat();
   return (
     <>
       <Chip
-        label={formatCreatedChip(new Date(task.created_at))}
+        label={t('footer.createdOn', { date: formatDate(task.created_at, 'dayMonthShortYear') })}
         icon={<Clock size={16} weight="regular" />}
         size="medium"
         chipStyle="filled"
       />
       {onShowVersions && (
-        <Tooltip label="Versões anteriores" position="top" showDelay={300}>
+        <Tooltip label={t('descriptionVersions.open')} position="top" showDelay={300}>
           <Button
             variant="ghost"
             icon={ClockCounterClockwise}
             iconPosition="icon-only"
             onClick={onShowVersions}
-            aria-label="Versões anteriores da descrição"
+            aria-label={t('descriptionVersions.openAria')}
           />
         </Tooltip>
       )}
@@ -46,7 +41,7 @@ export function TaskDetailsFooter({
           icon={Trash}
           iconPosition="icon-only"
           onClick={onDelete}
-          aria-label="Excluir tarefa"
+          aria-label={t('sidebar.deleteTask')}
         />
       )}
     </>

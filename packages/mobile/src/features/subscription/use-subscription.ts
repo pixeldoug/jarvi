@@ -36,10 +36,10 @@ export function daysLeftInTrial(info: SubscriptionInfo | undefined, now: Date = 
   return Math.max(0, Math.ceil(diff / 86_400_000));
 }
 
-/** Same rule as the web TrialExpiredGate: no active plan and no trial days left. */
-export function isTrialExpired(info: SubscriptionInfo | undefined, now: Date = new Date()): boolean {
-  if (!info || info.isActive) return false;
-  return info.status === 'none' || (info.status === 'trialing' && daysLeftInTrial(info, now) === 0);
+/** Grátis or Pro. Servers before the Grátis plan don't send `plan`: their rule was "active or nothing". */
+export function planOf(info: SubscriptionInfo | undefined): 'free' | 'pro' | null {
+  if (!info) return null;
+  return info.plan ?? (info.isActive ? 'pro' : 'free');
 }
 
 export function useSubscription() {
@@ -60,8 +60,10 @@ export function useSubscription() {
   return {
     ...query,
     daysLeft: daysLeftInTrial(query.data),
-    // Local backends skip the paywall, so a dev build only gates once the server refuses a request.
-    trialExpired: blocked ? !isActive : !__DEV__ && isTrialExpired(query.data),
+    plan: planOf(query.data),
+    // A server with the Grátis plan never refuses with `subscription_required`
+    // (it answers per feature); only an older server still blocks the app.
+    trialExpired: blocked && !isActive,
     /** Refetches the status and returns it. */
     refresh: async () => {
       await queryClient.invalidateQueries({ queryKey: subscriptionKey });

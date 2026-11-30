@@ -1,5 +1,15 @@
 import { Resend } from 'resend';
 import { generateOtpFromToken } from '../utils/otp';
+import { getDatabase, getPool, isPostgreSQL } from '../database';
+import {
+  DEFAULT_LOCALE,
+  interpolate,
+  normalizeLocale,
+  t,
+  type Locale,
+  type TranslationKey,
+  type TranslationVars,
+} from '../i18n';
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
@@ -51,7 +61,20 @@ function escapeHtml(input: string): string {
     .replace(/'/g, '&#39;');
 }
 
+/**
+ * Catalog text as safe HTML: the template is escaped, `<strong>…</strong>`
+ * becomes the styled bold tag, and `{{vars}}` are filled with `htmlVars`,
+ * which the caller must have escaped already.
+ */
+function renderText(locale: Locale, key: TranslationKey, htmlVars?: TranslationVars): string {
+  const escaped = escapeHtml(t(locale, key))
+    .replace(/&lt;strong&gt;/g, `<strong style="color:${COLORS.text}; font-weight:700;">`)
+    .replace(/&lt;\/strong&gt;/g, '</strong>');
+  return interpolate(escaped, htmlVars);
+}
+
 function renderEmailShell(params: {
+  locale: Locale;
   title: string;
   preheader?: string;
   contentHtml: string;
@@ -60,7 +83,7 @@ function renderEmailShell(params: {
   const preheader = params.preheader ? escapeHtml(params.preheader) : '';
 
   return `<!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="${params.locale}">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -142,13 +165,21 @@ function renderSmall(text: string): string {
   return `<p style="margin:0; font-family:'Poppins', ${FONT_STACK}; font-size:15px; font-weight:400; line-height:22px; color:${COLORS.text};">${text}</p>`;
 }
 
-const getVerificationEmailHtml = (name: string, otpCode: string): string => {
+function renderLinkFallback(locale: Locale, url: string): string {
+  return `
+    ${renderSmall(renderText(locale, 'emails.linkFallback'))}
+    <p style="margin:10px 0 0; font-family:${FONT_STACK}; font-size:13px; line-height:20px; color:${COLORS.brandB}; word-break:break-all;">
+      ${escapeHtml(url)}
+    </p>`;
+}
+
+const getVerificationEmailHtml = (locale: Locale, name: string, otpCode: string): string => {
   const safeName = escapeHtml(name || ''); // name comes from user input
   const safeOtp = escapeHtml(otpCode);
 
   const contentHtml = `
-    ${renderTitle('Confirme sua conta')}
-    ${renderParagraph(`Olá, ${safeName}! Para começar a usar o app, confirme seu e-mail com o código abaixo.`)}
+    ${renderTitle(renderText(locale, 'emails.verification.heading'))}
+    ${renderParagraph(renderText(locale, 'emails.verification.intro', { name: safeName }))}
 
     <div style="text-align:center; margin:24px 0;">
       <div style="display:inline-block; padding:24px 40px; border-radius:16px; border:1px solid ${COLORS.border}; background:${COLORS.bg}; box-shadow:0px 1px 2px 0px rgba(9,9,11,0.05);">
@@ -158,131 +189,170 @@ const getVerificationEmailHtml = (name: string, otpCode: string): string => {
       </div>
     </div>
 
-    ${renderSmall('Este código expira em 24 horas. Se você não criou uma conta na Jarvi, ignore este email.')}
+    ${renderSmall(renderText(locale, 'emails.verification.expiry'))}
   `;
 
   return renderEmailShell({
-    title: 'Verifique seu email',
-    preheader: 'Seu código de verificação do Jarvi',
+    locale,
+    title: t(locale, 'emails.verification.title'),
+    preheader: t(locale, 'emails.verification.preheader'),
     contentHtml,
   });
 };
 
-const getPasswordResetEmailHtml = (name: string, resetUrl: string): string => {
+const getPasswordResetEmailHtml = (locale: Locale, name: string, resetUrl: string): string => {
   const safeName = escapeHtml(name || '');
-  const displayResetUrl = escapeHtml(resetUrl);
 
   const contentHtml = `
-    ${renderTitle(`Olá, ${safeName}!`)}
-    ${renderParagraph('Recebemos uma solicitação para redefinir a senha da sua conta. Clique no botão abaixo para criar uma nova senha:')}
+    ${renderTitle(renderText(locale, 'emails.greeting', { name: safeName }))}
+    ${renderParagraph(renderText(locale, 'emails.passwordReset.body'))}
     <div style="margin:22px 0 18px; text-align:center;">
-      ${renderPrimaryButton('Redefinir senha', resetUrl)}
+      ${renderPrimaryButton(t(locale, 'emails.passwordReset.button'), resetUrl)}
     </div>
-    ${renderSmall('Se o botão não funcionar, copie e cole este link no seu navegador:')}
-    <p style="margin:10px 0 0; font-family:${FONT_STACK}; font-size:13px; line-height:20px; color:${COLORS.brandB}; word-break:break-all;">
-      ${displayResetUrl}
-    </p>
+    ${renderLinkFallback(locale, resetUrl)}
     ${renderDivider()}
-    ${renderSmall('Este link expira em 1 hora. Se você não solicitou a redefinição de senha, ignore este email.')}
+    ${renderSmall(renderText(locale, 'emails.passwordReset.expiry'))}
   `;
 
   return renderEmailShell({
-    title: 'Redefinir sua senha',
-    preheader: 'Link para redefinição de senha do Jarvi',
+    locale,
+    title: t(locale, 'emails.passwordReset.title'),
+    preheader: t(locale, 'emails.passwordReset.preheader'),
     contentHtml,
   });
 };
 
-const getEmailChangeConfirmationHtml = (name: string, newEmail: string, verificationUrl: string): string => {
+const getEmailChangeConfirmationHtml = (
+  locale: Locale,
+  name: string,
+  newEmail: string,
+  verificationUrl: string,
+): string => {
   const safeName = escapeHtml(name || '');
   const safeNewEmail = escapeHtml(newEmail);
-  const displayUrl = escapeHtml(verificationUrl);
 
   const contentHtml = `
-    ${renderTitle(`Olá, ${safeName}!`)}
-    ${renderParagraph(`Você solicitou a alteração do email da sua conta para <strong style="color:${COLORS.text}; font-weight:700;">${safeNewEmail}</strong>. Clique no botão abaixo para confirmar:`)}
+    ${renderTitle(renderText(locale, 'emails.greeting', { name: safeName }))}
+    ${renderParagraph(renderText(locale, 'emails.emailChange.body', { email: safeNewEmail }))}
     <div style="margin:22px 0 18px; text-align:center;">
-      ${renderPrimaryButton('Confirmar novo email', verificationUrl)}
+      ${renderPrimaryButton(t(locale, 'emails.emailChange.button'), verificationUrl)}
     </div>
-    ${renderSmall('Se o botão não funcionar, copie e cole este link no seu navegador:')}
-    <p style="margin:10px 0 0; font-family:${FONT_STACK}; font-size:13px; line-height:20px; color:${COLORS.brandB}; word-break:break-all;">
-      ${displayUrl}
-    </p>
+    ${renderLinkFallback(locale, verificationUrl)}
     ${renderDivider()}
-    ${renderSmall('Este link expira em 24 horas. Se você não solicitou essa alteração, ignore este email.')}
+    ${renderSmall(renderText(locale, 'emails.emailChange.expiry'))}
   `;
 
   return renderEmailShell({
-    title: 'Confirme seu novo email',
-    preheader: 'Confirmação de novo email no Jarvi',
+    locale,
+    title: t(locale, 'emails.emailChange.title'),
+    preheader: t(locale, 'emails.emailChange.preheader'),
     contentHtml,
   });
 };
 
-const getGoogleAccountNoticeEmailHtml = (name: string, loginUrl: string): string => {
+const getGoogleAccountNoticeEmailHtml = (locale: Locale, name: string, loginUrl: string): string => {
   const safeName = escapeHtml(name || '');
-  const displayUrl = escapeHtml(loginUrl);
 
   const contentHtml = `
-    ${renderTitle(`Olá, ${safeName}!`)}
-    ${renderParagraph('Recebemos uma solicitação de redefinição de senha para sua conta, mas identificamos que <strong style="color:' + COLORS.text + '; font-weight:700;">sua conta foi criada usando o login com Google</strong>.')}
-    ${renderParagraph('Para acessar sua conta, use o botão \"Entrar com Google\" na tela de login:')}
+    ${renderTitle(renderText(locale, 'emails.greeting', { name: safeName }))}
+    ${renderParagraph(renderText(locale, 'emails.googleAccount.body'))}
+    ${renderParagraph(renderText(locale, 'emails.googleAccount.instructions'))}
     <div style="margin:22px 0 18px; text-align:center;">
-      ${renderPrimaryButton('Ir para o login', loginUrl)}
+      ${renderPrimaryButton(t(locale, 'emails.googleAccount.button'), loginUrl)}
     </div>
-    ${renderSmall('Se o botão não funcionar, copie e cole este link no seu navegador:')}
-    <p style="margin:10px 0 0; font-family:${FONT_STACK}; font-size:13px; line-height:20px; color:${COLORS.brandB}; word-break:break-all;">
-      ${displayUrl}
-    </p>
+    ${renderLinkFallback(locale, loginUrl)}
     ${renderDivider()}
-    ${renderSmall('Sua senha é gerenciada pelo Google. Se você não solicitou a redefinição de senha, ignore este email e sua conta permanecerá segura.')}
+    ${renderSmall(renderText(locale, 'emails.googleAccount.footer'))}
   `;
 
   return renderEmailShell({
-    title: 'Sua conta Jarvi - Acesso com Google',
-    preheader: 'Acesso com Google no Jarvi',
+    locale,
+    title: t(locale, 'emails.googleAccount.title'),
+    preheader: t(locale, 'emails.googleAccount.preheader'),
     contentHtml,
   });
 };
 
-const getEarlyAccessApprovedEmailHtml = (name: string, loginUrl: string): string => {
+const getEarlyAccessApprovedEmailHtml = (locale: Locale, name: string, loginUrl: string): string => {
   const safeName = escapeHtml(name || ''); // name comes from user input
-  const displayUrl = escapeHtml(loginUrl);
 
   const contentHtml = `
-    ${renderTitle(`Boas noticias, ${safeName}!`)}
-    ${renderParagraph('Seu acesso antecipado ao Jarvi foi aprovado. Voce ja pode entrar na plataforma e criar sua conta.')}
+    ${renderTitle(renderText(locale, 'emails.earlyAccess.heading', { name: safeName }))}
+    ${renderParagraph(renderText(locale, 'emails.earlyAccess.body'))}
     <div style="margin:22px 0 18px; text-align:center;">
-      ${renderPrimaryButton('Criar conta / Entrar', loginUrl)}
+      ${renderPrimaryButton(t(locale, 'emails.earlyAccess.button'), loginUrl)}
     </div>
-    ${renderSmall('Se o botao nao funcionar, copie e cole este link no seu navegador:')}
-    <p style="margin:10px 0 0; font-family:${FONT_STACK}; font-size:13px; line-height:20px; color:${COLORS.brandB}; word-break:break-all;">
-      ${displayUrl}
-    </p>
+    ${renderLinkFallback(locale, loginUrl)}
     ${renderDivider()}
-    ${renderSmall('Se voce nao solicitou acesso antecipado, ignore este email.')}
+    ${renderSmall(renderText(locale, 'emails.earlyAccess.footer'))}
   `;
 
   return renderEmailShell({
-    title: 'Acesso antecipado aprovado - Jarvi',
-    preheader: 'Seu acesso antecipado ao Jarvi foi aprovado',
+    locale,
+    title: t(locale, 'emails.earlyAccess.title'),
+    preheader: t(locale, 'emails.earlyAccess.preheader'),
     contentHtml,
   });
 };
 
+/**
+ * Language of an e-mail. Callers should pass the user's stored locale
+ * (`users.locale`, or `signupLocale(req)` right after sign-up). When they do
+ * not, the stored locale of the account that owns `email` (as its address or
+ * its pending new address) is used, else pt-BR. Never throws.
+ */
+export const resolveEmailLocale = async (
+  email: string,
+  locale?: Locale | string | null,
+): Promise<Locale> => {
+  const explicit = normalizeLocale(locale);
+  if (explicit) return explicit;
+  if (!email) return DEFAULT_LOCALE;
+
+  try {
+    let raw: unknown;
+    if (isPostgreSQL()) {
+      const result = await getPool().query(
+        `SELECT locale FROM users
+         WHERE LOWER(email) = LOWER($1) OR LOWER(pending_email) = LOWER($1)
+         ORDER BY CASE WHEN LOWER(email) = LOWER($1) THEN 0 ELSE 1 END
+         LIMIT 1`,
+        [email],
+      );
+      raw = result.rows[0]?.locale;
+    } else {
+      const row = await getDatabase().get<{ locale?: string | null }>(
+        `SELECT locale FROM users
+         WHERE LOWER(email) = LOWER(?) OR LOWER(pending_email) = LOWER(?)
+         ORDER BY CASE WHEN LOWER(email) = LOWER(?) THEN 0 ELSE 1 END
+         LIMIT 1`,
+        [email, email, email],
+      );
+      raw = row?.locale;
+    }
+    return normalizeLocale(raw) ?? DEFAULT_LOCALE;
+  } catch (error) {
+    console.error('[emailService] Failed to read the recipient locale:', error);
+    return DEFAULT_LOCALE;
+  }
+};
+
+/** `locale`: the user's stored language; for sign-up, the one saved on the new row. */
 export const sendVerificationEmail = async (
   email: string,
   name: string,
-  token: string
+  token: string,
+  locale?: Locale | string | null,
 ): Promise<void> => {
   const otpCode = generateOtpFromToken(token);
+  const lang = await resolveEmailLocale(email, locale);
 
   try {
     await resend.emails.send({
       from: FROM_EMAIL,
       to: email,
-      subject: 'Verifique seu email - Jarvi',
-      html: getVerificationEmailHtml(name, otpCode),
+      subject: t(lang, 'emails.verification.subject'),
+      html: getVerificationEmailHtml(lang, name, otpCode),
       attachments: [getInlineLogoAttachment()],
     });
     console.log(`✉️ Verification email sent to ${email}`);
@@ -295,16 +365,18 @@ export const sendVerificationEmail = async (
 export const sendPasswordResetEmail = async (
   email: string,
   name: string,
-  token: string
+  token: string,
+  locale?: Locale | string | null,
 ): Promise<void> => {
   const resetUrl = `${APP_URL}/reset-password?token=${token}`;
+  const lang = await resolveEmailLocale(email, locale);
 
   try {
     await resend.emails.send({
       from: FROM_EMAIL,
       to: email,
-      subject: 'Redefinir sua senha - Jarvi',
-      html: getPasswordResetEmailHtml(name, resetUrl),
+      subject: t(lang, 'emails.passwordReset.subject'),
+      html: getPasswordResetEmailHtml(lang, name, resetUrl),
       attachments: [getInlineLogoAttachment()],
     });
     console.log(`✉️ Password reset email sent to ${email}`);
@@ -317,16 +389,18 @@ export const sendPasswordResetEmail = async (
 export const sendEmailChangeConfirmation = async (
   newEmail: string,
   name: string,
-  token: string
+  token: string,
+  locale?: Locale | string | null,
 ): Promise<void> => {
   const verificationUrl = `${APP_URL}/verify-email?token=${token}&type=email-change`;
+  const lang = await resolveEmailLocale(newEmail, locale);
 
   try {
     await resend.emails.send({
       from: FROM_EMAIL,
       to: newEmail,
-      subject: 'Confirme seu novo email - Jarvi',
-      html: getEmailChangeConfirmationHtml(name, newEmail, verificationUrl),
+      subject: t(lang, 'emails.emailChange.subject'),
+      html: getEmailChangeConfirmationHtml(lang, name, newEmail, verificationUrl),
       attachments: [getInlineLogoAttachment()],
     });
     console.log(`✉️ Email change confirmation sent to ${newEmail}`);
@@ -338,16 +412,18 @@ export const sendEmailChangeConfirmation = async (
 
 export const sendGoogleAccountNoticeEmail = async (
   email: string,
-  name: string
+  name: string,
+  locale?: Locale | string | null,
 ): Promise<void> => {
   const loginUrl = `${APP_URL}/login`;
+  const lang = await resolveEmailLocale(email, locale);
 
   try {
     await resend.emails.send({
       from: FROM_EMAIL,
       to: email,
-      subject: 'Sua conta Jarvi - Acesso com Google',
-      html: getGoogleAccountNoticeEmailHtml(name, loginUrl),
+      subject: t(lang, 'emails.googleAccount.subject'),
+      html: getGoogleAccountNoticeEmailHtml(lang, name, loginUrl),
       attachments: [getInlineLogoAttachment()],
     });
     console.log(`✉️ Google account notice email sent to ${email}`);
@@ -359,14 +435,17 @@ export const sendGoogleAccountNoticeEmail = async (
 
 export const sendEarlyAccessApprovalEmail = async (
   email: string,
-  name: string
+  name: string,
+  locale?: Locale | string | null,
 ): Promise<void> => {
+  const lang = await resolveEmailLocale(email, locale);
+
   try {
     await resend.emails.send({
       from: FROM_EMAIL,
       to: email,
-      subject: 'Seu acesso antecipado foi aprovado - Jarvi',
-      html: getEarlyAccessApprovedEmailHtml(name, APP_LOGIN_URL),
+      subject: t(lang, 'emails.earlyAccess.subject'),
+      html: getEarlyAccessApprovedEmailHtml(lang, name, APP_LOGIN_URL),
       attachments: [getInlineLogoAttachment()],
     });
     console.log(`✉️ Early access approval email sent to ${email}`);

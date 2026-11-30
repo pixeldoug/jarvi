@@ -1,0 +1,127 @@
+{
+  "priority": {
+    "pickerTitle": "Set a priority",
+    "labels": {
+      "high": "Urgent",
+      "medium": "Medium",
+      "low": "Low",
+      "urgent": "Urgent"
+    }
+  },
+  "category": {
+    "defaults": {
+      "work": "Work",
+      "personal": "Personal",
+      "shopping": "Shopping"
+    },
+    "picker": {
+      "nameTitle": "Category name",
+      "namePlaceholder": "e.g. Work, Home, Health...",
+      "create": "Create",
+      "emptyDescription": "Use categories to filter, prioritize and see what matters more clearly.",
+      "newCategory": "New category",
+      "listTitle": "Categories",
+      "remove": "Remove category"
+    }
+  },
+  "checkbox": {
+    "markComplete": "Mark as done",
+    "markIncomplete": "Mark as not done",
+    "toggle": "Toggle task completion"
+  },
+  "chips": {
+    "setDate": "Set date",
+    "category": "Category",
+    "priority": "Priority",
+    "recurrence": "Repeat",
+    "dateWithTime": "{{date}}, {{time}}"
+  },
+  "sidebar": {
+    "ariaLabel": "Task details",
+    "titleLabel": "Task title",
+    "editTitle": "Edit task title",
+    "descriptionLabel": "Task description",
+    "descriptionPlaceholder": "Add a description. Type / for quick commands.",
+    "openAssistant": "Open AI assistant",
+    "deleteTask": "Delete task",
+    "remindersSaveError": "Couldn't save your reminders."
+  },
+  "footer": {
+    "createdOn": "Created {{date}}"
+  },
+  "peek": {
+    "close": "Close (Esc)",
+    "openFullPage": "Open as full page",
+    "openSidePanel": "Open in side panel",
+    "openTasksIn": "Open tasks in…",
+    "openTasksInMode": "Open tasks in: {{mode}}",
+    "modes": {
+      "side": "Side panel",
+      "full": "Full page"
+    },
+    "previous": "Previous task",
+    "next": "Next task"
+  },
+  "item": {
+    "menu": {
+      "editTitle": "Edit title",
+      "viewDetails": "View details",
+      "deleteTask": "Delete task"
+    }
+  },
+  "subtasks": {
+    "title": "Subtasks",
+    "delete": "Delete subtask",
+    "placeholder": "Subtask name...",
+    "add": "Add subtask"
+  },
+  "pending": {
+    "reject": "Dismiss",
+    "rejectTask": "Dismiss task",
+    "confirmTask": "Confirm task",
+    "description": "Description",
+    "originalContent": "Original message",
+    "toast": {
+      "confirmed": "Task confirmed and added.",
+      "rejected": "Suggestion dismissed.",
+      "suggested": "New task suggested from {{source}}."
+    },
+    "errors": {
+      "load": "Couldn't load your suggested tasks."
+    }
+  },
+  "source": {
+    "note": "Note"
+  },
+  "toast": {
+    "createdViaWhatsapp": "New task added from WhatsApp."
+  },
+  "errors": {
+    "fetchTasks": "Couldn't load your tasks.",
+    "fetchCategories": "Couldn't load your categories."
+  },
+  "descriptionVersions": {
+    "open": "Previous versions",
+    "openAria": "Previous versions of the description",
+    "title": "Previous versions",
+    "description": "What the description said before each change made by the AI. Restoring a version doesn't delete the current one: it's kept here too.",
+    "empty": "There are no previous versions of this description yet.",
+    "emptyVersion": "The description was empty.",
+    "versionOf": "Version from {{date}}",
+    "previewAria": "Previous version of the description",
+    "back": "Back",
+    "restore": "Restore this version",
+    "had": "Still had: {{line}}",
+    "lacked": "Didn't have yet: {{line}}",
+    "more": "{{text}} (and {{count}} more)",
+    "sources": {
+      "agent_web": "Before a change by the AI",
+      "agent_whatsapp": "Before a change by the AI on WhatsApp",
+      "mcp": "Before a change by a connected app",
+      "restore": "Before restoring another version"
+    },
+    "restored": "Description restored",
+    "undo": "Undo",
+    "restoreFailed": "Couldn't restore this version"
+  }
+}

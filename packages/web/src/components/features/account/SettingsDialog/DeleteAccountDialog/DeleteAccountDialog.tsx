@@ -3,19 +3,21 @@
  *
  * Fluxo de confirmação de deleção de conta:
  *  1. Aviso: explica o que será removido.
- *  2. Confirmação: usuário digita "DELETAR" para liberar o botão.
+ *  2. Confirmação: usuário digita a palavra do idioma ("DELETAR" / "DELETE",
+ *     chave account:deleteAccount.confirmWord) para liberar o botão.
  *
  * Após o sucesso, chama onDeleted() — o pai é responsável por fazer logout
  * e redirecionar para a landing/login.
  */
 
 import { useEffect, useState } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
 import { Trash } from '@phosphor-icons/react';
 import { Button, Dialog, TextInput, toast } from '../../../../ui';
 import { useAuth } from '../../../../../contexts/AuthContext';
+import { toLocaleUpper, useLocale } from '../../../../../i18n';
 import styles from './DeleteAccountDialog.module.css';
 
-const CONFIRM_WORD = 'DELETAR';
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
 
 export interface DeleteAccountDialogProps {
@@ -25,6 +27,9 @@ export interface DeleteAccountDialogProps {
 }
 
 export function DeleteAccountDialog({ isOpen, onClose, onDeleted }: DeleteAccountDialogProps) {
+  const { t } = useTranslation('account');
+  const { t: tc } = useTranslation('common');
+  const locale = useLocale();
   const { token, user } = useAuth();
   const [confirmText, setConfirmText] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
@@ -38,7 +43,8 @@ export function DeleteAccountDialog({ isOpen, onClose, onDeleted }: DeleteAccoun
     }
   }, [isOpen]);
 
-  const canConfirm = confirmText === CONFIRM_WORD;
+  const confirmWord = t('deleteAccount.confirmWord');
+  const canConfirm = confirmText === confirmWord;
 
   const handleDelete = async () => {
     if (!canConfirm) return;
@@ -51,12 +57,12 @@ export function DeleteAccountDialog({ isOpen, onClose, onDeleted }: DeleteAccoun
       });
       if (!response.ok) {
         const data = await response.json().catch(() => ({}));
-        throw new Error(data.error || 'Erro ao deletar conta');
+        throw new Error(data.error || t('deleteAccount.error'));
       }
-      toast.success('Conta deletada. Até mais!');
+      toast.success(t('deleteAccount.success'));
       onDeleted();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao deletar conta');
+      setError(err instanceof Error ? err.message : t('deleteAccount.error'));
     } finally {
       setIsDeleting(false);
     }
@@ -76,33 +82,30 @@ export function DeleteAccountDialog({ isOpen, onClose, onDeleted }: DeleteAccoun
         </div>
 
         <div className={styles.textBlock}>
-          <h2 className={styles.title}>Deletar Conta</h2>
+          <h2 className={styles.title}>{t('deleteAccount.title')}</h2>
           <p className={styles.description}>
-            Esta ação é <strong>permanente e irreversível</strong>. Ao confirmar:
+            <Trans t={t} i18nKey="deleteAccount.intro" components={{ strong: <strong /> }} />
           </p>
           <ul className={styles.list}>
-            <li>Todas as suas tarefas, notas, categorias e listas serão apagadas.</li>
-            <li>Sua assinatura no Stripe será cancelada imediatamente.</li>
-            <li>Sua conexão com WhatsApp e Google será removida.</li>
+            <li>{t('deleteAccount.consequences.data')}</li>
+            <li>{t('deleteAccount.consequences.subscription')}</li>
+            <li>{t('deleteAccount.consequences.connections')}</li>
             <li>
               {user?.authProvider === 'whatsapp'
-                ? 'Você perderá acesso ao Jarvi com este WhatsApp.'
-                : 'Você perderá acesso ao Jarvi com este email.'}
+                ? t('deleteAccount.consequences.accessWhatsapp')
+                : t('deleteAccount.consequences.accessEmail')}
             </li>
           </ul>
-          <p className={styles.descriptionMuted}>
-            O histórico financeiro é mantido no Stripe para fins de auditoria, mas seus dados
-            pessoais serão removidos do app.
-          </p>
+          <p className={styles.descriptionMuted}>{t('deleteAccount.billingNote')}</p>
         </div>
 
         <div className={styles.confirmField}>
           <TextInput
             id="delete-account-confirm"
-            label={`Digite ${CONFIRM_WORD} para confirmar`}
+            label={t('deleteAccount.confirmLabel', { word: confirmWord })}
             value={confirmText}
-            onChange={(e) => setConfirmText(e.target.value.toUpperCase())}
-            placeholder={CONFIRM_WORD}
+            onChange={(e) => setConfirmText(toLocaleUpper(e.target.value, locale))}
+            placeholder={confirmWord}
             disabled={isDeleting}
             autoComplete="off"
           />
@@ -116,7 +119,7 @@ export function DeleteAccountDialog({ isOpen, onClose, onDeleted }: DeleteAccoun
             onClick={onClose}
             disabled={isDeleting}
           >
-            Cancelar
+            {tc('actions.cancel')}
           </Button>
           <Button
             variant="destructive"
@@ -124,7 +127,7 @@ export function DeleteAccountDialog({ isOpen, onClose, onDeleted }: DeleteAccoun
             loading={isDeleting}
             disabled={!canConfirm || isDeleting}
           >
-            {isDeleting ? 'Deletando...' : 'Deletar Conta'}
+            {isDeleting ? t('deleteAccount.deleting') : t('deleteAccount.submit')}
           </Button>
         </div>
       </div>

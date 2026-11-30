@@ -1,6 +1,16 @@
 import { Request, Response, NextFunction } from 'express';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
 import { syncSubscriptionFromStripe } from '../services/stripeService';
+import {
+  isProUser,
+  planLimitBody,
+  proRequiredBody,
+  reserveQuota,
+  type ProFeature,
+  type UsageKind,
+} from '../services/planService';
+import { sendError } from '../i18n/http';
+import { t } from '../i18n';
 
 interface UserWithSubscription {
   id: string;
@@ -10,6 +20,23 @@ interface UserWithSubscription {
 }
 
 const ACTIVE_STATUSES = new Set(['active', 'trialing']);
+
+/**
+ * 403 paywall answer: `{ error, code: 'SUBSCRIPTION_REQUIRED', message, subscriptionStatus }`.
+ * Clients branch on `code` (the web's apiClient fires `jarvi:subscription_required`).
+ */
+function sendSubscriptionRequired(
+  req: Request,
+  res: Response,
+  key: 'errors.subscription.required' | 'errors.subscription.requiredAny',
+  subscriptionStatus: string | undefined,
+): void {
+  const message = t(req.locale, key);
+  sendError(res, req, 403, 'SUBSCRIPTION_REQUIRED', key, undefined, {
+    message,
+    subscriptionStatus,
+  });
+}
 
 function isTrialStillActive(trialEndsAtIso: string | null): boolean {
   if (!trialEndsAtIso) return false;
@@ -37,14 +64,14 @@ export async function requireActiveSubscription(
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     let user = await getUserSubscriptionStatus(userId);
 
     if (!user) {
-      res.status(404).json({ error: 'User not found' });
+      sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
       return;
     }
 
@@ -67,18 +94,14 @@ export async function requireActiveSubscription(
     }
 
     if (!isActive) {
-      res.status(403).json({
-        error: 'subscription_required',
-        message: 'An active subscription is required to access this resource',
-        subscriptionStatus: user?.subscription_status,
-      });
+      sendSubscriptionRequired(req, res, 'errors.subscription.required', user?.subscription_status);
       return;
     }
 
     next();
   } catch (error) {
     console.error('Subscription check error:', error);
-    res.status(500).json({ error: 'Failed to verify subscription status' });
+    sendError(res, req, 500, 'SUBSCRIPTION_CHECK_FAILED', 'errors.subscription.verifyFailed');
   }
 }
 
@@ -103,14 +126,14 @@ export async function requireSubscription(
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     let user = await getUserSubscriptionStatus(userId);
 
     if (!user) {
-      res.status(404).json({ error: 'User not found' });
+      sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
       return;
     }
 
@@ -131,18 +154,14 @@ export async function requireSubscription(
     }
 
     if (!hasSubscription) {
-      res.status(403).json({
-        error: 'subscription_required',
-        message: 'A subscription is required to access this resource',
-        subscriptionStatus: user?.subscription_status,
-      });
+      sendSubscriptionRequired(req, res, 'errors.subscription.requiredAny', user?.subscription_status);
       return;
     }
 
     next();
   } catch (error) {
     console.error('Subscription check error:', error);
-    res.status(500).json({ error: 'Failed to verify subscription status' });
+    sendError(res, req, 500, 'SUBSCRIPTION_CHECK_FAILED', 'errors.subscription.verifyFailed');
   }
 }
 
@@ -183,4 +202,80 @@ async function getUserSubscriptionStatus(
     );
     return result ?? null;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Plans (Grátis / Pro). See planService.
+// ---------------------------------------------------------------------------
+
+/** Pro-only features: Grátis users get 403 `pro_required`. */
+export function requirePro(feature: ProFeature) {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({ error: 'User not authenticated' });
+        return;
+      }
+      if (!(await isProUser(userId))) {
+        res.status(403).json(proRequiredBody(feature, req.locale));
+        return;
+      }
+      next();
+    } catch (error) {
+      console.error('Plan check error:', error);
+      res.status(500).json({ error: 'Failed to verify plan' });
+    }
+  };
+}
+
+/**
+ * Grátis monthly limit for something created by this request. The slot is
+ * held before the handler runs (so two requests can't both take the last
+ * one) and kept only when the request succeeds (2xx) with the created item's
+ * id; otherwise it is given back. `idOf` reads that id from the JSON response
+ * (default `id`).
+ */
+export function enforceQuota(
+  kind: UsageKind,
+  idOf: (body: unknown) => string | null | undefined = (body) =>
+    body && typeof body === 'object' ? ((body as { id?: unknown }).id as string | undefined) : undefined,
+) {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({ error: 'User not authenticated' });
+        return;
+      }
+      const hold = await reserveQuota(userId, kind);
+      const { check } = hold;
+      if (!check.allowed) {
+        res.status(403).json(planLimitBody(kind, check, req.locale));
+        return;
+      }
+      if (check.plan === 'free') {
+        let createdId: string | null = null;
+        const json = res.json.bind(res);
+        res.json = (body: unknown) => {
+          const id = idOf(body);
+          if (typeof id === 'string' && id) createdId = id;
+          return json(body);
+        };
+        let settled = false;
+        const settle = () => {
+          if (settled) return;
+          settled = true;
+          if (res.statusCode >= 200 && res.statusCode < 300 && createdId) void hold.commit([createdId]);
+          else void hold.release();
+        };
+        res.on('finish', settle);
+        res.on('close', settle);
+      }
+      next();
+    } catch (error) {
+      console.error('Plan check error:', error);
+      res.status(500).json({ error: 'Failed to verify plan' });
+    }
+  };
 }

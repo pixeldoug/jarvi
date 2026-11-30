@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useCategories, type Category } from '../contexts/CategoryContext';
 import { useTasks } from '../contexts/TaskContext';
+import { useFormat } from '../i18n';
 
 export interface MergedTaskCategory extends Category {
   count: number;
@@ -16,6 +17,7 @@ const normalizeCategoryName = (value: string): string => value.trim().toLowerCas
 export function useMergedTaskCategories(): MergedTaskCategory[] {
   const { categories } = useCategories();
   const { tasks } = useTasks();
+  const { compareText } = useFormat();
 
   return useMemo(() => {
     const knownByNormalized = new Map<string, Category>();
@@ -79,7 +81,7 @@ export function useMergedTaskCategories(): MergedTaskCategory[] {
     // Known categories preserve server order (position); unknown ones appended alphabetically
     return [
       ...knownCategories,
-      ...unknownCategories.sort((a, b) => a.name.localeCompare(b.name)),
+      ...unknownCategories.sort((a, b) => compareText(a.name, b.name)),
     ];
-  }, [categories, tasks]);
+  }, [categories, tasks, compareText]);
 }

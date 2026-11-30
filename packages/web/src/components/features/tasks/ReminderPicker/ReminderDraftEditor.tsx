@@ -4,8 +4,10 @@
 
 import { useRef, useState } from 'react';
 import { CaretDown } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import type { ReminderChannel, TaskReminderDraft } from '@jarvi/shared';
 import { Dropdown, ListItem } from '../../../ui';
+import { useFormat } from '../../../../i18n';
 import {
   dateToIsoDateString,
   formatChannelLabel,
@@ -37,6 +39,8 @@ export function ReminderDraftEditor({
   onChange,
   onChannelConfirm,
 }: ReminderDraftEditorProps) {
+  const { t } = useTranslation('dates');
+  const { formatTime } = useFormat();
   const quandoTriggerRef = useRef<HTMLButtonElement>(null);
   const dataTriggerRef = useRef<HTMLButtonElement>(null);
   const horarioTriggerRef = useRef<HTMLButtonElement>(null);
@@ -58,10 +62,10 @@ export function ReminderDraftEditor({
 
   const relativePresets = getWhenDropdownPresets(canUseRelative);
 
-  const quandoLabel = isCustomWhen ? 'Customizado' : formatReminderLabel(draft);
-  const dataLabel = customDate ? formatCustomDateLabel(customDate) : 'Definir';
-  const horarioLabel = customTime ?? 'Definir';
-  const canalLabel = channelConfirmed ? formatChannelLabel(draft.channel) : 'Definir';
+  const quandoLabel = isCustomWhen ? t('reminders.custom') : formatReminderLabel(draft);
+  const dataLabel = customDate ? formatCustomDateLabel(customDate) : t('reminders.set');
+  const horarioLabel = customTime ? formatTime(customTime) || customTime : t('reminders.set');
+  const canalLabel = channelConfirmed ? formatChannelLabel(draft.channel) : t('reminders.set');
 
   const applyAbsoluteSchedule = (date: Date, time: string) => {
     onChange({
@@ -124,7 +128,7 @@ export function ReminderDraftEditor({
         {canUseRelative && (
           <div className={styles.row}>
             <span className={styles.rowLabel} id={`quando-label-${draft.id}`}>
-              Quando
+              {t('reminders.fields.when')}
             </span>
             <button
               ref={quandoTriggerRef}
@@ -163,7 +167,7 @@ export function ReminderDraftEditor({
                   />
                 ))}
                 <ListItem
-                  label="Customizado"
+                  label={t('reminders.custom')}
                   onClick={enterCustomWhen}
                   buttonProps={{ role: 'option' }}
                 />
@@ -176,7 +180,7 @@ export function ReminderDraftEditor({
           <>
             <div className={styles.row}>
               <span className={styles.rowLabel} id={`data-label-${draft.id}`}>
-                Data
+                {t('reminders.fields.date')}
               </span>
               <button
                 ref={dataTriggerRef}
@@ -204,7 +208,7 @@ export function ReminderDraftEditor({
 
             <div className={styles.row}>
               <span className={styles.rowLabel} id={`horario-label-${draft.id}`}>
-                Horário
+                {t('reminders.fields.time')}
               </span>
               <button
                 ref={horarioTriggerRef}
@@ -236,7 +240,7 @@ export function ReminderDraftEditor({
       <div className={styles.rowCard}>
         <div className={styles.row}>
           <span className={styles.rowLabel} id={`canal-label-${draft.id}`}>
-            Canal
+            {t('reminders.fields.channel')}
           </span>
           <button
             ref={canalTriggerRef}

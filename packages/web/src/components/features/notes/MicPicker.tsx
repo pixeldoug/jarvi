@@ -5,18 +5,21 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CaretDown, Microphone } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import { Button, Dropdown, ListItem } from '../../ui';
 import { setPreferredMicId, usePreferredMicId } from './micPreference';
 import { useNoteRecorder } from './useNoteRecorder';
 import styles from './MicPicker.module.css';
 
-const DEFAULT_LABEL = 'Microfone padrão';
-/** Chrome's virtual aliases — "Microfone padrão" already covers them. */
+/** Chrome's virtual aliases — the default microphone entry already covers them. */
 const ALIAS_DEVICE_IDS = new Set(['default', 'communications']);
 
 interface MicDevice {
   deviceId: string;
+  /** The browser's label; empty until mic permission (then "Microphone N"). */
   label: string;
+  /** 1-based position, for the fallback label */
+  position: number;
 }
 
 async function listMicrophones(): Promise<MicDevice[]> {
@@ -24,10 +27,14 @@ async function listMicrophones(): Promise<MicDevice[]> {
   const devices = await navigator.mediaDevices.enumerateDevices();
   return devices
     .filter((d) => d.kind === 'audioinput' && d.deviceId && !ALIAS_DEVICE_IDS.has(d.deviceId))
-    .map((d, i) => ({ deviceId: d.deviceId, label: d.label || `Microfone ${i + 1}` }));
+    .map((d, i) => ({ deviceId: d.deviceId, label: d.label, position: i + 1 }));
 }
 
 export function MicPicker() {
+  const { t } = useTranslation('notes');
+  const defaultLabel = t('micPicker.default');
+  const deviceLabel = (device: MicDevice) =>
+    device.label || t('micPicker.numbered', { number: device.position });
   const anchorRef = useRef<HTMLDivElement>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [devices, setDevices] = useState<MicDevice[]>([]);
@@ -54,7 +61,7 @@ export function MicPicker() {
   }, [status, refresh]);
 
   const selected = devices.find((d) => d.deviceId === selectedId);
-  const label = selected?.label ?? DEFAULT_LABEL;
+  const label = selected ? deviceLabel(selected) : defaultLabel;
 
   const choose = (deviceId: string) => {
     setPreferredMicId(deviceId);
@@ -90,7 +97,7 @@ export function MicPicker() {
         width={280}
       >
         <ListItem
-          label={DEFAULT_LABEL}
+          label={defaultLabel}
           active={!selected}
           onClick={() => choose('')}
           buttonProps={{ role: 'menuitemradio', 'aria-checked': !selected }}
@@ -98,7 +105,7 @@ export function MicPicker() {
         {devices.map((device) => (
           <ListItem
             key={device.deviceId}
-            label={device.label}
+            label={deviceLabel(device)}
             active={device.deviceId === selected?.deviceId}
             onClick={() => choose(device.deviceId)}
             buttonProps={{

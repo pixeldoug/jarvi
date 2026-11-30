@@ -4,8 +4,15 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { XCircle } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import { Dropdown, ListItem, TextInput } from '../../../ui';
-import { generateTimeSlots } from '../../../../lib/timeSlots';
+import { useFormat } from '../../../../i18n';
+import {
+  generateTimeSlots,
+  parseTimeInput,
+  sanitizeTimeInput,
+  timeInputValue,
+} from '../../../../lib/timeSlots';
 import timePickerStyles from '../TaskDatePicker/TaskDatePicker.module.css';
 
 export interface ReminderCustomTimePickerProps {
@@ -23,13 +30,15 @@ export function ReminderCustomTimePicker({
   selectedTime,
   onTimeSelect,
 }: ReminderCustomTimePickerProps) {
+  const { t } = useTranslation('dates');
+  const { locale, formatTime } = useFormat();
   const listRef = useRef<HTMLDivElement>(null);
-  const [manualTime, setManualTime] = useState(selectedTime || '');
+  const [manualTime, setManualTime] = useState(() => timeInputValue(selectedTime));
   const timeSlots = useMemo(() => generateTimeSlots(), []);
 
   useEffect(() => {
-    setManualTime(selectedTime || '');
-  }, [selectedTime]);
+    setManualTime(timeInputValue(selectedTime, locale));
+  }, [selectedTime, locale]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -46,14 +55,12 @@ export function ReminderCustomTimePicker({
   }, [isOpen, selectedTime]);
 
   const handleManualTimeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = e.target.value;
-    setManualTime(value.replace(/[^\d:]/g, '').slice(0, 5));
+    setManualTime(sanitizeTimeInput(e.target.value, locale));
   };
 
   const commitManualTime = () => {
-    const match = manualTime.match(/^([01]?[0-9]|2[0-3]):([0-5][0-9])$/);
-    if (!match) return;
-    const formattedTime = `${match[1].padStart(2, '0')}:${match[2]}`;
+    const formattedTime = parseTimeInput(manualTime);
+    if (!formattedTime) return;
     onTimeSelect(formattedTime);
     onClose();
   };
@@ -86,13 +93,13 @@ export function ReminderCustomTimePicker({
     >
       <div className={timePickerStyles.reminderTimePicker}>
         <div className={timePickerStyles.timePickerHeader}>
-          <span className={timePickerStyles.timePickerTitle}>Defina um horário</span>
+          <span className={timePickerStyles.timePickerTitle}>{t('timePicker.title')}</span>
         </div>
         <div ref={listRef} className={timePickerStyles.timePickerList}>
           {timeSlots.map((time) => (
             <ListItem
               key={time}
-              label={time}
+              label={formatTime(time)}
               onClick={() => {
                 onTimeSelect(time);
                 onClose();
@@ -107,7 +114,7 @@ export function ReminderCustomTimePicker({
         </div>
         <div className={timePickerStyles.timePickerFooter}>
           <TextInput
-            placeholder="00:00"
+            placeholder={t('timePicker.placeholder')}
             value={manualTime}
             onChange={handleManualTimeChange}
             onBlur={commitManualTime}
@@ -115,7 +122,7 @@ export function ReminderCustomTimePicker({
             showLabel={false}
             actionIcon={manualTime ? XCircle : undefined}
             onActionClick={handleClearTime}
-            actionAriaLabel="Limpar horário"
+            actionAriaLabel={t('timePicker.clear')}
             className={timePickerStyles.timePickerInput}
           />
         </div>

@@ -4,6 +4,7 @@
  */
 
 import { useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { DotsThreeVertical, EnvelopeSimple } from '@phosphor-icons/react';
 import {
   Button,
@@ -102,70 +103,72 @@ export function LoginMethodsCard({
   onLinkGoogle,
   onGoToApps,
 }: LoginMethodsCardProps) {
+  const { t } = useTranslation('account');
+  const { t: tc } = useTranslation('common');
   const emailPending = Boolean(email && !emailVerified);
   const emailConnected = Boolean(email && emailVerified);
   const whatsappConnected = Boolean(whatsappPhone);
 
   const emailDescription = emailPending
-    ? `Aguardando confirmação em ${email}.`
+    ? t('loginMethods.email.pending', { email })
     : emailConnected
-      ? `Conectado em ${email}.`
-      : 'Adicione um email e senha para entrar.';
+      ? t('loginMethods.email.connected', { email })
+      : t('loginMethods.email.empty');
 
   const whatsappDescription = whatsappConnected && whatsappPhone
-    ? `Conectado em ${formatWhatsAppPhone(whatsappPhone)}.`
-    : 'Entre no Jarvi pelo WhatsApp.';
+    ? t('loginMethods.whatsapp.connected', { phone: formatWhatsAppPhone(whatsappPhone) })
+    : t('loginMethods.whatsapp.empty');
 
   const googleDescription = isGoogleUser
-    ? `Conectado em ${email}.`
+    ? t('loginMethods.google.connected', { email })
     : email
-      ? `Faça login com sua conta Google com ${email}.`
-      : 'Faça login com sua conta Google.';
+      ? t('loginMethods.google.signInWithEmail', { email })
+      : t('loginMethods.google.signIn');
 
   const emailItems: OverflowItem[] = [
     ...(canChangePassword
-      ? [{ label: 'Alterar senha', onClick: () => onOpenOverlay('password') }]
+      ? [{ label: t('loginMethods.changePassword'), onClick: () => onOpenOverlay('password') }]
       : []),
     ...(canDisconnectEmail
-      ? [{ label: 'Desconectar', onClick: () => onOpenOverlay('disconnect-email') }]
+      ? [{ label: tc('actions.disconnect'), onClick: () => onOpenOverlay('disconnect-email') }]
       : []),
   ];
 
   const whatsappItems: OverflowItem[] = [
     ...(onGoToApps
-      ? [{ label: 'Gerenciar', onClick: onGoToApps }]
+      ? [{ label: t('loginMethods.manage'), onClick: onGoToApps }]
       : []),
     ...(canDisconnectWhatsapp
-      ? [{ label: 'Desconectar', onClick: () => onOpenOverlay('disconnect-whatsapp') }]
+      ? [{ label: tc('actions.disconnect'), onClick: () => onOpenOverlay('disconnect-whatsapp') }]
       : []),
   ];
 
   const googleItems: OverflowItem[] = canDisconnectGoogle
-    ? [{ label: 'Desconectar', onClick: () => onOpenOverlay('disconnect') }]
+    ? [{ label: tc('actions.disconnect'), onClick: () => onOpenOverlay('disconnect') }]
     : [];
 
   return (
     <div className={styles.section}>
       <div className={styles.header}>
-        <h2 className={styles.heading}>Formas de entrar</h2>
-        <p className={styles.description}>Gerencie como você entra no Jarvi.</p>
+        <h2 className={styles.heading}>{t('loginMethods.title')}</h2>
+        <p className={styles.description}>{t('loginMethods.description')}</p>
       </div>
       <ListCardGroup>
         <ListCard
           as="li"
           icon={<EnvelopeSimple size={24} weight="regular" />}
-          title="Email"
+          title={t('loginMethods.email.title')}
           description={emailDescription}
           action={
             emailPending ? (
               <Button variant="primary" size="small" onClick={() => onOpenOverlay('add-email')}>
-                Confirmar
+                {tc('actions.confirm')}
               </Button>
             ) : emailConnected ? (
-              <OverflowMenu label="Mais opções do email" items={emailItems} />
+              <OverflowMenu label={t('loginMethods.email.moreOptions')} items={emailItems} />
             ) : (
               <Button variant="secondary" size="small" onClick={() => onOpenOverlay('add-email')}>
-                Conectar
+                {tc('actions.connect')}
               </Button>
             )
           }
@@ -174,14 +177,14 @@ export function LoginMethodsCard({
         <ListCard
           as="li"
           icon={<img src="/icons/apps/whatsapp.svg" alt="" />}
-          title="WhatsApp"
+          title={t('loginMethods.whatsapp.title')}
           description={whatsappDescription}
           action={
             whatsappConnected ? (
-              <OverflowMenu label="Mais opções do WhatsApp" items={whatsappItems} />
+              <OverflowMenu label={t('loginMethods.whatsapp.moreOptions')} items={whatsappItems} />
             ) : (
               <Button variant="secondary" size="small" onClick={() => onGoToApps?.()}>
-                Conectar
+                {tc('actions.connect')}
               </Button>
             )
           }
@@ -190,11 +193,11 @@ export function LoginMethodsCard({
         <ListCard
           as="li"
           icon={<img src={googleLogo} alt="" />}
-          title="Google"
+          title={t('loginMethods.google.title')}
           description={googleDescription}
           action={
             isGoogleUser ? (
-              <OverflowMenu label="Mais opções do Google" items={googleItems} />
+              <OverflowMenu label={t('loginMethods.google.moreOptions')} items={googleItems} />
             ) : (
               <GoogleLogin
                 onCredential={onLinkGoogle}
@@ -206,7 +209,7 @@ export function LoginMethodsCard({
                     disabled={disabled}
                     loading={loading}
                   >
-                    Conectar
+                    {tc('actions.connect')}
                   </Button>
                 )}
               />

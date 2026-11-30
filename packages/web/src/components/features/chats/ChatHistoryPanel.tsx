@@ -12,6 +12,7 @@
 
 import { useCallback, useState } from 'react';
 import { useMatch, useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import {
   ArrowsInSimple,
   ArrowsOutSimple,
@@ -23,12 +24,9 @@ import { ListItem, Skeleton } from '../../ui';
 import { SidebarGroupHeader } from '../../layout/Sidebar/SidebarGroupHeader';
 import { useChatsList } from '../../../hooks/useChats';
 import { NoteActionsMenu } from '../notes/NoteActionsMenu';
-import { formatDateChip } from '../notes/noteText';
+import { formatDate, i18n } from '../../../i18n';
 import { DeleteChatDialog } from './DeleteChatDialog';
 import styles from './ChatHistoryPanel.module.css';
-
-/** Shown for a conversation whose first message had no text */
-export const UNTITLED_CHAT = 'Nova conversa';
 
 /** Conversations listed while the section is open (all of them when expanded) */
 const OPEN_LIMIT = 6;
@@ -69,18 +67,21 @@ export function useChatsSectionMode() {
   return [mode, setMode] as const;
 }
 
-/** "agora", "há 5 min", "há 3 h", "Ontem", "4 dias", then the day */
+/**
+ * "agora", "há 5 min", "há 3 h", "Ontem", "4 dias", then the day (en: "now",
+ * "5 min ago", "3h ago", "Yesterday", "4 days"). Called in render.
+ */
 function formatLastUsed(iso: string, now = Date.now()): string {
   const time = Date.parse(iso);
   if (Number.isNaN(time)) return '';
   const minutes = Math.floor((now - time) / 60_000);
-  if (minutes < 1) return 'agora';
-  if (minutes < 60) return `há ${minutes} min`;
+  if (minutes < 1) return i18n.t('chat:history.lastUsed.now');
+  if (minutes < 60) return i18n.t('chat:history.lastUsed.minutes', { count: minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `há ${hours} h`;
+  if (hours < 24) return i18n.t('chat:history.lastUsed.hours', { count: hours });
   const days = Math.max(1, Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(time).setHours(0, 0, 0, 0)) / 86_400_000));
-  if (days === 1) return 'Ontem';
-  return days < 365 ? `${days} dias` : formatDateChip(iso);
+  if (days === 1) return i18n.t('chat:history.lastUsed.yesterday');
+  return days < 365 ? i18n.t('chat:history.lastUsed.days', { count: days }) : formatDate(iso, 'dayMonthAuto');
 }
 
 export interface ChatHistoryPanelProps {
@@ -93,6 +94,7 @@ export interface ChatHistoryPanelProps {
 }
 
 export function ChatHistoryPanel({ mode, onModeChange, onSearch, onNavigate }: ChatHistoryPanelProps) {
+  const { t } = useTranslation(['chat', 'common']);
   const navigate = useNavigate();
   const openChatId = useMatch('/chats/:chatId')?.params.chatId ?? null;
   const { data: chats, isLoading, isError } = useChatsList();
@@ -109,7 +111,7 @@ export function ChatHistoryPanel({ mode, onModeChange, onSearch, onNavigate }: C
   const renderList = () => {
     if (isLoading) {
       return (
-        <div className={styles.loading} role="status" aria-label="Carregando conversas">
+        <div className={styles.loading} role="status" aria-label={t('history.loading')}>
           {[72, 56, 64].map((width) => (
             <Skeleton key={width} width={`${width}%`} />
           ))}
@@ -117,10 +119,10 @@ export function ChatHistoryPanel({ mode, onModeChange, onSearch, onNavigate }: C
       );
     }
     if (isError) {
-      return <p className={styles.message}>Não foi possível carregar as conversas.</p>;
+      return <p className={styles.message}>{t('history.loadError')}</p>;
     }
     if (shown.length === 0) {
-      return <p className={styles.message}>Suas conversas com a Jarvi aparecem aqui.</p>;
+      return <p className={styles.message}>{t('history.empty')}</p>;
     }
     const now = Date.now();
     return (
@@ -130,7 +132,7 @@ export function ChatHistoryPanel({ mode, onModeChange, onSearch, onNavigate }: C
           return (
             <li key={chat.id} className={styles.row}>
               <ListItem
-                label={chat.title || UNTITLED_CHAT}
+                label={chat.title || t('history.untitled')}
                 icon={ChatCircle}
                 active={isOpen}
                 className={styles.rowButton}
@@ -144,7 +146,7 @@ export function ChatHistoryPanel({ mode, onModeChange, onSearch, onNavigate }: C
               <div className={styles.rowMeta}>
                 <span className={styles.lastUsed}>{formatLastUsed(chat.updated_at, now)}</span>
                 <NoteActionsMenu
-                  items={[{ label: 'Excluir conversa', onSelect: () => setDeleteTargetId(chat.id) }]}
+                  items={[{ label: t('history.deleteChat'), onSelect: () => setDeleteTargetId(chat.id) }]}
                 />
               </div>
             </li>
@@ -158,16 +160,16 @@ export function ChatHistoryPanel({ mode, onModeChange, onSearch, onNavigate }: C
     <div className={`${styles.group} ${isExpanded ? styles.groupExpanded : ''}`}>
       <div className={styles.headerWrapper}>
         <SidebarGroupHeader
-          label="Chats"
+          label={t('history.sectionLabel')}
           isExpanded={mode !== 'closed'}
           onToggle={() => onModeChange(mode === 'closed' ? 'open' : 'closed')}
           actionsVisible={isExpanded}
           actions={[
-            { icon: NotePencil, label: 'Novo chat', onClick: () => open('/chats') },
-            { icon: MagnifyingGlass, label: 'Buscar', onClick: onSearch },
+            { icon: NotePencil, label: t('common:actions.newChat'), onClick: () => open('/chats') },
+            { icon: MagnifyingGlass, label: t('common:actions.search'), onClick: onSearch },
             isExpanded
-              ? { icon: ArrowsInSimple, label: 'Mostrar o menu', onClick: () => onModeChange('open') }
-              : { icon: ArrowsOutSimple, label: 'Expandir chats', onClick: () => onModeChange('expanded') },
+              ? { icon: ArrowsInSimple, label: t('history.showMenu'), onClick: () => onModeChange('open') }
+              : { icon: ArrowsOutSimple, label: t('history.expand'), onClick: () => onModeChange('expanded') },
           ]}
         />
       </div>

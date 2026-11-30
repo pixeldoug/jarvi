@@ -8,8 +8,13 @@ import {
 } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../lib/apiClient';
+import { PLAN_EVENT, type UsageKind } from '../lib/plans';
+import { i18n } from '../i18n';
 
 export type PlanType = 'monthly' | 'annual' | 'lifetime' | null;
+export type Plan = 'free' | 'pro';
+
+export type PlanUsage = Record<UsageKind, { used: number; limit: number | null }>;
 
 interface SubscriptionStatus {
   status: 'none' | 'trialing' | 'active' | 'past_due' | 'canceled';
@@ -18,6 +23,11 @@ interface SubscriptionStatus {
   isActive: boolean;
   trialExtended: boolean;
   planType: PlanType;
+  /** Grátis or Pro (the 7-day trial is Pro). Older APIs omit it. */
+  plan?: Plan;
+  /** What Grátis used this month; limits are null in Pro. */
+  usage?: PlanUsage;
+  usageResetsAt?: string;
 }
 
 interface SubscriptionContextType {
@@ -29,7 +39,13 @@ interface SubscriptionContextType {
   needsSubscription: boolean;
   daysLeftInTrial: number | null;
   trialExtended: boolean;
-  trialExpired: boolean;
+  /** Grátis or Pro, once the server answered (null while loading). */
+  plan: Plan | null;
+  isPro: boolean;
+  usage: PlanUsage | null;
+  usageResetsAt: string | null;
+  /** The 7-day trial ended and the user is on Grátis (shown once). */
+  trialEnded: boolean;
 }
 
 const defaultSubscription: SubscriptionStatus = {
@@ -73,7 +89,7 @@ export function SubscriptionProvider({ children }: SubscriptionProviderProps) {
 
   const { data: subscription, isLoading, error: queryError } = query;
 
-  const error = queryError ? (queryError instanceof Error ? queryError.message : 'Unknown error') : null;
+  const error = queryError ? (queryError instanceof Error ? queryError.message : i18n.t('subscription:paymentForm.errors.unknown')) : null;
 
   // Refresh when backend returns 403 subscription_required
   useEffect(() => {
@@ -81,8 +97,10 @@ export function SubscriptionProvider({ children }: SubscriptionProviderProps) {
       queryClient.invalidateQueries({ queryKey: ['subscription'] });
     };
     window.addEventListener('jarvi:subscription_required', handleSubscriptionRequired);
+    window.addEventListener(PLAN_EVENT, handleSubscriptionRequired);
     return () => {
       window.removeEventListener('jarvi:subscription_required', handleSubscriptionRequired);
+      window.removeEventListener(PLAN_EVENT, handleSubscriptionRequired);
     };
   }, [queryClient]);
 
@@ -124,19 +142,16 @@ export function SubscriptionProvider({ children }: SubscriptionProviderProps) {
   const needsSubscription = subscription?.status === 'none';
   const trialExtended = subscription?.trialExtended ?? false;
 
-  // Only treat the user as "trial expired" when we have REAL data from the
-  // server and the user is actually authenticated. Without these guards, the
-  // paywall flashes right after SPA login because the React Context value
-  // provided to consumers (TrialExpiredGate) is still from the pre-login
-  // render, where `placeholderData` returned a synthetic `status:'none'`.
+  // Only trust REAL server data: right after an SPA login the context still
+  // holds the pre-login placeholder (`status: 'none'`).
   const hasRealData = !query.isPlaceholderData && query.dataUpdatedAt > 0;
-  const trialExpired =
-    !import.meta.env.DEV &&
-    hasToken &&
-    hasRealData &&
-    !hasActiveSubscription &&
-    (subscription?.status === 'none' ||
-      (subscription?.status === 'trialing' && daysLeftInTrial === 0));
+  const plan: Plan | null =
+    hasToken && hasRealData && subscription
+      ? subscription.plan ?? (subscription.isActive ? 'pro' : 'free')
+      : null;
+  // Every account starts with 7 days of Pro, so Grátis without a canceled
+  // plan means the trial ended (the API reports it as 'none' or 'trialing').
+  const trialEnded = plan === 'free' && subscription?.status !== 'canceled' && subscription?.status !== 'past_due';
 
   const value: SubscriptionContextType = {
     subscription: subscription ?? null,
@@ -147,7 +162,11 @@ export function SubscriptionProvider({ children }: SubscriptionProviderProps) {
     needsSubscription,
     daysLeftInTrial,
     trialExtended,
-    trialExpired,
+    plan,
+    isPro: plan === 'pro',
+    usage: subscription?.usage ?? null,
+    usageResetsAt: subscription?.usageResetsAt ?? null,
+    trialEnded,
   };
 
   return (

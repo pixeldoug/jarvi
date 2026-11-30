@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
 import { v4 as uuidv4 } from 'uuid';
+import { sendError } from '../i18n/http';
 
 const normalizeCategoryName = (name: string): string => name.trim().toLowerCase();
 
@@ -46,7 +47,7 @@ export const getCategories = async (req: Request, res: Response): Promise<void> 
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -70,7 +71,7 @@ export const getCategories = async (req: Request, res: Response): Promise<void> 
     res.json(categories);
   } catch (error) {
     console.error('Error fetching categories:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -81,12 +82,12 @@ export const createCategory = async (req: Request, res: Response): Promise<void>
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     if (!name || !name.trim()) {
-      res.status(400).json({ error: 'Name is required' });
+      sendError(res, req, 400, 'NAME_REQUIRED', 'errors.categories.nameRequired');
       return;
     }
 
@@ -133,11 +134,11 @@ export const createCategory = async (req: Request, res: Response): Promise<void>
   } catch (error: any) {
     // Handle unique constraint violation
     if (error.code === '23505' || error.message?.includes('UNIQUE constraint')) {
-      res.status(409).json({ error: 'Category with this name already exists' });
+      sendError(res, req, 409, 'CATEGORY_EXISTS', 'errors.categories.exists');
       return;
     }
     console.error('Error creating category:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -149,7 +150,7 @@ export const updateCategory = async (req: Request, res: Response): Promise<void>
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -173,7 +174,7 @@ export const updateCategory = async (req: Request, res: Response): Promise<void>
         if (existingResult.rows.length === 0) {
           await client.query('ROLLBACK');
           transactionStarted = false;
-          res.status(404).json({ error: 'Category not found' });
+          sendError(res, req, 404, 'CATEGORY_NOT_FOUND', 'errors.categories.notFound');
           return;
         }
 
@@ -283,7 +284,7 @@ export const updateCategory = async (req: Request, res: Response): Promise<void>
         if (!existingCategory) {
           await db.exec('ROLLBACK');
           transactionStarted = false;
-          res.status(404).json({ error: 'Category not found' });
+          sendError(res, req, 404, 'CATEGORY_NOT_FOUND', 'errors.categories.notFound');
           return;
         }
 
@@ -378,11 +379,11 @@ export const updateCategory = async (req: Request, res: Response): Promise<void>
   } catch (error: any) {
     // Handle unique constraint violation
     if (error.code === '23505' || error.message?.includes('UNIQUE constraint')) {
-      res.status(409).json({ error: 'Category with this name already exists' });
+      sendError(res, req, 409, 'CATEGORY_EXISTS', 'errors.categories.exists');
       return;
     }
     console.error('Error updating category:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -393,7 +394,7 @@ export const deleteCategory = async (req: Request, res: Response): Promise<void>
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -414,7 +415,7 @@ export const deleteCategory = async (req: Request, res: Response): Promise<void>
         if (existingResult.rows.length === 0) {
           await client.query('ROLLBACK');
           transactionStarted = false;
-          res.status(404).json({ error: 'Category not found' });
+          sendError(res, req, 404, 'CATEGORY_NOT_FOUND', 'errors.categories.notFound');
           return;
         }
 
@@ -496,7 +497,7 @@ export const deleteCategory = async (req: Request, res: Response): Promise<void>
         if (!existingCategory) {
           await db.exec('ROLLBACK');
           transactionStarted = false;
-          res.status(404).json({ error: 'Category not found' });
+          sendError(res, req, 404, 'CATEGORY_NOT_FOUND', 'errors.categories.notFound');
           return;
         }
 
@@ -564,7 +565,7 @@ export const deleteCategory = async (req: Request, res: Response): Promise<void>
     res.status(204).send();
   } catch (error) {
     console.error('Error deleting category:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -575,12 +576,12 @@ export const reorderCategories = async (req: Request, res: Response): Promise<vo
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     if (!Array.isArray(ids) || ids.length === 0) {
-      res.status(400).json({ error: 'ids must be a non-empty array' });
+      sendError(res, req, 400, 'INVALID_IDS', 'errors.categories.idsRequired');
       return;
     }
 
@@ -622,7 +623,7 @@ export const reorderCategories = async (req: Request, res: Response): Promise<vo
     res.status(204).send();
   } catch (error) {
     console.error('Error reordering categories:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 

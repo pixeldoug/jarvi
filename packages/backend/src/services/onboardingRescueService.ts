@@ -33,10 +33,12 @@ import { getDatabase, getPool, isPostgreSQL } from '../database';
 import { getDateTimeForTimezone } from './agent/core/time';
 import { captureServer } from './posthogService';
 import {
-  ONBOARDING_RESCUE_BODY,
+  onboardingRescueBody,
+  resolveOnboardingRescueLocale,
   resolveOnboardingRescueTransport,
   sendOnboardingRescueMessage,
 } from './whatsappService';
+import { getUserLocale, type Locale } from '../i18n';
 
 const FALLBACK_TIMEZONE = 'America/Sao_Paulo';
 
@@ -229,7 +231,7 @@ const finalizeAttempt = async (
 // Scheduler
 // ---------------------------------------------------------------------------
 
-type RescueSender = (to: string) => Promise<void>;
+type RescueSender = (to: string, locale?: Locale) => Promise<void>;
 let rescueSender: RescueSender = sendOnboardingRescueMessage;
 let transportResolver: () => ReturnType<typeof resolveOnboardingRescueTransport> =
   resolveOnboardingRescueTransport;
@@ -303,19 +305,23 @@ export async function processOnboardingRescues(now: Date = new Date()): Promise<
     const deliveryId = await claimAttempt(user.id, decision.attempt, now);
     if (!deliveryId) continue; // another tick got here first
 
+    // Stored copy follows the language the rescue actually goes out in.
+    const locale = await getUserLocale(user.id);
+    const body = onboardingRescueBody(resolveOnboardingRescueLocale(locale));
+
     try {
-      await rescueSender(user.whatsapp_phone);
+      await rescueSender(user.whatsapp_phone, locale);
     } catch (error) {
       const detail = describeError(error);
       console.error(
         `[onboardingRescue] Attempt ${decision.attempt} failed for user ${user.id}: ${detail}`,
       );
-      await finalizeAttempt(deliveryId, 'failed', ONBOARDING_RESCUE_BODY, detail);
+      await finalizeAttempt(deliveryId, 'failed', body, detail);
       stats.failed += 1;
       continue;
     }
 
-    await finalizeAttempt(deliveryId, 'sent', ONBOARDING_RESCUE_BODY, null);
+    await finalizeAttempt(deliveryId, 'sent', body, null);
     captureServer(user.email, 'onboarding_rescue_sent', {
       attempt: decision.attempt,
       channel: 'whatsapp',
