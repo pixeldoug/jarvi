@@ -16,7 +16,6 @@ import {
   BACKGROUND_OPTIONS,
   type BackgroundId,
 } from '../../../../../contexts/BackgroundContext';
-import { LanguageSelect } from '../../LanguageSelect';
 import styles from './AppearancePage.module.css';
 
 // ============================================================================
@@ -58,11 +57,6 @@ export function AppearancePage() {
           />
         ))}
       </div>
-
-      <Divider />
-
-      {/* Language (Idioma / Language) */}
-      <LanguageSelect id="settings-language" />
     </div>
   );
 }

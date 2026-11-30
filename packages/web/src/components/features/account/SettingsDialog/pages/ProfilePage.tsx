@@ -1,7 +1,7 @@
 /**
  * ProfilePage - SettingsDialog
  *
- * "Meu perfil" tab: avatar, name, timezone, login identity (email or WhatsApp), connected account, delete account.
+ * "Meu perfil" tab: avatar, name, timezone, language, login identity (email or WhatsApp), connected account, delete account.
  * Logic extracted from AccountDialog + pages/Settings.
  */
 
@@ -20,6 +20,7 @@ import {
 import type { SelectOption } from '../../../../ui';
 import type { SettingsProfileOverlay } from '../settingsOverlays';
 import { LoginMethodsCard } from './LoginMethodsCard';
+import { LanguageSelect } from '../../LanguageSelect';
 import { isPlaceholderName } from '../../../../../lib/userName';
 import styles from '../SettingsDialog.module.css';
 
@@ -377,6 +378,10 @@ export function ProfilePage({
             disabled={timezoneSaving}
             helperText={t('profile.timezone.helper')}
           />
+        </div>
+
+        <div className={styles.fieldGroup}>
+          <LanguageSelect id="settings-language" />
         </div>
       </div>
 

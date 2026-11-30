@@ -5,7 +5,7 @@
  * so it can be found whatever language is on screen.
  *
  * - `variant="field"` (default): the `Select` field, with the "Idioma" /
- *   "Language" label. Settings › Aparência.
+ *   "Language" label. Settings › Meu perfil.
  * - `variant="menu"`: a quiet ghost button with a globe that opens a
  *   `Dropdown` of `ListItem`s. Footers (Login).
  *

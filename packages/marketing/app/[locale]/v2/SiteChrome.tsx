@@ -3,10 +3,11 @@
 import { useEffect, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import { Poppins } from 'next/font/google';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { usePostHog } from 'posthog-js/react';
 import styles from './HomeV2.module.css';
-import { Link } from '../../../i18n/navigation';
+import { LOCALE_NAMES, LOCALE_QUERY_PARAM, SUPPORTED_LOCALES, type Locale } from '../../../i18n/locale';
+import { Link, getPathname, usePathname } from '../../../i18n/navigation';
 import { Button } from '../../components/Button/Button';
 import { APP_URL, withAttribution } from '../../lib/appLinks';
 import { persistAttribution } from '../../lib/attribution';
@@ -70,6 +71,43 @@ type LinksProps = {
   goAttributed: GoAttributed;
 };
 
+const LOCALE_SHORT: Record<Locale, string> = { 'pt-BR': 'PT', 'en-US': 'EN' };
+
+/**
+ * PT | EN: the current language, and a link to this same page in the other.
+ * Plain anchors with `?lang=` (full load), like the site's LanguageSwitcher:
+ * proxy.ts saves the choice in the `jarvi_locale` cookie (shared with the
+ * app) and redirects to the clean URL.
+ */
+export function LocaleToggle({ className = '' }: { className?: string }) {
+  const locale = useLocale() as Locale;
+  const pathname = usePathname();
+  const t = useTranslations('footer');
+  return (
+    <span className={`${styles.localeToggle} ${className}`} role="group" aria-label={t('languageLabel')}>
+      {SUPPORTED_LOCALES.map((option) =>
+        option === locale ? (
+          <span key={option} className={`${styles.localeOption} ${styles.localeActive}`} aria-current="true" lang={option} title={LOCALE_NAMES[option]}>
+            {LOCALE_SHORT[option]}
+          </span>
+        ) : (
+          <a
+            key={option}
+            href={`${getPathname({ locale: option, href: pathname })}?${LOCALE_QUERY_PARAM}=${option}`}
+            hrefLang={option}
+            lang={option}
+            className={styles.localeOption}
+            title={LOCALE_NAMES[option]}
+            aria-label={LOCALE_NAMES[option]}
+          >
+            {LOCALE_SHORT[option]}
+          </a>
+        ),
+      )}
+    </span>
+  );
+}
+
 export function SiteNav({
   loginHref,
   signupHref,
@@ -102,6 +140,7 @@ export function SiteNav({
         >
           {t('signup')}
         </Button>
+        <LocaleToggle className={`${styles.hideOnMobile} ${styles.localeToggleEnd}`} />
       </div>
     </nav>
   );
@@ -148,6 +187,7 @@ export function CtaFooter({ signupHref, goAttributed }: LinksProps) {
           <Link href="/manifesto">{t('footer.manifesto')}</Link>
           <Link href="/termos-de-uso">{t('footer.terms')}</Link>
           <Link href="/politica-de-privacidade">{t('footer.privacy')}</Link>
+          <LocaleToggle className={styles.localeToggleFooter} />
         </div>
       </footer>
     </section>

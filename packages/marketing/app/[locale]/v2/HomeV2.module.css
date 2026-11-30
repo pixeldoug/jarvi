@@ -41,7 +41,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  width: min(548px, calc(100% - 32px));
+  width: min(632px, calc(100% - 32px));
   height: 52px;
   padding: 6px 6px 6px 16px;
   border-radius: 20px;
@@ -91,6 +91,59 @@
 
 .navLink:hover {
   background: rgba(255, 255, 255, 0.08);
+}
+
+/* PT | EN */
+.localeToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 4px;
+  padding: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  font-family: var(--font-poppins), Poppins, sans-serif;
+}
+
+.localeOption {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 9px;
+  color: rgba(247, 248, 249, 0.7);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+a.localeOption:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+a.localeOption:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.6);
+  outline-offset: 1px;
+}
+
+.localeActive {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+
+/* At the right end of the navbar, after "Criar conta". */
+.localeToggleEnd {
+  margin: 0 0 0 4px;
+}
+
+/* In the footer it sits with the links (lilac on the dark background). */
+.footerLinks .localeToggleFooter {
+  margin: 0;
+  border-color: rgba(238, 233, 254, 0.2);
 }
 
 /* ── Hero ───────────────────────────────────────────── */
@@ -1052,21 +1105,17 @@
 
 /* ── Tablet ─────────────────────────────────────────── */
 
+/* Between phone and desktop the blocks stay side by side, a bit smaller,
+   instead of stacking in a narrow column with empty sides. */
 @media (max-width: 1200px) {
+  /* Notas: window and text in a row; the window scales down. */
   .notes {
     display: flex;
-    flex-direction: column-reverse;
     align-items: center;
-    gap: 32px;
+    gap: 40px;
     width: 100%;
-    max-width: 720px;
     height: auto;
-    padding: 48px 32px 0;
-  }
-
-  .notesWindow,
-  .notesText {
-    position: static;
+    padding: 56px 48px;
   }
 
   .notes .notesWindow {
@@ -1074,35 +1123,117 @@
     top: auto;
     left: auto;
     flex-shrink: 0;
-    margin-bottom: -40px;
+    zoom: 0.82;
   }
 
   .notesText {
-    width: 100%;
-    max-width: 480px;
+    position: static;
+    flex: 1 1 0;
+    min-width: 0;
+    width: auto;
+  }
+
+  .split {
+    gap: 48px;
+  }
+
+  .deviceArt {
+    zoom: 0.85;
+  }
+}
+
+/* Organize: the three cards stay in one row, scaled to fit. */
+@media (max-width: 1128px) {
+  .manageCards {
+    flex-wrap: nowrap;
+    gap: 20px;
+  }
+
+  .manageCard {
+    zoom: 0.86;
   }
 }
 
 @media (max-width: 1024px) {
   .split {
-    flex-direction: column;
-    gap: 48px;
+    gap: 40px;
   }
 
-  /* Text first, then the picture. */
+  .splitText,
+  .splitTextNarrow {
+    flex-basis: 360px;
+  }
+
+  .deviceArt {
+    zoom: 0.72;
+  }
+}
+
+@media (max-width: 976px) {
+  .manageCard {
+    zoom: 0.76;
+  }
+
+  /* Notas stacks: text first, the window under it, full width. */
+  .notes {
+    flex-direction: column-reverse;
+    gap: 32px;
+    padding: 48px 40px 0;
+  }
+
+  .notes .notesWindow {
+    zoom: 1;
+    margin-bottom: -40px;
+  }
+
+  .notesText {
+    flex: none;
+    width: 100%;
+    max-width: 640px;
+  }
+}
+
+@media (max-width: 872px) {
+  .manageCard {
+    zoom: 0.68;
+  }
+}
+
+/* Below this the splits stack: text first, then the picture, full width. */
+@media (max-width: 860px) {
+  .split {
+    flex-direction: column;
+    gap: 40px;
+  }
+
   .split > .deviceArt {
     order: 1;
+    zoom: 1;
   }
 
-  .splitText {
+  .splitText,
+  .splitTextNarrow {
     flex-basis: auto;
     width: 100%;
-    max-width: 560px;
   }
 
-  .aiIllustration {
+  /* Two classes: wins over the illustration's own 656px cap. */
+  .split .aiIllustration {
     flex-basis: auto;
     width: 100%;
+    max-width: 100%;
+  }
+}
+
+/* Two cards per row (the third below) when one row would get too small. */
+@media (max-width: 790px) {
+  .manageCards {
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+
+  .manageCard {
+    zoom: 0.9;
   }
 }
 
@@ -1204,11 +1335,22 @@
 
   .manageCard {
     width: min(344px, 100%);
+    zoom: 1;
   }
 
   .notes {
     padding: 32px 16px 0;
     border-radius: 24px;
+  }
+
+  /* Phone scales of the note window and the devices (their own modules set
+     these; the tablet rules above would win otherwise). */
+  .notes .notesWindow {
+    zoom: 0.56;
+  }
+
+  .split > .deviceArt {
+    zoom: 0.58;
   }
 
   .noteFeatures {
@@ -1248,5 +1390,47 @@
 
   .footer {
     padding: 32px 16px 40px;
+  }
+}
+
+/* ── Organize cards on small screens ────────────────── */
+/* The card art is laid out at 344px, so it scales with zoom (stepped):
+   two per row while they fit, then one bigger card per row, so the cards
+   fill the width instead of a 344px column with empty sides. After the
+   phone block on purpose, so these win. */
+@media (max-width: 720px) {
+  .manageCards {
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+
+  .manageCard {
+    width: 344px;
+    zoom: 0.82;
+  }
+}
+
+@media (max-width: 612px) {
+  .manageCard {
+    zoom: 0.72;
+  }
+}
+
+@media (max-width: 544px) {
+  .manageCard {
+    zoom: 1.3;
+  }
+}
+
+@media (max-width: 478px) {
+  .manageCard {
+    zoom: 1.15;
+  }
+}
+
+@media (max-width: 427px) {
+  .manageCard {
+    width: min(344px, 100%);
+    zoom: 1;
   }
 }
