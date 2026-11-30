@@ -67,7 +67,8 @@
       "note": "New notes",
       "recording": "Recordings",
       "conversation": "Conversations with Jarvi"
-    }
+    },
+    "hint": "Deleting something created this month frees up space: a task, a note (and its recording), or a conversation in Chats."
   },
   "upgrade": {
     "limit": {
@@ -76,8 +77,8 @@
       "recording": "You've already made the {{limit}} recordings included in Free this month.",
       "conversation": "You've already had the {{limit}} conversations with Jarvi included in Free this month."
     },
-    "limitBody": "Subscribe to Pro to keep going with no limit, or wait until {{date}}, when the limit resets.",
-    "limitBodyNoDate": "Subscribe to Pro to keep going with no limit, or wait for next month.",
+    "limitBody": "Or subscribe to Pro to keep going with no limit. The limit resets on {{date}}.",
+    "limitBodyNoDate": "Or subscribe to Pro to keep going with no limit. The limit resets next month.",
     "pro": {
       "whatsapp": "Creating tasks on WhatsApp is part of the Pro plan.",
       "assistants": "Using Jarvi from ChatGPT and Claude is part of the Pro plan.",
@@ -90,6 +91,12 @@
     "trialEndedBody": "You keep using Jarvi for free, with everything you saved. Subscribe to Pro whenever you want to capture without limits.",
     "manualTitle": "Subscribe to Pro",
     "manualBody": "No limits, with WhatsApp, ChatGPT and Claude, memory, reminders by WhatsApp or phone call, and Apple Watch.",
-    "chatLimitReply": "This feature is part of the Pro plan."
+    "chatLimitReply": "This feature is part of the Pro plan.",
+    "freeUp": {
+      "task": "Delete a task created this month to free up space.",
+      "note": "Delete a note created this month to free up space.",
+      "recording": "Delete a note recorded this month to free up space.",
+      "conversation": "Delete a conversation from this month in Chats to free up space."
+    }
   }
 }

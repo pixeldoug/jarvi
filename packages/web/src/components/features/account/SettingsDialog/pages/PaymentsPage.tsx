@@ -170,6 +170,7 @@ export function PaymentsPage({ onClose: _onClose }: PaymentsPageProps) {
             })}
           </ul>
         )}
+        {plan === 'free' && usage && <p className={styles.sectionDescription}>{t('usage.hint')}</p>}
       </div>
 
       <Divider />

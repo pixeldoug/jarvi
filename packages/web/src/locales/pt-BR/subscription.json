@@ -67,7 +67,8 @@
       "note": "Notas novas",
       "recording": "Gravações",
       "conversation": "Conversas com a Jarvi"
-    }
+    },
+    "hint": "Excluir algo criado neste mês libera espaço: uma tarefa, uma nota (e a gravação dela) ou uma conversa em Chats."
   },
   "upgrade": {
     "limit": {
@@ -76,8 +77,8 @@
       "recording": "Você já fez as {{limit}} gravações do plano Grátis neste mês.",
       "conversation": "Você já teve as {{limit}} conversas com a Jarvi do plano Grátis neste mês."
     },
-    "limitBody": "Assine o Pro para continuar sem limite, ou espere até {{date}}, quando o limite volta.",
-    "limitBodyNoDate": "Assine o Pro para continuar sem limite, ou espere o próximo mês.",
+    "limitBody": "Ou assine o Pro para continuar sem limite. O limite volta em {{date}}.",
+    "limitBodyNoDate": "Ou assine o Pro para continuar sem limite. O limite volta no próximo mês.",
     "pro": {
       "whatsapp": "Criar tarefas pelo WhatsApp é do plano Pro.",
       "assistants": "Usar a Jarvi pelo ChatGPT e pelo Claude é do plano Pro.",
@@ -90,6 +91,12 @@
     "trialEndedBody": "Você continua na Jarvi de graça, com tudo o que guardou. Assine o Pro quando quiser capturar sem limite.",
     "manualTitle": "Assine o Pro",
     "manualBody": "Sem limites, com WhatsApp, ChatGPT e Claude, memória, lembretes por WhatsApp ou ligação e Apple Watch.",
-    "chatLimitReply": "Esse recurso é do plano Pro."
+    "chatLimitReply": "Esse recurso é do plano Pro.",
+    "freeUp": {
+      "task": "Exclua uma tarefa criada neste mês para liberar espaço.",
+      "note": "Exclua uma nota criada neste mês para liberar espaço.",
+      "recording": "Exclua uma nota gravada neste mês para liberar espaço.",
+      "conversation": "Apague uma conversa deste mês em Chats para liberar espaço."
+    }
   }
 }

@@ -14,6 +14,7 @@ import {
 } from '../agent/core/tasks';
 import type { TaskRow } from '../agent/core/types';
 import { DEFAULT_LOCALE, getUserLocale, t, type Locale, type TranslationKey, type TranslationVars } from '../../i18n';
+import { releaseUsage } from '../planService';
 
 const TIMEZONE = 'America/Sao_Paulo';
 
@@ -244,6 +245,7 @@ export async function removeTask(userId: string, taskId: string) {
   } else {
     await getDatabase().run('DELETE FROM tasks WHERE id = ? AND user_id = ?', [taskId, userId]);
   }
+  await releaseUsage(['task'], [taskId]);
   notify(userId, 'task:changed');
   return { deleted: true, id: taskId };
 }

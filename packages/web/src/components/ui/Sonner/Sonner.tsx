@@ -11,6 +11,7 @@ import React, { createContext, useContext, useState, useCallback, useEffect, use
 import { X } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
 import styles from './Sonner.module.css';
+import { planRefusedRecently } from '../../../lib/plans';
 
 // ============================================================================
 // TYPES
@@ -351,6 +352,9 @@ export const toast = {
     }
   },
   error: (title: string, options?: LegacyToastOptions) => {
+    // A Grátis limit or a Pro feature already opened the upgrade dialog,
+    // which says what happened: skip the generic "couldn't …" error.
+    if (planRefusedRecently()) return;
     if (globalToast) {
       const label = options?.description || title;
       globalToast({

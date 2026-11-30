@@ -130,9 +130,11 @@ export function UpgradeDialog() {
         const date = why.resetsAt
           ? formatDate(why.resetsAt, { day: 'numeric', month: 'long', timeZone: 'UTC' })
           : null;
+        // Deleting something created this month frees a slot: say that first.
+        const rest = date ? t('upgrade.limitBody', { date }) : t('upgrade.limitBodyNoDate');
         return {
           title: t(`upgrade.limit.${why.kind}`, { limit: why.limit ?? 0 }),
-          description: date ? t('upgrade.limitBody', { date }) : t('upgrade.limitBodyNoDate'),
+          description: `${t(`upgrade.freeUp.${why.kind}`)} ${rest}`,
         };
       }
       case 'pro':

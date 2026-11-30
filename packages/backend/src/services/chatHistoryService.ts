@@ -28,6 +28,7 @@ import { TASK_REF_REGEX } from './agent/core/confirmations';
 import { getTaskById } from './agent/core/tasks';
 import { getNoteAccess, sanitizeSuggestedTitle } from './noteService';
 import { createChatTitleCompletion, type AiTelemetryOptions } from './openaiService';
+import { releaseUsage } from './planService';
 
 // ---------------------------------------------------------------------------
 // API types (mirrored by packages/web/src/lib/chatsApi.ts)
@@ -266,6 +267,7 @@ export async function deleteConversation(id: string, userId: string): Promise<bo
   if (!owned) return false;
   await exec('DELETE FROM chat_messages WHERE conversation_id = $1', [id]);
   await exec('DELETE FROM chat_conversations WHERE id = $1', [id]);
+  await releaseUsage(['conversation'], [id]);
   return true;
 }
 

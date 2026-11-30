@@ -281,16 +281,20 @@ const createTables = async (): Promise<void> => {
       PRIMARY KEY (note_id, wording)
     );`,
 
-    // Plans: what a Grátis user created this month (period = 'YYYY-MM', UTC),
-    // counted when it is created so a delete does not give the slot back.
+    // Plans: what a Grátis user created this month, one row per item (task,
+    // note, recording = a note's audio, conversation). period = 'YYYY-MM'
+    // (UTC). Deleting the item removes its row, giving the slot back.
     // See planService.
-    `CREATE TABLE IF NOT EXISTS plan_usage (
+    `CREATE TABLE IF NOT EXISTS plan_usage_items (
       user_id TEXT NOT NULL,
-      period TEXT NOT NULL,
       kind TEXT NOT NULL,
-      count INTEGER NOT NULL DEFAULT 0,
-      PRIMARY KEY (user_id, period, kind)
+      item_id TEXT NOT NULL,
+      period TEXT NOT NULL,
+      created_at ${timestampType},
+      PRIMARY KEY (user_id, kind, item_id)
     );`,
+    `CREATE INDEX IF NOT EXISTS idx_plan_usage_items_period ON plan_usage_items (user_id, period, kind);`,
+    `CREATE INDEX IF NOT EXISTS idx_plan_usage_items_item ON plan_usage_items (item_id);`,
 
     // Chats: the user's conversations with the agent on the web (chat panel
     // on Tarefas / Notas, Chats page), recorded by /api/ai/chat. `mode` +

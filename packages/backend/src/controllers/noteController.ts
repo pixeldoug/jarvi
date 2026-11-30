@@ -417,7 +417,7 @@ export const createNoteTranscription = async (req: Request, res: Response): Prom
       return;
     }
     if (firstSegment) {
-      recordFreeUsage(ctx.userId, 'recording').catch((err) => console.error('[plan] failed to record usage:', err));
+      void recordFreeUsage(ctx.userId, 'recording', [ctx.noteId]);
     }
     res.status(201).json({ segment });
   } catch (error) {
@@ -483,9 +483,8 @@ export const createNoteTasks = async (req: Request, res: Response): Promise<void
       sendNoteError(req, res, 404, 'not_found');
       return;
     }
-    if (newTasks > 0) {
-      recordFreeUsage(ctx.userId, 'task', newTasks).catch((err) => console.error('[plan] failed to record usage:', err));
-    }
+    const createdIds = tasks.filter((task) => task.status === 'created' && task.id).map((task) => task.id as string);
+    if (createdIds.length > 0) void recordFreeUsage(ctx.userId, 'task', createdIds);
     res.status(201).json({ tasks });
   } catch (error) {
     console.error('Error creating tasks from note:', error);

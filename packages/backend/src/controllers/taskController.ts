@@ -12,6 +12,7 @@ import {
 import { RecurrenceType } from '../types/recurrence';
 import { recordTaskCreated } from '../services/taskTelemetry';
 import { sendError } from '../i18n/http';
+import { releaseUsage } from '../services/planService';
 
 const VALID_RECURRENCE_TYPES: RecurrenceType[] = [
   'none',
@@ -539,6 +540,8 @@ export const deleteTask = async (
       await db.run('DELETE FROM tasks WHERE id = ? AND user_id = ?', [id, userId]);
     }
 
+    // Grátis: a task created this month gives its slot back.
+    await releaseUsage(['task'], [id]);
     res.status(204).send();
   } catch (error) {
     console.error('Error deleting task:', error);

@@ -231,10 +231,15 @@ export function requirePro(feature: ProFeature) {
 }
 
 /**
- * Grátis monthly limit for something created by this request. Counted only
- * when the request succeeds (2xx), so a failed create costs nothing.
+ * Grátis monthly limit for something created by this request. The created
+ * item takes a slot only when the request succeeds (2xx), so a failed create
+ * costs nothing; `idOf` reads its id from the JSON response (default `id`).
  */
-export function enforceQuota(kind: UsageKind) {
+export function enforceQuota(
+  kind: UsageKind,
+  idOf: (body: unknown) => string | null | undefined = (body) =>
+    body && typeof body === 'object' ? ((body as { id?: unknown }).id as string | undefined) : undefined,
+) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = req.user?.id;
@@ -248,9 +253,16 @@ export function enforceQuota(kind: UsageKind) {
         return;
       }
       if (check.plan === 'free') {
+        let createdId: string | null = null;
+        const json = res.json.bind(res);
+        res.json = (body: unknown) => {
+          const id = idOf(body);
+          if (typeof id === 'string' && id) createdId = id;
+          return json(body);
+        };
         res.on('finish', () => {
-          if (res.statusCode >= 200 && res.statusCode < 300) {
-            recordUsage(userId, kind).catch((err) => console.error('[plan] failed to record usage:', err));
+          if (res.statusCode >= 200 && res.statusCode < 300 && createdId) {
+            recordUsage(userId, kind, [createdId]).catch((err) => console.error('[plan] failed to record usage:', err));
           }
         });
       }

@@ -25,7 +25,7 @@ import {
 } from '../../gmailService';
 import { analyzeEmails } from '../../gmailAnalysisService';
 import { persistMemory } from './memory';
-import { checkQuota, FREE_LIMITS, isProUser, recordFreeUsage } from '../../planService';
+import { checkQuota, FREE_LIMITS, isProUser, recordFreeUsage, releaseUsage } from '../../planService';
 import { mergeAgentDescriptionUpdate } from './taskDescriptionMerge';
 import { isRemovalRequested } from './descriptionHistory';
 import { keepTaskDescriptionVersion } from '../../taskDescriptionVersionService';
@@ -1297,6 +1297,7 @@ async function executeDeleteTask(
       ctx.userId,
     ]);
   }
+  await releaseUsage(['task'], [taskId]);
   return {
     success: true,
     data: { id: taskId, title: existing.title, deleted: true },
@@ -1883,8 +1884,9 @@ async function executeCreateTaskWithinPlan(
     };
   }
   const result = await executeCreateTask(args, ctx, profile);
-  if (result.success && check.plan === 'free') {
-    await recordFreeUsage(ctx.userId, 'task').catch((err) => console.error('[plan] failed to record usage:', err));
+  const createdId = result.entity?.type === 'task' ? result.entity.id : undefined;
+  if (result.success && check.plan === 'free' && createdId && !result.data?.pending) {
+    await recordFreeUsage(ctx.userId, 'task', [createdId]);
   }
   return result;
 }

@@ -308,13 +308,17 @@ const errors = {
     titleRequired: 'Título é obrigatório.',
   },
   plans: {
-    limit_task: 'O plano Grátis permite {{limit}} tarefas novas por mês.',
-    limit_note: 'O plano Grátis permite {{limit}} notas novas por mês.',
-    limit_recording: 'O plano Grátis permite {{limit}} gravações por mês.',
-    limit_conversation: 'O plano Grátis permite {{limit}} conversas com a Jarvi por mês.',
+    limit_task:
+      'O plano Grátis permite {{limit}} tarefas novas por mês. Exclua uma tarefa criada neste mês para liberar espaço, ou assine o Pro.',
+    limit_note:
+      'O plano Grátis permite {{limit}} notas novas por mês. Exclua uma nota criada neste mês para liberar espaço, ou assine o Pro.',
+    limit_recording:
+      'O plano Grátis permite {{limit}} gravações por mês. Exclua uma nota gravada neste mês para liberar espaço, ou assine o Pro.',
+    limit_conversation:
+      'O plano Grátis permite {{limit}} conversas com a Jarvi por mês. Apague uma conversa deste mês em Chats para liberar espaço, ou assine o Pro.',
     proRequired: 'Este recurso é do plano Pro.',
     agentTaskLimit:
-      'O plano Grátis permite {{limit}} tarefas novas por mês e o limite deste mês acabou. Avise o usuário com gentileza, sem criar a tarefa, e diga que ele pode assinar o Pro (sem limite) ou esperar o próximo mês.',
+      'O plano Grátis permite {{limit}} tarefas novas por mês e o limite deste mês acabou. Avise o usuário com gentileza, sem criar a tarefa: ele pode excluir uma tarefa criada neste mês para liberar espaço, assinar o Pro (sem limite) ou esperar o próximo mês.',
     assistantsProRequired:
       'Usar a Jarvi pelo ChatGPT ou pelo Claude faz parte do plano Pro. A pessoa continua usando a Jarvi de graça no app e pode assinar o Pro em app.jarvi.life.',
   },

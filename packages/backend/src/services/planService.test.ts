@@ -12,6 +12,7 @@ import {
   getUserPlan,
   planLimitBody,
   recordFreeUsage,
+  releaseUsage,
   usagePeriod,
   usageResetsAt,
 } from './planService';
@@ -58,7 +59,7 @@ describe('planService', () => {
   it('lets Grátis create up to the limit, then refuses', async () => {
     for (let i = 0; i < FREE_LIMITS.note; i += 1) {
       assert.equal((await checkQuota('none', 'note')).allowed, true);
-      await recordFreeUsage('none', 'note');
+      await recordFreeUsage('none', 'note', [`note-${i}`]);
     }
     const check = await checkQuota('none', 'note');
     assert.equal(check.allowed, false);
@@ -67,17 +68,29 @@ describe('planService', () => {
   });
 
   it('checks a batch against what is left', async () => {
-    await recordFreeUsage('expired', 'task', 13);
+    await recordFreeUsage('expired', 'task', Array.from({ length: 13 }, (_, i) => `task-${i}`));
     assert.equal((await checkQuota('expired', 'task', 2)).allowed, true);
     assert.equal((await checkQuota('expired', 'task', 3)).allowed, false);
   });
 
   it('never limits nor counts Pro', async () => {
-    await recordFreeUsage('paid', 'conversation', 50);
+    await recordFreeUsage('paid', 'conversation', ['chat-1', 'chat-2']);
     assert.equal((await getUsage('paid')).conversation, 0);
     const check = await checkQuota('paid', 'conversation', 100);
     assert.equal(check.allowed, true);
     assert.equal(check.limit, null);
+  });
+
+  it('counts an item once, and gives its slot back when it is deleted', async () => {
+    await recordFreeUsage('canceled', 'note', ['n1', 'n2']);
+    await recordFreeUsage('canceled', 'note', ['n1']);
+    assert.equal((await getUsage('canceled')).note, 2);
+    for (const id of ['n3', 'n4', 'n5']) await recordFreeUsage('canceled', 'note', [id]);
+    assert.equal((await checkQuota('canceled', 'note')).allowed, false);
+
+    await releaseUsage(['note', 'recording'], ['n2']);
+    assert.equal((await getUsage('canceled')).note, 4);
+    assert.equal((await checkQuota('canceled', 'note')).allowed, true);
   });
 
   it('counts per calendar month in UTC', () => {

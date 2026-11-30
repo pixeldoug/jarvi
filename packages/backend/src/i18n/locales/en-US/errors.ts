@@ -301,13 +301,17 @@ const errors = {
     titleRequired: 'Title is required.',
   },
   plans: {
-    limit_task: 'The Free plan includes {{limit}} new tasks per month.',
-    limit_note: 'The Free plan includes {{limit}} new notes per month.',
-    limit_recording: 'The Free plan includes {{limit}} recordings per month.',
-    limit_conversation: 'The Free plan includes {{limit}} conversations with Jarvi per month.',
+    limit_task:
+      'The Free plan includes {{limit}} new tasks per month. Delete a task created this month to free up space, or subscribe to Pro.',
+    limit_note:
+      'The Free plan includes {{limit}} new notes per month. Delete a note created this month to free up space, or subscribe to Pro.',
+    limit_recording:
+      'The Free plan includes {{limit}} recordings per month. Delete a note recorded this month to free up space, or subscribe to Pro.',
+    limit_conversation:
+      'The Free plan includes {{limit}} conversations with Jarvi per month. Delete a conversation from this month in Chats to free up space, or subscribe to Pro.',
     proRequired: 'This feature is part of the Pro plan.',
     agentTaskLimit:
-      "The Free plan includes {{limit}} new tasks per month and this month's limit is used up. Tell the user kindly, without creating the task, that they can subscribe to Pro (no limit) or wait for next month.",
+      "The Free plan includes {{limit}} new tasks per month and this month's limit is used up. Tell the user kindly, without creating the task: they can delete a task created this month to free up space, subscribe to Pro (no limit), or wait for next month.",
     assistantsProRequired:
       'Using Jarvi from ChatGPT or Claude is part of the Pro plan. The person can keep using Jarvi for free in the app and subscribe to Pro at app.jarvi.life.',
   },

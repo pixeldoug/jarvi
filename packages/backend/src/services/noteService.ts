@@ -59,6 +59,7 @@ import {
   type AiTelemetryOptions,
 } from './openaiService';
 import { emitTaskEvent, insertTask } from './taskInsert';
+import { releaseUsage } from './planService';
 
 // ---------------------------------------------------------------------------
 // API types (mirrored by packages/web/src/lib/notesApi.ts)
@@ -726,6 +727,9 @@ export async function deleteNote(noteId: string): Promise<void> {
     await db.run('DELETE FROM note_shares WHERE note_id = ?', [noteId]);
     await db.run('DELETE FROM notes WHERE id = ?', [noteId]);
   }
+
+  // Grátis: the note (and its recording) give their slots back.
+  await releaseUsage(['note', 'recording'], [noteId]);
 
   // Open task lists drop the link to the note.
   for (const { user_id: userId } of taskOwners) emitTaskEvent(userId, 'task:changed', 'notes');

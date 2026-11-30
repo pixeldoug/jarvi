@@ -21,6 +21,17 @@ export type UpgradeReason =
 /** Event the API client and the chat stream fire on a plan refusal. */
 export const PLAN_EVENT = 'jarvi:plan_required';
 
+/** When the API last refused a request for the plan (see planRefusedRecently). */
+let lastPlanRefusalAt = 0;
+
+/**
+ * The API refused a request for the plan a moment ago: the upgrade dialog
+ * explains it, so callers' generic error toasts are skipped.
+ */
+export function planRefusedRecently(windowMs = 2000): boolean {
+  return Date.now() - lastPlanRefusalAt < windowMs;
+}
+
 /** Fires PLAN_EVENT for a plan error body. Returns whether it was one. */
 export function notifyPlanError(status: number, body: unknown): boolean {
   if (status !== 403 || typeof body !== 'object' || body === null) return false;
@@ -37,6 +48,7 @@ export function notifyPlanError(status: number, body: unknown): boolean {
     reason = { type: 'pro', feature: data.feature as ProFeature };
   }
   if (!reason) return false;
+  lastPlanRefusalAt = Date.now();
   window.dispatchEvent(new CustomEvent<UpgradeReason>(PLAN_EVENT, { detail: reason }));
   return true;
 }

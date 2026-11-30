@@ -4,9 +4,11 @@
  * each plan includes; the limits here must match it.
  *
  * - `getUserPlan` says which plan a user is on right now.
- * - Monthly usage is counted in `plan_usage` (one row per user, month and
- *   kind). Counting happens when something is created, so deleting a task
- *   does not give the slot back.
+ * - Monthly usage is counted per item in `plan_usage_items`: each task, note,
+ *   recording (a note's audio) or conversation a Grátis user creates takes a
+ *   slot in the month it was created. Deleting that item gives the slot back
+ *   (`releaseUsage`), so a user at the limit can delete to keep going.
+ *   Items created while on Pro (the trial included) never take a slot.
  * - Months are calendar months in UTC.
  */
 import { getDatabase, getPool, isPostgreSQL } from '../database';
@@ -136,7 +138,7 @@ export function usageResetsAt(date = new Date()): string {
 
 export async function getUsage(userId: string): Promise<Record<UsageKind, number>> {
   const rows = await many<{ kind: string; count: number | string }>(
-    'SELECT kind, count FROM plan_usage WHERE user_id = $1 AND period = $2',
+    'SELECT kind, COUNT(*) AS count FROM plan_usage_items WHERE user_id = $1 AND period = $2 GROUP BY kind',
     [userId, usagePeriod()],
   );
   const usage = { task: 0, note: 0, recording: 0, conversation: 0 } as Record<UsageKind, number>;
@@ -146,13 +148,35 @@ export async function getUsage(userId: string): Promise<Record<UsageKind, number
   return usage;
 }
 
-export async function recordUsage(userId: string, kind: UsageKind, amount = 1): Promise<void> {
-  if (amount <= 0) return;
-  await exec(
-    `INSERT INTO plan_usage (user_id, period, kind, count) VALUES ($1, $2, $3, $4)
-     ON CONFLICT (user_id, period, kind) DO UPDATE SET count = plan_usage.count + excluded.count`,
-    [userId, usagePeriod(), kind, amount],
-  );
+/** Takes a slot for each item (an item already counted is left as it is). */
+export async function recordUsage(userId: string, kind: UsageKind, itemIds: string[]): Promise<void> {
+  const ids = [...new Set(itemIds.filter(Boolean))];
+  for (const id of ids) {
+    await exec(
+      `INSERT INTO plan_usage_items (user_id, kind, item_id, period, created_at) VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT DO NOTHING`,
+      [userId, kind, id, usagePeriod(), new Date().toISOString()],
+    );
+  }
+}
+
+/**
+ * Gives back the slots of deleted items (whoever owned them; ids are unique).
+ * Call it after a task, note or conversation is deleted. Never throws.
+ */
+export async function releaseUsage(kinds: UsageKind[], itemIds: string[]): Promise<void> {
+  const ids = [...new Set(itemIds.filter(Boolean))];
+  if (ids.length === 0 || kinds.length === 0) return;
+  try {
+    const kindList = kinds.map((_, i) => `$${i + 1}`).join(', ');
+    const idList = ids.map((_, i) => `$${kinds.length + i + 1}`).join(', ');
+    await exec(`DELETE FROM plan_usage_items WHERE kind IN (${kindList}) AND item_id IN (${idList})`, [
+      ...kinds,
+      ...ids,
+    ]);
+  } catch (err) {
+    console.error('[plan] failed to release usage:', err);
+  }
 }
 
 export interface QuotaCheck {
@@ -172,10 +196,14 @@ export async function checkQuota(userId: string, kind: UsageKind, amount = 1): P
   return { allowed: used + amount <= limit, plan, used, limit };
 }
 
-/** Counts `amount` of `kind` for a Grátis user (Pro is not counted). */
-export async function recordFreeUsage(userId: string, kind: UsageKind, amount = 1): Promise<void> {
-  if ((await getUserPlan(userId)).plan === 'pro') return;
-  await recordUsage(userId, kind, amount);
+/** Takes a slot per item for a Grátis user (Pro is not counted). Never throws. */
+export async function recordFreeUsage(userId: string, kind: UsageKind, itemIds: string[]): Promise<void> {
+  try {
+    if ((await getUserPlan(userId)).plan === 'pro') return;
+    await recordUsage(userId, kind, itemIds);
+  } catch (err) {
+    console.error('[plan] failed to record usage:', err);
+  }
 }
 
 // ---------------------------------------------------------------------------

@@ -196,7 +196,6 @@ export const handleChat = async (req: Request, res: Response): Promise<void> => 
       res.status(403).json(planLimitBody('conversation', check, req.locale));
       return;
     }
-    recordFreeUsage(userId, 'conversation').catch((err) => console.error('[plan] failed to record usage:', err));
   }
 
   // Chats: store the turn (a conversation starts with its first message).
@@ -217,6 +216,7 @@ export const handleChat = async (req: Request, res: Response): Promise<void> => 
   } catch (err) {
     console.error('[chats] failed to record the turn:', err);
   }
+  if (startsConversation && recorder) void recordFreeUsage(userId, 'conversation', [recorder.conversationId]);
 
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
