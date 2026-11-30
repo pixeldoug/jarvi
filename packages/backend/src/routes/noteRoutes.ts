@@ -1,7 +1,7 @@
 import { Router, Request } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { authenticateToken } from '../middleware/auth';
-import { requireActiveSubscription } from '../middleware/requireSubscription';
+import { enforceQuota } from '../middleware/requireSubscription';
 import {
   createNote,
   createNoteSummary,
@@ -18,9 +18,8 @@ import {
 
 const router = Router();
 
-// Todas as rotas de notas requerem autenticação e assinatura ativa
+// Todas as rotas de notas requerem autenticação (o Grátis conta notas e gravações)
 router.use(authenticateToken);
-router.use(requireActiveSubscription);
 
 // Per-user limits for the OpenAI-backed routes. They run after
 // authenticateToken, so `req.user` is set (unlike the IP-keyed aiLimiter).
@@ -67,7 +66,7 @@ const tasksLimiter = rateLimit({
 });
 
 // Rotas CRUD para notas
-router.post('/', createNote);
+router.post('/', enforceQuota('note'), createNote);
 router.get('/', getNotes);
 // `GET /api/notes/shared` belongs to noteShareRoutes (mounted later on /api).
 router.get(

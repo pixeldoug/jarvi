@@ -16,7 +16,7 @@ import {
 import { createTaskFromVoice } from '../controllers/watchVoiceController';
 import { getWatchTasks } from '../controllers/watchTasksController';
 import { authenticateToken } from '../middleware/auth';
-import { requireActiveSubscription } from '../middleware/requireSubscription';
+import { enforceQuota, requirePro } from '../middleware/requireSubscription';
 import subTaskRouter from './subTaskRoutes';
 import reminderRouter from './reminderRoutes';
 
@@ -33,24 +33,23 @@ const voiceLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-// Task routes (all require authentication + active subscription)
-router.post('/', authenticateToken, requireActiveSubscription, createTask);
-router.post('/voice', authenticateToken, requireActiveSubscription, voiceLimiter, createTaskFromVoice);
-router.get('/', authenticateToken, requireActiveSubscription, getTasks);
+// Task routes (authenticated; Grátis counts new tasks, the watch is Pro)
+router.post('/', authenticateToken, enforceQuota('task'), createTask);
+router.post('/voice', authenticateToken, requirePro('watch'), voiceLimiter, createTaskFromVoice);
+router.get('/', authenticateToken, getTasks);
 // Apple Watch list: only overdue + today, only the fields it shows.
-router.get('/watch', authenticateToken, requireActiveSubscription, getWatchTasks);
-router.patch('/completion', authenticateToken, requireActiveSubscription, setTasksCompletion);
-router.patch('/order', authenticateToken, requireActiveSubscription, setTasksOrder);
-router.put('/:id', authenticateToken, requireActiveSubscription, updateTask);
-router.delete('/:id', authenticateToken, requireActiveSubscription, deleteTask);
-router.patch('/:id/toggle', authenticateToken, requireActiveSubscription, toggleTaskCompletion);
+router.get('/watch', authenticateToken, requirePro('watch'), getWatchTasks);
+router.patch('/completion', authenticateToken, setTasksCompletion);
+router.patch('/order', authenticateToken, setTasksOrder);
+router.put('/:id', authenticateToken, updateTask);
+router.delete('/:id', authenticateToken, deleteTask);
+router.patch('/:id/toggle', authenticateToken, toggleTaskCompletion);
 
 // What the description said before each AI change, and going back to it
-router.get('/:id/description-versions', authenticateToken, requireActiveSubscription, getTaskDescriptionVersions);
+router.get('/:id/description-versions', authenticateToken, getTaskDescriptionVersions);
 router.post(
   '/:id/description-versions/:versionId/restore',
   authenticateToken,
-  requireActiveSubscription,
   restoreTaskDescription,
 );
 

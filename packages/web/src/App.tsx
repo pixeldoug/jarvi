@@ -20,7 +20,7 @@ import { Layout } from './components/layout';
 import { Login } from './pages/Login';
 import { EmailLogin } from './pages/Login/EmailLogin';
 import { OAuthConsentPage } from './pages/OAuthConsent';
-import { TrialExpiredGate } from './components/features/subscription/TrialExpiredGate/TrialExpiredGate';
+import { UpgradeDialog } from './components/features/subscription/UpgradeDialog/UpgradeDialog';
 
 // Lazy load pages
 const VerifyPendingPage = lazy(() => import('./pages/VerifyPending'));
@@ -49,7 +49,7 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
   return (
     <>
       {children}
-      <TrialExpiredGate />
+      <UpgradeDialog />
     </>
   );
 };

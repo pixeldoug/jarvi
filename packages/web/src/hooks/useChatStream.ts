@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef } from 'react';
+import { notifyPlanError } from '../lib/plans';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../contexts/AuthContext';
 import { resolveChatChoiceArtifact } from '../lib/chatChoicePrompts';
@@ -466,6 +467,19 @@ export function useChatStream(
       });
 
       if (!response.ok || !response.body) {
+        // Grátis: the month's conversations are used up — the upgrade dialog
+        // opens and the reply says why.
+        if (response.status === 403) {
+          const body = await response.json().catch(() => null);
+          if (notifyPlanError(response.status, body)) {
+            const message =
+              (body as { message?: string } | null)?.message ?? 'Esse recurso é do plano Pro.';
+            setMessages((prev) =>
+              prev.map((m) => (m.id === assistantId ? { ...m, content: message } : m)),
+            );
+            return;
+          }
+        }
         throw new Error(`HTTP ${response.status}`);
       }
 

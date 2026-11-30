@@ -29,6 +29,7 @@ import { getDatabase, getPool, isPostgreSQL } from '../database';
 import { getDateTimeForTimezone, getWeekdayNamePt } from './agent/core/time';
 import { classifySummaryMoment, parseDailySummaryTime } from './dailySummaryService';
 import { sendWeeklyPlanningMessage } from './whatsappService';
+import { isProUser } from './planService';
 
 const FALLBACK_TIMEZONE = 'America/Sao_Paulo';
 export const DEFAULT_WEEKLY_PLANNING_TIME = '19:00';
@@ -332,6 +333,8 @@ export async function processDueWeeklyPlanning(now: Date = new Date()): Promise<
 
     const moment = forceNow ? 'due' : classifySummaryMoment(sendTime, hourMinute, MAX_DELAY_MINUTES);
     if (moment === 'not_yet') continue;
+    // Sent by WhatsApp, which is Pro.
+    if (!(await isProUser(user.id))) continue;
 
     const weekStart = weekStartSunday(isoDate);
     const deliveryId = await claimDelivery(user.id, weekStart);

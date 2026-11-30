@@ -4,10 +4,11 @@
     "monthly": "Mensal",
     "annual": "Anual",
     "lifetime": "Vitalício",
-    "trialDays_one": "Teste: {{count}} dia",
-    "trialDays_other": "Teste: {{count}} dias",
+    "trialDays_one": "Pro: {{count}} dia de teste",
+    "trialDays_other": "Pro: {{count}} dias de teste",
     "pastDue": "Pagamento pendente",
-    "none": "Sem plano"
+    "none": "Sem plano",
+    "free": "Grátis"
   },
   "trialExpired": {
     "title": "Seu teste grátis terminou",

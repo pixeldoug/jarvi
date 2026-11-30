@@ -1,3 +1,5 @@
+import { notifyPlanError } from './plans';
+
 const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
 
 export class ApiError extends Error {
@@ -46,6 +48,8 @@ async function request<T>(
     ) {
       window.dispatchEvent(new CustomEvent('jarvi:subscription_required'));
     }
+    // Grátis limit or a Pro-only feature: the upgrade dialog opens.
+    notifyPlanError(response.status, body);
     throw new ApiError(response.status, body);
   }
 

@@ -16,7 +16,6 @@ import { TaskDatePicker, PriorityPicker, CategoryPicker, FrequencyPicker, Remind
 import { useCategories, type Category } from '../../../contexts/CategoryContext';
 import { useMergedTaskCategories } from '../../../hooks/useMergedTaskCategories';
 import { useKeyboardOffset } from '../../../hooks/useKeyboardOffset';
-import { useSubscription } from '../../../contexts/SubscriptionContext';
 import type { ChatAttachment } from '../../../hooks/useChatStream';
 import {
   MAX_CHAT_ATTACHMENTS,
@@ -96,7 +95,6 @@ export function ControlBar({
 }: ControlBarProps) {
   const { createCategory } = useCategories();
   const mergedTaskCategories = useMergedTaskCategories();
-  const { trialExpired } = useSubscription();
 
   // Keep the bar above the virtual keyboard on mobile (see hook docs)
   useKeyboardOffset();
@@ -155,7 +153,6 @@ export function ControlBar({
   const reminderChipRef = useRef<HTMLDivElement>(null);
 
   const handleSwitchToTask = useCallback(() => {
-    if (trialExpired) return;
     setMode('task');
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -267,11 +264,11 @@ export function ControlBar({
   // ── Prompt handlers ──────────────────────────────────────────────────────────
 
   const addPromptFiles = useCallback(async (files: File[]) => {
-    if (!files.length || trialExpired) return;
+    if (!files.length) return;
     const prepared = await filesToPendingAttachments(files);
     if (!prepared.length) return;
     setPromptAttachments((prev) => [...prev, ...prepared].slice(0, MAX_CHAT_ATTACHMENTS));
-  }, [trialExpired]);
+  }, []);
 
   const handleRemovePromptAttachment = useCallback((id: string) => {
     setPromptAttachments((prev) => prev.filter((a) => a.id !== id));
@@ -296,10 +293,9 @@ export function ControlBar({
   );
 
   const handlePromptDragOver = useCallback((e: DragEvent<HTMLDivElement>) => {
-    if (trialExpired) return;
     e.preventDefault();
     setIsDraggingPrompt(true);
-  }, [trialExpired]);
+  }, []);
 
   const handlePromptDragLeave = useCallback((e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -319,7 +315,6 @@ export function ControlBar({
   );
 
   const handlePromptSubmit = () => {
-    if (trialExpired) return;
     const text = promptText.trim();
     const payload = toChatAttachmentPayload(promptAttachments);
     if (onSubmitPrompt && (text || payload.length > 0)) {
@@ -342,7 +337,7 @@ export function ControlBar({
   // ── Task creation handlers ────────────────────────────────────────────────────
 
   const handleSubmitTask = async () => {
-    if (!title.trim() || trialExpired) return;
+    if (!title.trim()) return;
 
     let formattedDueDate: string | undefined;
     if (dueDate) {
@@ -451,7 +446,7 @@ export function ControlBar({
     }
   };
 
-  const isSubmitDisabled = !title.trim() || trialExpired;
+  const isSubmitDisabled = !title.trim();
 
   // ── Toggle group ─────────────────────────────────────────────────────────────
 
@@ -476,7 +471,7 @@ export function ControlBar({
             onClick={mode === 'prompt' ? handleSwitchToTask : undefined}
             aria-label="Criar tarefa"
             aria-pressed={mode === 'task'}
-            disabled={!onCreateTask || trialExpired}
+            disabled={!onCreateTask}
             icon={<PencilSimple weight={mode === 'task' ? 'fill' : 'regular'} size={18} />}
           />
         </>
@@ -715,7 +710,6 @@ export function ControlBar({
                 onPaste={handlePromptPaste}
                 placeholder={placeholder}
                 className={styles.promptInput}
-                disabled={trialExpired}
               />
 
               <div className={styles.promptActionsLeft}>
@@ -724,7 +718,7 @@ export function ControlBar({
                   className={styles.attachButton}
                   onClick={() => promptFileInputRef.current?.click()}
                   aria-label="Anexar arquivo"
-                  disabled={trialExpired || promptAttachments.length >= MAX_CHAT_ATTACHMENTS}
+                  disabled={promptAttachments.length >= MAX_CHAT_ATTACHMENTS}
                 >
                   <Paperclip size={20} />
                 </button>
@@ -737,7 +731,6 @@ export function ControlBar({
                 className={styles.sendButton}
                 onClick={handlePromptSubmit}
                 aria-label="Enviar"
-                disabled={trialExpired}
               >
                 <PaperPlaneTilt weight="fill" size={20} />
               </button>

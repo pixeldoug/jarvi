@@ -14,6 +14,7 @@ import {
   getUserProfile,
   triggerMemoryReconciliation,
 } from '../core/memory';
+import { isProUser } from '../../planService';
 import { buildSystemPrompt, buildTaskFocusedPrompt, buildWebExtras } from '../core/prompt';
 import { runAgent, isContextTooLargeError, isRateLimitError, isRequestTooLargeError } from '../core/runAgent';
 import { parseTaskDescription, type TaskImageAttachment } from '../core/taskDescription';
@@ -159,16 +160,17 @@ export async function streamChat(
   try {
     onEvent({ type: 'status', message: 'Preparando contexto…' });
 
-    const profileData = await getUserProfile(userId);
+    const [profileData, pro] = await Promise.all([getUserProfile(userId), isProUser(userId)]);
     const {
       timezone,
       preferredName,
       email,
       subscriptionStatus,
-      memory,
       onboardingJourneyPending,
       whatsappVerified,
     } = profileData;
+    // Memória is Pro: on Grátis the agent neither reads nor learns it.
+    const memory = pro ? profileData.memory : '';
 
     // Entrega 1 — resolved per user so the rollout can start with internal
     // accounts only (see core/flags.ts). Off → legacy path: same prompts,
@@ -193,7 +195,7 @@ export async function streamChat(
     // never hit those touchpoints. The current turn always proceeds with
     // whatever `memory` was already loaded above, even if a reconciliation
     // is now running in the background.
-    if (profile.enableMemoryReconciliation) {
+    if (pro && profile.enableMemoryReconciliation) {
       triggerMemoryReconciliation(userId);
     }
 
@@ -387,7 +389,7 @@ export async function streamChat(
     onEvent({ type: 'done' });
 
     const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user')?.content;
-    if (lastUserMsg) {
+    if (pro && lastUserMsg) {
       extractMemoryPostResponse(userId, lastUserMsg, memory).catch((err) => {
         console.error('[Web Memory extraction] failed:', err);
       });

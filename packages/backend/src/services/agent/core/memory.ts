@@ -16,6 +16,7 @@ import { getPostHogClient } from '../../posthogService';
 import { getDateTimeForTimezone } from './time';
 import { getUserAllTasks } from './tasks';
 import { chatCompletionsSamplingParams, getMemoryModel } from './models';
+import { isProUser } from '../../planService';
 
 const FALLBACK_TIMEZONE = 'America/Sao_Paulo';
 
@@ -398,6 +399,8 @@ Regras:
 export function triggerMemoryReconciliation(userId: string): void {
   void (async () => {
     try {
+      // Memória is Pro; a Grátis user's memory is left as it was.
+      if (!(await isProUser(userId))) return;
       const claimed = await tryClaimReconciliation(userId);
       if (!claimed) return;
 

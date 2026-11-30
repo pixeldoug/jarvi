@@ -6,7 +6,13 @@ import {
   MAX_ATTACHMENTS,
 } from '../services/chatAttachmentService';
 import type { AgentPendingQuestionRef } from '../services/agent/core/types';
-import { beginChatTurn, toAttachmentNames, type ChatTurnRecorder } from '../services/chatHistoryService';
+import {
+  beginChatTurn,
+  conversationExists,
+  toAttachmentNames,
+  type ChatTurnRecorder,
+} from '../services/chatHistoryService';
+import { checkQuota, planLimitBody, recordFreeUsage } from '../services/planService';
 import { buildNoteChatContext, getNoteAccess, getUserTimezone } from '../services/noteService';
 import {
   isTextRewriteAction,
@@ -175,6 +181,18 @@ export const handleChat = async (req: Request, res: Response): Promise<void> => 
       res.status(500).json({ error: 'Failed to load note' });
       return;
     }
+  }
+
+  // Grátis: a new conversation counts toward the month's limit. Checked
+  // before the SSE headers, so the web gets a plain JSON error.
+  const startsConversation = !(await conversationExists(conversationId, userId));
+  if (startsConversation) {
+    const check = await checkQuota(userId, 'conversation');
+    if (!check.allowed) {
+      res.status(403).json(planLimitBody('conversation', check));
+      return;
+    }
+    recordFreeUsage(userId, 'conversation').catch((err) => console.error('[plan] failed to record usage:', err));
   }
 
   // Chats: store the turn (a conversation starts with its first message).

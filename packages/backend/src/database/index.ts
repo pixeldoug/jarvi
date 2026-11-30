@@ -281,6 +281,17 @@ const createTables = async (): Promise<void> => {
       PRIMARY KEY (note_id, wording)
     );`,
 
+    // Plans: what a Grátis user created this month (period = 'YYYY-MM', UTC),
+    // counted when it is created so a delete does not give the slot back.
+    // See planService.
+    `CREATE TABLE IF NOT EXISTS plan_usage (
+      user_id TEXT NOT NULL,
+      period TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      count INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (user_id, period, kind)
+    );`,
+
     // Chats: the user's conversations with the agent on the web (chat panel
     // on Tarefas / Notas, Chats page), recorded by /api/ai/chat. `mode` +
     // task_id / note_id: the context of the latest turn. See chatHistoryService.

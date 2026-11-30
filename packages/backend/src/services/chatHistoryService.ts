@@ -468,6 +468,14 @@ export interface ChatTurnRecorder {
   ): Promise<string | null>;
 }
 
+/** Whether this turn continues one of the user's conversations (else it starts one). */
+export async function conversationExists(id: unknown, userId: string): Promise<boolean> {
+  if (typeof id !== 'string' || !id || id.length > CHAT_ID_MAX_LENGTH) return false;
+  return Boolean(
+    await one<{ id: string }>('SELECT id FROM chat_conversations WHERE id = $1 AND user_id = $2', [id, userId]),
+  );
+}
+
 /**
  * Stores the turn's user message (creating the conversation on its first
  * message) and returns the recorder for the reply.

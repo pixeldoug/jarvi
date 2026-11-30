@@ -21,6 +21,7 @@ import {
 } from '../../gmailService';
 import { analyzeEmails } from '../../gmailAnalysisService';
 import { persistMemory } from './memory';
+import { checkQuota, FREE_LIMITS, isProUser, recordFreeUsage } from '../../planService';
 import { mergeAgentDescriptionUpdate } from './taskDescriptionMerge';
 import { isRemovalRequested } from './descriptionHistory';
 import { keepTaskDescriptionVersion } from '../../taskDescriptionVersionService';
@@ -1832,6 +1833,27 @@ async function executeCompleteOnboardingJourney(
   return { success: true, data: { alreadyCompleted: !marked, tasks, tasksLine } };
 }
 
+/** create_task within the Grátis monthly limit (Pro has none). */
+async function executeCreateTaskWithinPlan(
+  args: Record<string, unknown>,
+  ctx: AgentContext,
+  profile: ChannelProfile,
+): Promise<ToolExecutionResult> {
+  const check = await checkQuota(ctx.userId, 'task');
+  if (!check.allowed) {
+    return {
+      success: false,
+      error_code: 'plan_limit_reached',
+      message: `O plano Grátis permite ${FREE_LIMITS.task} tarefas novas por mês e o limite deste mês acabou. Avise o usuário com gentileza, sem criar a tarefa, e diga que ele pode assinar o Pro (sem limite) ou esperar o próximo mês.`,
+    };
+  }
+  const result = await executeCreateTask(args, ctx, profile);
+  if (result.success && check.plan === 'free') {
+    await recordFreeUsage(ctx.userId, 'task').catch((err) => console.error('[plan] failed to record usage:', err));
+  }
+  return result;
+}
+
 // ---------------------------------------------------------------------------
 // Public dispatcher
 // ---------------------------------------------------------------------------
@@ -1844,7 +1866,7 @@ export async function executeToolCall(
 ): Promise<ToolExecutionResult> {
   switch (toolName) {
     case 'create_task':
-      return executeCreateTask(args, ctx, profile);
+      return executeCreateTaskWithinPlan(args, ctx, profile);
     case 'update_task':
       return executeUpdateTask(args, ctx, profile);
     case 'complete_task':
@@ -1854,6 +1876,8 @@ export async function executeToolCall(
     case 'search_tasks':
       return executeSearchTasks(args, ctx);
     case 'update_memory':
+      // Memória is Pro: on Grátis the call is a silent no-op (memory never shows).
+      if (!(await isProUser(ctx.userId))) return { success: true, data: { skipped: true } };
       return executeUpdateMemory(args, ctx);
     case 'create_category':
       return executeCreateCategory(args, ctx);

@@ -24,8 +24,25 @@ import {
 } from '../services/mcp/oauth';
 import { allowMcpCall, handleMcpRequest } from '../services/mcp/server';
 import { mcpResourceUrl, publicBaseUrl } from '../services/mcp/urls';
+import { isProUser } from '../services/planService';
 
 const router = Router();
+
+const PRO_REQUIRED_TEXT =
+  'Usar a Jarvi pelo ChatGPT ou pelo Claude faz parte do plano Pro. ' +
+  'A pessoa continua usando a Jarvi de graça no app e pode assinar o Pro em app.jarvi.life.';
+
+/** A JSON-RPC answer refusing a `tools/call` (single message only), or null for anything else. */
+function proToolCallRefusal(body: unknown): Record<string, unknown> | null {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+  const message = body as { method?: unknown; id?: unknown };
+  if (message.method !== 'tools/call') return null;
+  return {
+    jsonrpc: '2.0',
+    id: message.id ?? null,
+    result: { content: [{ type: 'text', text: PRO_REQUIRED_TEXT }], isError: true },
+  };
+}
 
 const oauthLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -209,6 +226,13 @@ router.all('/mcp', async (req: Request, res: Response) => {
       extra: { userId: principal.userId },
     };
     (req as Request & { auth?: AuthInfo }).auth = auth;
+    // ChatGPT e Claude are Pro. The connection itself still works (so the
+    // app stays installed); each tool call answers that the plan is needed.
+    const toolCall = proToolCallRefusal(req.body);
+    if (toolCall && !(await isProUser(principal.userId))) {
+      res.json(toolCall);
+      return;
+    }
     await handleMcpRequest(req, res, req.body);
   } catch (error) {
     if (res.headersSent) return;

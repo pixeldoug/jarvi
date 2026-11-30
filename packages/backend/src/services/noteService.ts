@@ -1350,6 +1350,11 @@ function noteReferenceDay(noteDate: string | null, createdAt: unknown, timezone:
  * (`taskId`, with their task's completion), not only by the client. `null`
  * when the note no longer exists.
  */
+/** Whether the note has any transcribed audio yet (Grátis counts a recording on its first segment). */
+export async function noteHasTranscript(noteId: string): Promise<boolean> {
+  return Boolean(await one<{ found: number }>('SELECT 1 AS found FROM note_transcript_segments WHERE note_id = $1 LIMIT 1', [noteId]));
+}
+
 export async function createTasksFromNote(
   noteId: string,
   userId: string,

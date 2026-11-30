@@ -19,6 +19,7 @@ import {
   parseWeeklyPlanningTime,
   updateWeeklyPlanningSettings,
 } from '../services/weeklyPlanningService';
+import { isProUser } from '../services/planService';
 
 // Helper to generate secure token
 const generateSecureToken = (): string => {
@@ -596,6 +597,12 @@ router.post('/whatsapp-promo/impression', authenticateToken, async (req: Request
 
     if (!user) {
       res.status(404).json({ error: 'Usuário não encontrado' });
+      return;
+    }
+
+    // Tarefas pelo WhatsApp are Pro: no promo for Grátis (and no impression recorded).
+    if (!(await isProUser(userId))) {
+      res.json({ placement: 'hidden' });
       return;
     }
 
@@ -1493,6 +1500,7 @@ router.delete('/me', authenticateToken, async (req: Request, res: Response) => {
         // Delete chat history (messages first: FK child of conversations)
         await client.query('DELETE FROM chat_messages WHERE user_id = $1', [userId]);
         await client.query('DELETE FROM chat_conversations WHERE user_id = $1', [userId]);
+        await client.query('DELETE FROM plan_usage WHERE user_id = $1', [userId]);
 
         // Delete the kept versions of task descriptions
         await client.query('DELETE FROM task_description_versions WHERE user_id = $1', [userId]);
@@ -1553,6 +1561,7 @@ router.delete('/me', authenticateToken, async (req: Request, res: Response) => {
       await db.run('DELETE FROM notes WHERE user_id = ?', [userId]);
       await db.run('DELETE FROM chat_messages WHERE user_id = ?', [userId]);
       await db.run('DELETE FROM chat_conversations WHERE user_id = ?', [userId]);
+      await db.run('DELETE FROM plan_usage WHERE user_id = ?', [userId]);
       await db.run('DELETE FROM task_description_versions WHERE user_id = ?', [userId]);
       await db.run('DELETE FROM categories WHERE user_id = ?', [userId]);
       await db.run('DELETE FROM lists WHERE user_id = ?', [userId]);

@@ -1,6 +1,15 @@
 import { Request, Response, NextFunction } from 'express';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
 import { syncSubscriptionFromStripe } from '../services/stripeService';
+import {
+  checkQuota,
+  isProUser,
+  planLimitBody,
+  proRequiredBody,
+  recordUsage,
+  type ProFeature,
+  type UsageKind,
+} from '../services/planService';
 
 interface UserWithSubscription {
   id: string;
@@ -183,4 +192,61 @@ async function getUserSubscriptionStatus(
     );
     return result ?? null;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Plans (Grátis / Pro). See planService.
+// ---------------------------------------------------------------------------
+
+/** Pro-only features: Grátis users get 403 `pro_required`. */
+export function requirePro(feature: ProFeature) {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({ error: 'User not authenticated' });
+        return;
+      }
+      if (!(await isProUser(userId))) {
+        res.status(403).json(proRequiredBody(feature));
+        return;
+      }
+      next();
+    } catch (error) {
+      console.error('Plan check error:', error);
+      res.status(500).json({ error: 'Failed to verify plan' });
+    }
+  };
+}
+
+/**
+ * Grátis monthly limit for something created by this request. Counted only
+ * when the request succeeds (2xx), so a failed create costs nothing.
+ */
+export function enforceQuota(kind: UsageKind) {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({ error: 'User not authenticated' });
+        return;
+      }
+      const check = await checkQuota(userId, kind);
+      if (!check.allowed) {
+        res.status(403).json(planLimitBody(kind, check));
+        return;
+      }
+      if (check.plan === 'free') {
+        res.on('finish', () => {
+          if (res.statusCode >= 200 && res.statusCode < 300) {
+            recordUsage(userId, kind).catch((err) => console.error('[plan] failed to record usage:', err));
+          }
+        });
+      }
+      next();
+    } catch (error) {
+      console.error('Plan check error:', error);
+      res.status(500).json({ error: 'Failed to verify plan' });
+    }
+  };
 }

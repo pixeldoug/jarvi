@@ -2,7 +2,6 @@ import { useState, useRef, useEffect, useCallback, useLayoutEffect, useMemo } fr
 import type { ClipboardEvent, DragEvent } from 'react';
 import { X, PaperPlaneRight, NotePencil, Sparkle, Paperclip, FileText, UploadSimple } from '@phosphor-icons/react';
 import { useAuth } from '../../../../contexts/AuthContext';
-import { useSubscription } from '../../../../contexts/SubscriptionContext';
 import {
   useChatStream,
   ToolCallData,
@@ -93,7 +92,6 @@ export function AIChatPanel({
   variant = 'panel',
 }: AIChatPanelProps) {
   const { user } = useAuth();
-  const { trialExpired } = useSubscription();
   const { messages, sendMessage, isStreaming, thinkingStatus, reset } = useChatStream(
     mode,
     taskId,
@@ -145,14 +143,14 @@ export function AIChatPanel({
 
   const lastMessage = messages[messages.length - 1];
   const activeChoice = useMemo(() => {
-    if (trialExpired || isStreaming || !lastMessage || lastMessage.role !== 'assistant') {
+    if (isStreaming || !lastMessage || lastMessage.role !== 'assistant') {
       return null;
     }
     if (dismissedChoiceId === lastMessage.id) return null;
     const artifact = resolveChatChoiceArtifact(lastMessage);
     if (artifact.choices.length < 2) return null;
     return { messageId: lastMessage.id, ...artifact };
-  }, [dismissedChoiceId, isStreaming, lastMessage, trialExpired]);
+  }, [dismissedChoiceId, isStreaming, lastMessage]);
 
   // The task the question is about. When the last turn touched no task (e.g.
   // the user answered "Esta semana" and the system narrowed the question),
@@ -243,11 +241,11 @@ export function AIChatPanel({
   }, [messages, onTaskMutated]);
 
   const addFiles = useCallback(async (files: File[]) => {
-    if (!files.length || trialExpired) return;
+    if (!files.length) return;
     const prepared = await filesToPendingAttachments(files);
     if (!prepared.length) return;
     setAttachments((prev) => [...prev, ...prepared].slice(0, MAX_CHAT_ATTACHMENTS));
-  }, [trialExpired]);
+  }, []);
 
   const handleRemoveAttachment = useCallback((id: string) => {
     setAttachments((prev) => prev.filter((a) => a.id !== id));
@@ -272,10 +270,9 @@ export function AIChatPanel({
   );
 
   const handleDragOver = useCallback((e: DragEvent<HTMLDivElement>) => {
-    if (trialExpired) return;
     e.preventDefault();
     setIsDragging(true);
-  }, [trialExpired]);
+  }, []);
 
   const handleDragLeave = useCallback((e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -296,7 +293,7 @@ export function AIChatPanel({
 
   const handleSend = useCallback(() => {
     const text = input.trim();
-    if ((!text && attachments.length === 0) || isStreaming || trialExpired) return;
+    if ((!text && attachments.length === 0) || isStreaming) return;
     const payload: ChatAttachment[] = toChatAttachmentPayload(attachments);
     setInput('');
     setAttachments([]);
@@ -308,7 +305,7 @@ export function AIChatPanel({
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
     }
-  }, [input, attachments, isStreaming, trialExpired, sendFromUser, mode, onAttachToTask]);
+  }, [input, attachments, isStreaming, sendFromUser, mode, onAttachToTask]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -318,7 +315,6 @@ export function AIChatPanel({
   };
 
   const handleSkillSelect = (skill: string) => {
-    if (trialExpired) return;
     sendFromUser(skill);
   };
 
@@ -404,8 +400,7 @@ export function AIChatPanel({
                   index === messages.length - 1 &&
                   msg.role === 'assistant' &&
                   msg.journeyNudge &&
-                  !isStreaming &&
-                  !trialExpired
+                  !isStreaming
                     ? () => sendFromUser(msg.journeyNudge!.resumeLabel)
                     : undefined
                 }
@@ -453,7 +448,7 @@ export function AIChatPanel({
                 ? () => onTaskCardClick(activeChoiceTask.id)
                 : undefined
             }
-            disabled={isStreaming || trialExpired}
+            disabled={isStreaming}
             onSelect={(text) => {
               setInput('');
               if (textareaRef.current) textareaRef.current.style.height = 'auto';
@@ -471,12 +466,12 @@ export function AIChatPanel({
                 onKeyDown={handleKeyDown}
                 onPaste={handlePaste}
                 rows={1}
-                disabled={isStreaming || trialExpired}
+                disabled={isStreaming}
               />
               <button
                 className={styles.sendButton}
                 onClick={handleSend}
-                disabled={(!input.trim() && attachments.length === 0) || isStreaming || trialExpired}
+                disabled={(!input.trim() && attachments.length === 0) || isStreaming}
                 aria-label="Enviar"
               >
                 <PaperPlaneRight size={20} weight="fill" />
@@ -514,14 +509,14 @@ export function AIChatPanel({
                 onKeyDown={handleKeyDown}
                 onPaste={handlePaste}
                 rows={1}
-                disabled={isStreaming || trialExpired}
+                disabled={isStreaming}
               />
               <div className={styles.inputActions}>
                 <button
                   type="button"
                   className={styles.attachButton}
                   onClick={() => fileInputRef.current?.click()}
-                  disabled={isStreaming || trialExpired || attachments.length >= MAX_CHAT_ATTACHMENTS}
+                  disabled={isStreaming || attachments.length >= MAX_CHAT_ATTACHMENTS}
                   aria-label="Anexar arquivo"
                 >
                   <Paperclip size={20} />
@@ -529,7 +524,7 @@ export function AIChatPanel({
                 <button
                   className={styles.sendButton}
                   onClick={handleSend}
-                  disabled={(!input.trim() && attachments.length === 0) || isStreaming || trialExpired}
+                  disabled={(!input.trim() && attachments.length === 0) || isStreaming}
                   aria-label="Enviar"
                 >
                   <PaperPlaneRight size={20} weight="fill" />

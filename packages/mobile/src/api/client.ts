@@ -15,12 +15,23 @@ export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:300
  * logic that must work with it also accepts its fixed Portuguese/English
  * strings, as `isSessionRejection` / `isSubscriptionRequired` below do.
  */
+/** A Grátis limit or a Pro-only feature (`plan_limit_reached` / `pro_required`). */
+export function isPlanRefusal(status: number, data: Record<string, unknown>): boolean {
+  return status === 403 && (data.error === 'plan_limit_reached' || data.error === 'pro_required');
+}
+
+/** The text to show for a failed response: the server's sentence for plan refusals, else its error. */
+export function apiErrorText(status: number, data: Record<string, unknown>): string {
+  if (isPlanRefusal(status, data) && typeof data.message === 'string') return data.message;
+  return typeof data.error === 'string' ? data.error : i18n.t('errors.httpStatus', { status });
+}
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
     public readonly data: Record<string, unknown>,
   ) {
-    super(typeof data.error === 'string' ? data.error : i18n.t('errors.httpStatus', { status }));
+    super(apiErrorText(status, data));
     this.name = 'ApiError';
   }
 

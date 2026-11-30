@@ -38,7 +38,7 @@ export async function createCustomerWithSubscription(
     throw new Error('Stripe is not configured');
   }
 
-  const priceId = process.env.STRIPE_PRICE_ID;
+  const priceId = priceIds(process.env.STRIPE_PRICE_ID)[0];
   if (!priceId) {
     throw new Error('STRIPE_PRICE_ID not configured');
   }
@@ -158,11 +158,21 @@ export async function cancelSubscriptionForDeletion(userId: string): Promise<voi
 
 type PlanType = 'monthly' | 'annual' | 'lifetime' | null;
 
+/** Price ids from an env var: one id, or several separated by commas (old and new prices). */
+function priceIds(value: string | undefined): string[] {
+  return (value ?? '').split(',').map((id) => id.trim()).filter(Boolean);
+}
+
+/**
+ * Monthly / annual / lifetime from the Stripe price. Each env var may list
+ * old and new prices (e.g. the R$ 24,90 one and the R$ 34,90 / $6 one); a
+ * multi-currency price (BRL + USD) is a single id.
+ */
 function detectPlanType(priceId: string | undefined | null): PlanType {
   if (!priceId) return null;
-  if (priceId === process.env.STRIPE_PRICE_ID) return 'monthly';
-  if (process.env.STRIPE_PRICE_ID_ANNUAL && priceId === process.env.STRIPE_PRICE_ID_ANNUAL) return 'annual';
-  if (process.env.STRIPE_PRICE_ID_LIFETIME && priceId === process.env.STRIPE_PRICE_ID_LIFETIME) return 'lifetime';
+  if (priceIds(process.env.STRIPE_PRICE_ID).includes(priceId)) return 'monthly';
+  if (priceIds(process.env.STRIPE_PRICE_ID_ANNUAL).includes(priceId)) return 'annual';
+  if (priceIds(process.env.STRIPE_PRICE_ID_LIFETIME).includes(priceId)) return 'lifetime';
   return null;
 }
 

@@ -22,6 +22,8 @@ import { formatWhatsAppPhone } from '../../../lib/whatsappPhone';
 import { APPS, type AppDefinition, type AppId } from './AppConnectPages';
 import type { AppConnections } from './useAppConnections';
 import styles from './AppsListView.module.css';
+import { useSubscription } from '../../../contexts/SubscriptionContext';
+import { openUpgrade, type ProFeature } from '../../../lib/plans';
 
 /** Logo on a white tile with a hairline border (the Plugs glyph keeps the plain tile) */
 export function AppIcon({ app }: { app: AppDefinition }) {
@@ -78,7 +80,25 @@ export interface AppsListViewProps {
   onOpenApp: (appId: AppId) => void;
 }
 
-export function AppsListView({ connections, isLoading, onOpenApp }: AppsListViewProps) {
+/** Apps whose connection is a Pro feature (managing one already connected stays open). */
+const PRO_APPS: Partial<Record<AppId, ProFeature>> = {
+  whatsapp: 'whatsapp',
+  ai: 'assistants',
+};
+
+export function AppsListView({ connections, isLoading, onOpenApp: openApp }: AppsListViewProps) {
+  const { plan } = useSubscription();
+
+  // Grátis: connecting WhatsApp or ChatGPT/Claude opens the Pro offer instead.
+  const onOpenApp = (appId: AppId) => {
+    const feature = PRO_APPS[appId];
+    if (plan === 'free' && feature && !isAppConnected(appId, connections)) {
+      openUpgrade({ type: 'pro', feature });
+      return;
+    }
+    openApp(appId);
+  };
+
   if (isLoading) {
     return <Loading centered size="lg" />;
   }

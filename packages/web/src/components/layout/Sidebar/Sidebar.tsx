@@ -333,7 +333,7 @@ export function Sidebar({
     setWhatsAppPromoPlacement('hidden');
     if (user?.id) whatsAppPromoPlacementRequests.set(user.id, Promise.resolve('hidden'));
   };
-  const { subscription, daysLeftInTrial } = useSubscription();
+  const { subscription, daysLeftInTrial, plan } = useSubscription();
   const { isLight } = useTheme();
   const [feedbackKind, setFeedbackKind] = useState<FeedbackKind | null>(null);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -381,14 +381,15 @@ export function Sidebar({
   useEffect(() => {
     const handleWhatsAppLinkChange = (event: Event) => {
       const linked = (event as CustomEvent<{ linked?: boolean }>).detail?.linked;
-      setWhatsAppPromoPlacement(linked === false ? 'floating' : 'hidden');
+      // WhatsApp is Pro: no promo for Grátis.
+      setWhatsAppPromoPlacement(linked === false && plan !== 'free' ? 'floating' : 'hidden');
     };
 
     window.addEventListener('jarvi:whatsapp-link-changed', handleWhatsAppLinkChange);
     return () => {
       window.removeEventListener('jarvi:whatsapp-link-changed', handleWhatsAppLinkChange);
     };
-  }, []);
+  }, [plan]);
 
   useEffect(() => {
     if (location.pathname === '/settings') {
@@ -466,10 +467,10 @@ export function Sidebar({
   const userAvatar = user?.avatar;
   const planLabel =
     subscription?.status === 'trialing' && daysLeftInTrial !== null && daysLeftInTrial > 0
-      ? `${daysLeftInTrial} ${daysLeftInTrial === 1 ? 'dia' : 'dias'} para testar`
+      ? `${daysLeftInTrial} ${daysLeftInTrial === 1 ? 'dia' : 'dias'} de Pro grátis`
       : subscription?.status === 'active'
         ? 'Plano Pro'
-        : 'Plano Gratuito';
+        : 'Plano Grátis';
 
   const handleLogout = () => {
     setIsDropdownOpen(false);

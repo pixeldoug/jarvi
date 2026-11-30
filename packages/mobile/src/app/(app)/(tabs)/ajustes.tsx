@@ -35,11 +35,12 @@ function planLabel(info: SubscriptionInfo | undefined, daysLeft: number | null, 
         ? t('plan.lifetime')
         : t('plan.monthly');
   }
-  if (info.status === 'trialing' && daysLeft !== null) {
+  if (info.status === 'trialing' && daysLeft) {
     return t('plan.trialDays', { count: daysLeft });
   }
   if (info.status === 'past_due') return t('plan.pastDue');
-  return t('plan.none');
+  // Servers with the Grátis plan: no plan means Grátis.
+  return info.plan === 'free' ? t('plan.free') : t('plan.none');
 }
 
 export default function SettingsScreen() {

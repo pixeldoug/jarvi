@@ -28,6 +28,7 @@ import { normalizeTaskDueDate } from './agent/core/tasks';
 import { localWallClockToUtcIso } from './reminderService';
 import { DAILY_SUMMARY_TEMPLATE_SIDS, sendDailySummaryMessage } from './whatsappService';
 import { sanitizeTimeString } from '../utils/taskTime';
+import { isProUser } from './planService';
 
 const FALLBACK_TIMEZONE = 'America/Sao_Paulo';
 export const DEFAULT_DAILY_SUMMARY_TIME = '08:00';
@@ -594,6 +595,8 @@ export async function processDueDailySummaries(now: Date = new Date()): Promise<
 
     const moment = classifySummaryMoment(sendTime, hourMinute);
     if (moment === 'not_yet') continue;
+    // Sent by WhatsApp, which is Pro.
+    if (!(await isProUser(user.id))) continue;
 
     const deliveryId = await claimDelivery(user.id, isoDate);
     if (!deliveryId) continue; // already handled today

@@ -8,6 +8,7 @@ import {
   createPortalSession,
 } from '../services/stripeService';
 import { createCheckoutReference } from '../services/checkoutReference';
+import { FREE_LIMITS, USAGE_KINDS, getUsage, getUserPlan, usageResetsAt } from '../services/planService';
 
 const router = Router();
 
@@ -111,7 +112,11 @@ router.get('/status', authenticateToken, async (req: Request, res: Response) => 
       return;
     }
 
-    const status = await getSubscriptionStatus(user.id);
+    const [status, plan, usage] = await Promise.all([
+      getSubscriptionStatus(user.id),
+      getUserPlan(user.id),
+      getUsage(user.id),
+    ]);
 
     res.json({
       status: status.status,
@@ -120,6 +125,15 @@ router.get('/status', authenticateToken, async (req: Request, res: Response) => 
       isActive: ['trialing', 'active'].includes(status.status),
       trialExtended: status.trialExtended,
       planType: status.planType,
+      // Grátis / Pro and what Grátis used this month (limits are null in Pro).
+      plan: plan.plan,
+      usage: Object.fromEntries(
+        USAGE_KINDS.map((kind) => [
+          kind,
+          { used: usage[kind], limit: plan.plan === 'pro' ? null : FREE_LIMITS[kind] },
+        ]),
+      ),
+      usageResetsAt: usageResetsAt(),
     });
   } catch (error) {
     console.error('Get subscription status error:', error);

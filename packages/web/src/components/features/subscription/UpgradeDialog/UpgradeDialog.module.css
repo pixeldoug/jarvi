@@ -1,67 +1,14 @@
 /**
- * TrialExpiredGate Styles
- *
- * Figma (state 1): https://www.figma.com/design/TM2wS5y3DkyW9bvfP7xzHK/JarviDS-App?node-id=40001403-109756
- * Figma (state 2): https://www.figma.com/design/TM2wS5y3DkyW9bvfP7xzHK/JarviDS-App?node-id=40001403-109827
+ * UpgradeDialog — plan cards reuse the look of the old trial gate
+ * (Figma 40001403-109756), inside the app's Dialog.
  */
 
-/* ============================================================================
-   OVERLAY — white blurred backdrop (non-closeable)
-   ============================================================================ */
-
-.overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 2000;
-
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 40px 24px;
-
-  background: rgba(255, 255, 255, 0.6);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-
-  animation: overlayIn 0.25s ease-out;
-}
-
-:global(.dark) .overlay {
-  background: rgba(9, 9, 11, 0.75);
-}
-
-@keyframes overlayIn {
-  from { opacity: 0; }
-  to   { opacity: 1; }
-}
-
-/* ============================================================================
-   CARD
-   ============================================================================ */
-
-.card {
-  width: 100%;
-  max-width: 830px;
+.body {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 24px;
-
-  padding: 56px 36px 36px;
-  border-radius: 24px;
-
-  background: var(--semantic-surface-primary);
-  box-shadow:
-    0px 0px 1px 0px rgba(9, 9, 11, 0.20),
-    0px 4px 18px 0px rgba(9, 9, 11, 0.10),
-    0px 6px 8px 0px rgba(9, 9, 11, 0.05);
-
-  animation: cardIn 0.25s ease-out;
-}
-
-@keyframes cardIn {
-  from { opacity: 0; transform: translateY(-12px) scale(0.98); }
-  to   { opacity: 1; transform: translateY(0) scale(1); }
+  padding: 8px 4px 4px;
 }
 
 /* ============================================================================
@@ -187,21 +134,13 @@
   color: var(--semantic-content-info) !important;
 }
 
-/* ============================================================================
-   RESPONSIVE
-   ============================================================================ */
+/* Reais / dólares: a quiet link under the cards. */
+.footer {
+  display: flex;
+  justify-content: center;
+}
 
 @media (max-width: 768px) {
-  .overlay {
-    align-items: flex-start;
-    padding: 24px 16px;
-  }
-
-  .card {
-    padding: 40px 20px 24px;
-    border-radius: 18px;
-  }
-
   .plansGrid {
     flex-direction: column;
   }

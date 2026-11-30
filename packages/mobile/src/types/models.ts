@@ -133,6 +133,11 @@ export interface SubscriptionInfo {
   isActive: boolean;
   trialExtended?: boolean;
   planType?: 'monthly' | 'annual' | 'lifetime' | null;
+  /** Grátis or Pro (the 7-day trial is Pro); older servers omit it. */
+  plan?: 'free' | 'pro';
+  /** What Grátis used this month; limits are null in Pro. */
+  usage?: Record<'task' | 'note' | 'recording' | 'conversation', { used: number; limit: number | null }>;
+  usageResetsAt?: string;
 }
 
 export interface NotificationSetting {

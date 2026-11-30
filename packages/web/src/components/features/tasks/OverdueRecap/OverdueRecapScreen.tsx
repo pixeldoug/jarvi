@@ -12,7 +12,7 @@
  * series is one item: Concluir completes all its overdue occurrences, and it
  * has no Reagendar (the series already has its next date).
  *
- * A takeover like TrialExpiredGate, not a Dialog: one overlay, portaled, with
+ * A full-screen takeover, not a Dialog: one overlay, portaled, with
  * `role="dialog"` so the app's "another dialog is open" checks see it. The
  * date picker swaps the content in place (compliance: one overlay).
  */

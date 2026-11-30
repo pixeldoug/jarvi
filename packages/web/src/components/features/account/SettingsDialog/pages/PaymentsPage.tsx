@@ -4,7 +4,8 @@
  * "Pagamentos" tab: current plan info + upgrade cards.
  *
  * States:
- *  - Trial / None / Canceled: shows monthly + annual plan cards with "Assinar" CTA
+ *  - Trial (Pro for 7 days) / Grátis: plan name, this month's Grátis usage,
+ *    annual + monthly cards (reais or dollars) with "Assinar" CTA
  *  - Active: shows current plan name + "Gerenciar Plano" button (Stripe portal).
  *            Plan changes are handled entirely via the Stripe Billing Portal
  *            to avoid creating duplicate subscriptions.
@@ -13,60 +14,34 @@
  * Node: 40001319-31767 (active/paid state)
  */
 
+import { useState } from 'react';
 import { Lightning } from '@phosphor-icons/react';
 import { useAuth } from '../../../../../contexts/AuthContext';
 import { useSubscription, type PlanType } from '../../../../../contexts/SubscriptionContext';
 import { Button, Chip, Divider } from '../../../../ui';
 import styles from '../SettingsDialog.module.css';
 import { useCheckoutReference } from '../../../../../hooks/useCheckoutReference';
+import {
+  USAGE_LABELS,
+  formatResetDate,
+  paymentUrl,
+  planOptions,
+  preferredCurrency,
+  type Currency,
+  type UsageKind,
+} from '../../../../../lib/plans';
 
 const BILLING_PORTAL_URL =
   import.meta.env.VITE_STRIPE_BILLING_PORTAL_URL ||
   'https://billing.stripe.com/p/login/4gw8xg46U6RdaRO288?locale=pt-br';
 
-// ============================================================================
-// PLAN DATA
-// ============================================================================
-
-const PAYMENT_URLS = {
-  monthly: import.meta.env.VITE_STRIPE_PAYMENT_LINK_URL       || '',
-  annual:  import.meta.env.VITE_STRIPE_PAYMENT_LINK_YEARLY_URL || '',
-} as const;
-
 const PLAN_DISPLAY_NAMES: Record<NonNullable<PlanType>, string> = {
-  monthly:  'Mensal',
-  annual:   'Anual',
-  lifetime: 'Vitalício',
+  monthly:  'Pro Mensal',
+  annual:   'Pro Anual',
+  lifetime: 'Pro Vitalício',
 };
 
-interface PlanOption {
-  id: keyof typeof PAYMENT_URLS;
-  title: string;
-  chip: string | null;
-  price: string;
-  suffix: string | null;
-  description: string;
-}
-
-/** Plans shown when the user has NO active subscription (trial / none). */
-const PLANS_UPSELL: PlanOption[] = [
-  {
-    id: 'monthly',
-    title: 'Mensal',
-    chip: null,
-    price: 'R$ 24,90',
-    suffix: '/mês',
-    description: 'Use o app sem restrições.',
-  },
-  {
-    id: 'annual',
-    title: 'Anual',
-    chip: 'Economize 17%',
-    price: 'R$ 20,75',
-    suffix: '/mês',
-    description: 'Equivale a R$ 249,00/ano',
-  },
-];
+const USAGE_ORDER: UsageKind[] = ['task', 'note', 'recording', 'conversation'];
 
 // ============================================================================
 // COMPONENT
@@ -78,7 +53,8 @@ export interface PaymentsPageProps {
 
 export function PaymentsPage({ onClose: _onClose }: PaymentsPageProps) {
   const { user } = useAuth();
-  const { subscription, hasActiveSubscription } = useSubscription();
+  const { subscription, hasActiveSubscription, plan, usage, usageResetsAt } = useSubscription();
+  const [currency, setCurrency] = useState<Currency>(() => preferredCurrency());
 
   const {
     reference: checkoutReference,
@@ -86,13 +62,6 @@ export function PaymentsPage({ onClose: _onClose }: PaymentsPageProps) {
     retry: retryCheckoutReference,
   } = useCheckoutReference(Boolean(user?.id));
 
-  const buildPaymentUrl = (baseUrl: string) => {
-    if (!baseUrl) return baseUrl;
-    const url = new URL(baseUrl);
-    if (checkoutReference) url.searchParams.set('client_reference_id', checkoutReference);
-    if (user?.email) url.searchParams.set('prefilled_email', user.email);
-    return url.toString();
-  };
   const formatDate = (dateString: string | null | undefined) => {
     if (!dateString) return null;
     return new Date(dateString).toLocaleDateString('pt-BR', {
@@ -137,26 +106,29 @@ export function PaymentsPage({ onClose: _onClose }: PaymentsPageProps) {
     );
   }
 
-  // ── Trial / None / Past Due / Canceled ─────────────────────────────────────
+  // ── Trial (Pro for 7 days) / Grátis / Past Due ─────────────────────────────
   const getPlanInfo = () => {
-    switch (subscription?.status) {
-      case 'trialing':
-        return {
-          name: 'Gratuito',
-          description: subscription?.trialEndsAt
-            ? `Seu período de teste gratuito termina em ${formatDate(subscription.trialEndsAt)}.`
-            : null,
-        };
-      case 'past_due':
-        return { name: 'Pagamento pendente', description: 'Atualize seu método de pagamento.' };
-      case 'canceled':
-        return { name: 'Cancelado', description: 'Seu plano foi cancelado.' };
-      default:
-        return { name: 'Gratuito', description: null };
+    if (plan === 'pro' && subscription?.status === 'trialing') {
+      return {
+        name: 'Pro (teste grátis)',
+        description: subscription.trialEndsAt
+          ? `Seu teste do Pro termina em ${formatDate(subscription.trialEndsAt)}. Depois, você continua no Grátis.`
+          : null,
+      };
     }
+    if (subscription?.status === 'past_due') {
+      return { name: 'Pagamento pendente', description: 'Atualize seu método de pagamento para continuar no Pro.' };
+    }
+    return {
+      name: 'Grátis',
+      description: usageResetsAt
+        ? `Os limites do mês voltam em ${formatResetDate(usageResetsAt)}.`
+        : null,
+    };
   };
 
   const planInfo = getPlanInfo();
+  const showUsage = plan === 'free' && usage;
 
   return (
     <>
@@ -169,32 +141,54 @@ export function PaymentsPage({ onClose: _onClose }: PaymentsPageProps) {
         {planInfo.description && (
           <p className={styles.sectionDescription}>{planInfo.description}</p>
         )}
+        {showUsage && (
+          <ul className={styles.usageList} aria-label="Uso do mês">
+            {USAGE_ORDER.map((kind) => {
+              const { used, limit } = usage[kind];
+              const ratio = limit ? Math.min(used / limit, 1) : 0;
+              return (
+                <li key={kind} className={styles.usageRow}>
+                  <div className={styles.usageText}>
+                    <span>{USAGE_LABELS[kind]}</span>
+                    <span className={styles.usageCount}>
+                      {limit === null ? used : `${Math.min(used, limit)} de ${limit}`}
+                    </span>
+                  </div>
+                  <div className={styles.usageBar} aria-hidden="true">
+                    <div
+                      className={`${styles.usageFill} ${ratio >= 1 ? styles.usageFull : ''}`}
+                      style={{ width: `${ratio * 100}%` }}
+                    />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
 
       <Divider />
 
       {/* Upgrade section */}
-      <p className={styles.upgradeTitle}>Mude para o plano pro</p>
+      <p className={styles.upgradeTitle}>Mude para o plano Pro</p>
 
       <div className={styles.plansGrid}>
-        {PLANS_UPSELL.map((plan) => (
-          <div key={plan.id} className={styles.planCard}>
+        {planOptions(currency).map((option) => (
+          <div key={option.id} className={styles.planCard}>
             <div className={styles.planCardInfo}>
               <div className={styles.planTitleRow}>
-                <p className={styles.planCardTitle}>{plan.title}</p>
-                {plan.chip && (
-                  <Chip label={plan.chip} size="small" className={styles.chipAccent} />
+                <p className={styles.planCardTitle}>{option.title}</p>
+                {option.chip && (
+                  <Chip label={option.chip} size="small" className={styles.chipAccent} />
                 )}
               </div>
 
               <div className={styles.planPriceBlock}>
                 <p className={styles.planPrice}>
-                  <span className={styles.planPriceMain}>{plan.price}</span>
-                  {plan.suffix && (
-                    <span className={styles.planPriceSuffix}>{plan.suffix}</span>
-                  )}
+                  <span className={styles.planPriceMain}>{option.price}</span>
+                  <span className={styles.planPriceSuffix}>{option.suffix}</span>
                 </p>
-                <p className={styles.planCardDescription}>{plan.description}</p>
+                <p className={styles.planCardDescription}>{option.description}</p>
               </div>
             </div>
 
@@ -207,13 +201,27 @@ export function PaymentsPage({ onClose: _onClose }: PaymentsPageProps) {
               onClick={() =>
                 checkoutStatus === 'error'
                   ? retryCheckoutReference()
-                  : window.open(buildPaymentUrl(PAYMENT_URLS[plan.id]), '_blank', 'noopener,noreferrer')
+                  : window.open(
+                      paymentUrl(option.id, { reference: checkoutReference, email: user?.email, currency }),
+                      '_blank',
+                      'noopener,noreferrer',
+                    )
               }
             >
               {checkoutStatus === 'error' ? 'Tentar de novo' : 'Assinar'}
             </Button>
           </div>
         ))}
+      </div>
+
+      <div>
+        <Button
+          variant="ghost"
+          size="small"
+          onClick={() => setCurrency((current) => (current === 'BRL' ? 'USD' : 'BRL'))}
+        >
+          {currency === 'BRL' ? 'Ver preços em dólar' : 'Ver preços em reais'}
+        </Button>
       </div>
     </>
   );

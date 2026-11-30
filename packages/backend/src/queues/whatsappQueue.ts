@@ -4,6 +4,7 @@ import { analyzeImageForChat, transcribeAudio } from '../services/openaiService'
 import { downloadMedia, sendTextMessage } from '../services/whatsappService';
 import { runWhatsappAgent, isRateLimitError, isRequestTooLargeError } from '../services/agent';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
+import { isProUser } from '../services/planService';
 
 interface WhatsappMessageJob {
   from: string;
@@ -329,6 +330,15 @@ const isPdfMimeType = (mimeType: string): boolean =>
 // Core message processor
 // ---------------------------------------------------------------------------
 
+/** Reply to a Grátis user: the WhatsApp channel is in the Pro plan. */
+const whatsappProRequiredMessage = (): string => {
+  const appUrl = (process.env.FRONTEND_URL || 'https://app.jarvi.life').split(',')[0].trim();
+  return [
+    'Criar tarefas pelo WhatsApp faz parte do plano Pro da Jarvi. 💜',
+    `Você continua usando a Jarvi de graça no app, e pode assinar o Pro quando quiser: ${appUrl}/?plano=pro`,
+  ].join('\n\n');
+};
+
 const processAggregatedInboxPayload = async (
   from: string,
   aggregatedInbox: AggregatedInboxPayload,
@@ -343,6 +353,13 @@ const processAggregatedInboxPayload = async (
         from,
         '❌ Seu número não está vinculado a uma conta Jarvi. Vá em Configurações para vincular.',
       );
+      return;
+    }
+
+    // Tarefas pelo WhatsApp are Pro. Answered before any media is processed,
+    // so a Grátis message costs nothing.
+    if (!(await isProUser(user.id))) {
+      await sendTextMessage(from, whatsappProRequiredMessage());
       return;
     }
 

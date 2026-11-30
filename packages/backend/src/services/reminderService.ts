@@ -21,6 +21,7 @@ import { getDateTimeForTimezone } from './agent/core/time';
 import { sendReminderTemplateMessage } from './whatsappService';
 import { initiateReminderCall } from './voiceService';
 import { sanitizeTimeString } from '../utils/taskTime';
+import { isProUser } from './planService';
 
 const FALLBACK_TIMEZONE = 'America/Sao_Paulo';
 const VALID_CHANNELS: ReminderChannel[] = ['whatsapp', 'call'];
@@ -1100,6 +1101,13 @@ const deliverReminder = async (
 
   if (!user.whatsapp_phone || !user.whatsapp_verified) {
     await markReminderSkipped(row.id, `${row.channel} channel requires a verified phone number`);
+    return 'skipped';
+  }
+
+  // Lembretes por WhatsApp ou ligação are Pro: a Grátis user's reminder is
+  // skipped (e.g. one set during the trial that fires after it ended).
+  if (!(await isProUser(row.user_id))) {
+    await markReminderSkipped(row.id, 'pro plan required');
     return 'skipped';
   }
 

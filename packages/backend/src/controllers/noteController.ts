@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { checkQuota, planLimitBody, recordFreeUsage } from '../services/planService';
 import * as noteService from '../services/noteService';
 import { isValidStepId } from '../services/noteTasks';
 import {
@@ -332,6 +333,16 @@ export const createNoteTranscription = async (req: Request, res: Response): Prom
     const ctx = await requireNoteAccess(req, res, 'write');
     if (!ctx) return;
 
+    // Grátis: a recording counts once, on the note's first transcribed segment.
+    const firstSegment = !(await noteService.noteHasTranscript(ctx.noteId));
+    if (firstSegment) {
+      const check = await checkQuota(ctx.userId, 'recording');
+      if (!check.allowed) {
+        res.status(403).json(planLimitBody('recording', check));
+        return;
+      }
+    }
+
     // Wall-clock start of the segment as the browser saw it; never lose the
     // audio over a bad timestamp.
     const parsedRecordedAt = typeof recordedAt === 'string' ? new Date(recordedAt) : null;
@@ -367,6 +378,9 @@ export const createNoteTranscription = async (req: Request, res: Response): Prom
     if (!segment) {
       res.status(200).json({ segment: null });
       return;
+    }
+    if (firstSegment) {
+      recordFreeUsage(ctx.userId, 'recording').catch((err) => console.error('[plan] failed to record usage:', err));
     }
     res.status(201).json({ segment });
   } catch (error) {
@@ -416,10 +430,24 @@ export const createNoteTasks = async (req: Request, res: Response): Promise<void
     const ctx = await requireNoteAccess(req, res, 'write');
     if (!ctx) return;
 
+    // Grátis: each step that becomes a new task counts (a link to a task the
+    // user already has does not).
+    const newTasks = steps.filter((step) => !step.linkTaskId).length;
+    if (newTasks > 0) {
+      const check = await checkQuota(ctx.userId, 'task', newTasks);
+      if (!check.allowed) {
+        res.status(403).json(planLimitBody('task', check));
+        return;
+      }
+    }
+
     const tasks = await noteService.createTasksFromNote(ctx.noteId, ctx.userId, steps, req.user?.email ?? '');
     if (!tasks) {
       res.status(404).json({ error: 'not_found' });
       return;
+    }
+    if (newTasks > 0) {
+      recordFreeUsage(ctx.userId, 'task', newTasks).catch((err) => console.error('[plan] failed to record usage:', err));
     }
     res.status(201).json({ tasks });
   } catch (error) {
