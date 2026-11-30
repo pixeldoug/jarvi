@@ -197,6 +197,60 @@ export async function checkQuota(userId: string, kind: UsageKind, amount = 1): P
   return { allowed: used + amount <= limit, plan, used, limit };
 }
 
+/**
+ * Inserts the hold rows only if they fit under the limit, as one step no
+ * other request can interleave with: a single INSERT … SELECT … WHERE count
+ * on SQLite (statements run one at a time), and a transaction under a
+ * per-user, per-kind advisory lock on Postgres. `used` = the count before.
+ */
+async function takeSlots(
+  userId: string,
+  kind: UsageKind,
+  period: string,
+  ids: string[],
+  limit: number,
+  createdAt: string,
+): Promise<{ ok: boolean; used: number }> {
+  const countSql = 'SELECT COUNT(*) AS count FROM plan_usage_items WHERE user_id = $1 AND kind = $2 AND period = $3';
+  if (isPostgreSQL()) {
+    const client = await getPool().connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`plan_usage:${userId}:${kind}`]);
+      const used = Number((await client.query(countSql, [userId, kind, period])).rows[0]?.count) || 0;
+      if (used + ids.length > limit) {
+        await client.query('ROLLBACK');
+        return { ok: false, used };
+      }
+      for (const id of ids) {
+        await client.query(
+          'INSERT INTO plan_usage_items (user_id, kind, item_id, period, created_at) VALUES ($1, $2, $3, $4, $5)',
+          [userId, kind, id, period, createdAt],
+        );
+      }
+      await client.query('COMMIT');
+      return { ok: true, used };
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  const db = getDatabase();
+  const rows = ids.map(() => '(?, ?, ?, ?, ?)').join(', ');
+  const result = await db.run(
+    `INSERT INTO plan_usage_items (user_id, kind, item_id, period, created_at)
+     SELECT * FROM (VALUES ${rows})
+     WHERE (SELECT COUNT(*) FROM plan_usage_items WHERE user_id = ? AND kind = ? AND period = ?) + ? <= ?`,
+    [...ids.flatMap((id) => [userId, kind, id, period, createdAt]), userId, kind, period, ids.length, limit],
+  );
+  const inserted = (result?.changes ?? 0) > 0;
+  const after = Number((await db.get<{ count: number }>(sql(countSql), [userId, kind, period]))?.count) || 0;
+  return { ok: inserted, used: inserted ? after - ids.length : after };
+}
+
 /** Slots held by a request that is still creating its items. */
 const HOLD_PREFIX = 'hold:';
 /** A hold left behind by a crash stops counting after this long. */
@@ -214,11 +268,11 @@ const NO_OP_HOLD = { commit: async () => undefined, release: async () => undefin
 
 /**
  * Checks the limit and, on Grátis, takes the slots right away (before the
- * items exist), so two requests at the same moment can't both get the last
- * slot: each one holds its slots, then counts; if the count went over the
- * limit, it gives its slots back and is refused. Call `commit(ids)` once the
- * items exist, or `release()` if they were not created (release after commit
- * does nothing, so it fits a `finally`).
+ * items exist) in one protected step: the count and the insert can't
+ * interleave with another request, so of two requests for the last slot
+ * exactly one gets it. Call `commit(ids)` once the items exist, or
+ * `release()` if they were not created (release after commit does nothing,
+ * so it fits a `finally`).
  */
 export async function reserveQuota(userId: string, kind: UsageKind, amount = 1): Promise<UsageHold> {
   const { plan } = await getUserPlan(userId);
@@ -238,12 +292,7 @@ export async function reserveQuota(userId: string, kind: UsageKind, amount = 1):
   ]);
 
   let held = Array.from({ length: amount }, () => `${HOLD_PREFIX}${randomUUID()}`);
-  for (const id of held) {
-    await exec(
-      'INSERT INTO plan_usage_items (user_id, kind, item_id, period, created_at) VALUES ($1, $2, $3, $4, $5)',
-      [userId, kind, id, period, now.toISOString()],
-    );
-  }
+  const taken = await takeSlots(userId, kind, period, held, limit, now.toISOString());
 
   const drop = async (ids: string[]): Promise<void> => {
     if (ids.length === 0) return;
@@ -251,14 +300,13 @@ export async function reserveQuota(userId: string, kind: UsageKind, amount = 1):
     await exec(`DELETE FROM plan_usage_items WHERE user_id = $1 AND item_id IN (${list})`, [userId, ...ids]);
   };
 
-  const count = (await getUsage(userId))[kind];
-  if (count > limit) {
-    await drop(held);
-    return { check: { allowed: false, plan, used: count - amount, limit }, ...NO_OP_HOLD };
+  if (!taken.ok) {
+    held = [];
+    return { check: { allowed: false, plan, used: taken.used, limit }, ...NO_OP_HOLD };
   }
 
   return {
-    check: { allowed: true, plan, used: count - amount, limit },
+    check: { allowed: true, plan, used: taken.used, limit },
     async commit(itemIds) {
       try {
         const ids = [...new Set(itemIds.filter(Boolean))];

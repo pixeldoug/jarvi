@@ -99,10 +99,10 @@ describe('planService', () => {
     await recordFreeUsage('race', 'task', Array.from({ length: FREE_LIMITS.task - 1 }, (_, i) => `race-${i}`));
     const holds = await Promise.all([reserveQuota('race', 'task'), reserveQuota('race', 'task')]);
     const allowed = holds.filter((hold) => hold.check.allowed);
-    assert.ok(allowed.length <= 1);
+    assert.equal(allowed.length, 1);
     for (const hold of allowed) await hold.commit(['race-last']);
     for (const hold of holds) await hold.release();
-    assert.ok((await getUsage('race')).task <= FREE_LIMITS.task);
+    assert.equal((await getUsage('race')).task, FREE_LIMITS.task);
   });
 
   it('gives a held slot back when nothing is created', async () => {
