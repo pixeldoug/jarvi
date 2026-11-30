@@ -10,6 +10,7 @@
  */
 
 import { type RefObject } from 'react';
+import { useTranslation } from 'react-i18next';
 import { CaretDown, Plus, type Icon } from '@phosphor-icons/react';
 import { Button, Tooltip } from '../../ui';
 import styles from './SidebarGroupHeader.module.css';
@@ -45,6 +46,8 @@ export function SidebarGroupHeader({
   actions,
   actionsVisible,
 }: SidebarGroupHeaderProps) {
+  const { t } = useTranslation('layout');
+  const addLabel = t('groupHeader.addTo', { label });
   return (
     <div className={styles.header}>
       <button
@@ -81,13 +84,13 @@ export function SidebarGroupHeader({
 
       {showAddButton && (
         <span ref={addButtonRef} className={styles.addButton}>
-          <Tooltip label={`Adicionar em ${label}`} position="top" showDelay={300}>
+          <Tooltip label={addLabel} position="top" showDelay={300}>
             <Button
               variant="ghost"
               size="small"
               icon={Plus}
               iconPosition="icon-only"
-              aria-label={`Adicionar em ${label}`}
+              aria-label={addLabel}
               onClick={onAdd}
             />
           </Tooltip>

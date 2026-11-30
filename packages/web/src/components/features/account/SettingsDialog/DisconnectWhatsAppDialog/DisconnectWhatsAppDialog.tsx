@@ -5,6 +5,7 @@
  */
 
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { WhatsappLogo } from '@phosphor-icons/react';
 import { Button, Dialog, toast } from '../../../../ui';
 import { useAuth } from '../../../../../contexts/AuthContext';
@@ -16,6 +17,8 @@ export interface DisconnectWhatsAppDialogProps {
 }
 
 export function DisconnectWhatsAppDialog({ isOpen, onClose }: DisconnectWhatsAppDialogProps) {
+  const { t } = useTranslation('account');
+  const { t: tc } = useTranslation('common');
   const { unlinkWhatsApp } = useAuth();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -25,10 +28,10 @@ export function DisconnectWhatsAppDialog({ isOpen, onClose }: DisconnectWhatsApp
     try {
       setIsSubmitting(true);
       await unlinkWhatsApp();
-      toast.success('WhatsApp desconectado.');
+      toast.success(t('disconnectWhatsApp.success'));
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao desconectar o WhatsApp.');
+      setError(err instanceof Error ? err.message : t('disconnectWhatsApp.error'));
     } finally {
       setIsSubmitting(false);
     }
@@ -48,18 +51,15 @@ export function DisconnectWhatsAppDialog({ isOpen, onClose }: DisconnectWhatsApp
         </div>
 
         <div className={styles.textBlock}>
-          <h2 className={styles.title}>Desconectar WhatsApp</h2>
-          <p className={styles.description}>
-            Você deixa de conversar com a Jarvi neste número e passa a entrar só com email.
-            Pode conectar de novo depois em Apps.
-          </p>
+          <h2 className={styles.title}>{t('disconnectWhatsApp.title')}</h2>
+          <p className={styles.description}>{t('disconnectWhatsApp.description')}</p>
         </div>
 
         {error && <p className={styles.errorMessage}>{error}</p>}
 
         <div className={styles.actions}>
           <Button type="button" variant="secondary" onClick={onClose} disabled={isSubmitting}>
-            Cancelar
+            {tc('actions.cancel')}
           </Button>
           <Button
             type="button"
@@ -68,7 +68,7 @@ export function DisconnectWhatsAppDialog({ isOpen, onClose }: DisconnectWhatsApp
             disabled={isSubmitting}
             onClick={handleConfirm}
           >
-            Desconectar
+            {tc('actions.disconnect')}
           </Button>
         </div>
       </div>

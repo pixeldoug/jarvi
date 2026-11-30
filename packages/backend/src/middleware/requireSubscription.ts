@@ -10,6 +10,8 @@ import {
   type ProFeature,
   type UsageKind,
 } from '../services/planService';
+import { sendError } from '../i18n/http';
+import { t } from '../i18n';
 
 interface UserWithSubscription {
   id: string;
@@ -19,6 +21,23 @@ interface UserWithSubscription {
 }
 
 const ACTIVE_STATUSES = new Set(['active', 'trialing']);
+
+/**
+ * 403 paywall answer: `{ error, code: 'SUBSCRIPTION_REQUIRED', message, subscriptionStatus }`.
+ * Clients branch on `code` (the web's apiClient fires `jarvi:subscription_required`).
+ */
+function sendSubscriptionRequired(
+  req: Request,
+  res: Response,
+  key: 'errors.subscription.required' | 'errors.subscription.requiredAny',
+  subscriptionStatus: string | undefined,
+): void {
+  const message = t(req.locale, key);
+  sendError(res, req, 403, 'SUBSCRIPTION_REQUIRED', key, undefined, {
+    message,
+    subscriptionStatus,
+  });
+}
 
 function isTrialStillActive(trialEndsAtIso: string | null): boolean {
   if (!trialEndsAtIso) return false;
@@ -46,14 +65,14 @@ export async function requireActiveSubscription(
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     let user = await getUserSubscriptionStatus(userId);
 
     if (!user) {
-      res.status(404).json({ error: 'User not found' });
+      sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
       return;
     }
 
@@ -76,18 +95,14 @@ export async function requireActiveSubscription(
     }
 
     if (!isActive) {
-      res.status(403).json({
-        error: 'subscription_required',
-        message: 'An active subscription is required to access this resource',
-        subscriptionStatus: user?.subscription_status,
-      });
+      sendSubscriptionRequired(req, res, 'errors.subscription.required', user?.subscription_status);
       return;
     }
 
     next();
   } catch (error) {
     console.error('Subscription check error:', error);
-    res.status(500).json({ error: 'Failed to verify subscription status' });
+    sendError(res, req, 500, 'SUBSCRIPTION_CHECK_FAILED', 'errors.subscription.verifyFailed');
   }
 }
 
@@ -112,14 +127,14 @@ export async function requireSubscription(
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     let user = await getUserSubscriptionStatus(userId);
 
     if (!user) {
-      res.status(404).json({ error: 'User not found' });
+      sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
       return;
     }
 
@@ -140,18 +155,14 @@ export async function requireSubscription(
     }
 
     if (!hasSubscription) {
-      res.status(403).json({
-        error: 'subscription_required',
-        message: 'A subscription is required to access this resource',
-        subscriptionStatus: user?.subscription_status,
-      });
+      sendSubscriptionRequired(req, res, 'errors.subscription.requiredAny', user?.subscription_status);
       return;
     }
 
     next();
   } catch (error) {
     console.error('Subscription check error:', error);
-    res.status(500).json({ error: 'Failed to verify subscription status' });
+    sendError(res, req, 500, 'SUBSCRIPTION_CHECK_FAILED', 'errors.subscription.verifyFailed');
   }
 }
 
@@ -208,7 +219,7 @@ export function requirePro(feature: ProFeature) {
         return;
       }
       if (!(await isProUser(userId))) {
-        res.status(403).json(proRequiredBody(feature));
+        res.status(403).json(proRequiredBody(feature, req.locale));
         return;
       }
       next();
@@ -233,7 +244,7 @@ export function enforceQuota(kind: UsageKind) {
       }
       const check = await checkQuota(userId, kind);
       if (!check.allowed) {
-        res.status(403).json(planLimitBody(kind, check));
+        res.status(403).json(planLimitBody(kind, check, req.locale));
         return;
       }
       if (check.plan === 'free') {

@@ -1,5 +1,7 @@
 import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { CaretDown, Paperclip, Trash } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
+import { useFormat } from '../../../i18n';
 import { Chip } from '../Chip';
 import { AttachmentFileIcon } from '../AttachmentViewer';
 import styles from './RichTextEditor.module.css';
@@ -12,15 +14,6 @@ export interface TaskAttachment {
   size: number;
   uploadedAt: Date;
   previewUrl: string;
-}
-
-export function formatAttachmentDate(date: Date): string {
-  const day = date.getDate();
-  const month = date.toLocaleDateString('pt-BR', { month: 'short' })
-    .replace('.', '')
-    .replace(/^./, s => s.toUpperCase());
-  const year = String(date.getFullYear()).slice(-2);
-  return `${day} ${month}, ${year}`;
 }
 
 function attachmentLabel(attachment: TaskAttachment): string {
@@ -66,6 +59,8 @@ function AttachmentCard({
   onRemove?: (id: string) => void;
   onOpen: (attachment: TaskAttachment) => void;
 }) {
+  const { t } = useTranslation('ui');
+  const { formatDate } = useFormat();
   const [isHovered, setIsHovered] = useState(false);
 
   const handleCardClick = (e: React.MouseEvent) => {
@@ -89,7 +84,7 @@ function AttachmentCard({
       onKeyDown={handleCardKeyDown}
       role="button"
       tabIndex={0}
-      aria-label={`Visualizar ${attachmentLabel(attachment)}`}
+      aria-label={t('attachments.view', { name: attachmentLabel(attachment) })}
     >
       <div className={styles.attachmentPreview}>
         <AttachmentPreviewContent attachment={attachment} />
@@ -98,7 +93,7 @@ function AttachmentCard({
             type="button"
             className={styles.attachmentDeleteBtn}
             onClick={() => onRemove(attachment.id)}
-            aria-label={`Remover anexo ${attachmentLabel(attachment)}`}
+            aria-label={t('attachments.remove', { name: attachmentLabel(attachment) })}
           >
             <Trash size={16} weight="regular" />
           </button>
@@ -109,7 +104,7 @@ function AttachmentCard({
           <span className={styles.attachmentName}>{attachment.name}</span>
           <span className={styles.attachmentExt}>{attachment.ext}</span>
         </div>
-        <span className={styles.attachmentDate}>{formatAttachmentDate(attachment.uploadedAt)}</span>
+        <span className={styles.attachmentDate}>{formatDate(attachment.uploadedAt, 'dayMonthShortYear')}</span>
       </div>
     </div>
   );
@@ -128,12 +123,11 @@ export function AttachmentSection({
   readOnly?: boolean;
   endSlot?: ReactNode;
 }) {
+  const { t } = useTranslation('ui');
   const stripId = useId();
   const [isOpen, setIsOpen] = useState(false);
   const remove = readOnly ? undefined : onRemove;
-  const countLabel = attachments.length === 1
-    ? '1 anexo'
-    : `${attachments.length} anexos`;
+  const countLabel = t('attachments.count', { count: attachments.length });
 
   return (
     <div className={styles.attachmentSection}>
@@ -164,7 +158,7 @@ export function AttachmentSection({
           id={stripId}
           className={styles.attachmentsStrip}
           role="list"
-          aria-label="Arquivos anexados"
+          aria-label={t('attachments.listLabel')}
         >
           {attachments.map(att => (
             <AttachmentCard

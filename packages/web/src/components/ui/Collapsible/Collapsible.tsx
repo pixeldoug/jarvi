@@ -7,6 +7,7 @@
 
 import { useState, useRef, useEffect, ReactNode } from 'react';
 import { CaretDown } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import styles from './Collapsible.module.css';
 
 export interface CollapsibleProps {
@@ -41,6 +42,7 @@ export function Collapsible({
   isPast = false,
   count,
 }: CollapsibleProps) {
+  const { t } = useTranslation('ui');
   const [uncontrolledIsOpen, setUncontrolledIsOpen] = useState(defaultOpen);
   const [isStuck, setIsStuck] = useState(false);
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -113,7 +115,7 @@ export function Collapsible({
             className={buttonClasses}
             onClick={disabled ? undefined : handleToggle}
             aria-expanded={isOpen}
-            aria-label={`${isOpen ? 'Collapse' : 'Expand'} ${label}`}
+            aria-label={isOpen ? t('collapsible.collapse', { label }) : t('collapsible.expand', { label })}
             disabled={disabled}
           >
             <span className={iconClasses}>

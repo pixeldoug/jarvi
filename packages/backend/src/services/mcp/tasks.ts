@@ -13,10 +13,27 @@ import {
   searchUserTasks,
 } from '../agent/core/tasks';
 import type { TaskRow } from '../agent/core/types';
+import { DEFAULT_LOCALE, getUserLocale, t, type Locale, type TranslationKey, type TranslationVars } from '../../i18n';
 
 const TIMEZONE = 'America/Sao_Paulo';
 
-export class McpTaskError extends Error {}
+/**
+ * A tool input problem the assistant relays to the person. Carries a catalog
+ * key; server.ts renders it in the request language with `describe(locale)`.
+ * `message` keeps the pt-BR text for logs.
+ */
+export class McpTaskError extends Error {
+  constructor(
+    public key: TranslationKey,
+    public vars?: TranslationVars,
+  ) {
+    super(t(DEFAULT_LOCALE, key, vars));
+  }
+
+  describe(locale: Locale | string | null | undefined): string {
+    return t(locale, this.key, this.vars);
+  }
+}
 
 export interface TaskInput {
   title?: string;
@@ -52,11 +69,9 @@ async function resolveCategory(userId: string, category: string | null | undefin
   const resolved = resolveExistingCategoryName(category, categories);
   if (!resolved) {
     const names = categories.map((item) => item.name).join(', ');
-    throw new McpTaskError(
-      names
-        ? `A categoria "${category}" não existe. Use uma destas: ${names}.`
-        : 'Esta conta ainda não tem categorias. Crie a tarefa sem categoria.',
-    );
+    throw names
+      ? new McpTaskError('errors.mcp.categoryNotFound', { category, names })
+      : new McpTaskError('errors.mcp.noCategories');
   }
   return resolved;
 }
@@ -64,22 +79,23 @@ async function resolveCategory(userId: string, category: string | null | undefin
 function cleanPriority(priority: string | null | undefined): string | null {
   if (priority == null || priority === '') return null;
   if (priority === 'low' || priority === 'medium' || priority === 'high') return priority;
-  throw new McpTaskError('Prioridade deve ser low, medium ou high.');
+  throw new McpTaskError('errors.mcp.invalidPriority');
 }
 
 function cleanDueDate(dueDate: string | null | undefined): string | null {
   if (dueDate == null || dueDate === '') return null;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
-    throw new McpTaskError('due_date deve estar no formato YYYY-MM-DD.');
+    throw new McpTaskError('errors.mcp.invalidDueDate');
   }
   return dueDate;
 }
 
-function cleanDescription(description: string | null | undefined): string | null {
+/** `locale` decides which relative-day words become dates ("hoje" / "today"). */
+function cleanDescription(description: string | null | undefined, locale: Locale): string | null {
   if (description == null) return null;
   const trimmed = description.trim();
   if (!trimmed) return null;
-  return prepareDescriptionForStorage(trimmed.slice(0, 8000), TIMEZONE);
+  return prepareDescriptionForStorage(trimmed.slice(0, 8000), TIMEZONE, locale);
 }
 
 export async function listTasks(
@@ -108,7 +124,7 @@ export async function listTasks(
 
 export async function readTask(userId: string, taskId: string) {
   const task = await getTaskById(taskId, userId);
-  if (!task) throw new McpTaskError('Tarefa não encontrada.');
+  if (!task) throw new McpTaskError('errors.mcp.taskNotFound');
   return presentTask(task);
 }
 
@@ -119,12 +135,12 @@ export async function listCategories(userId: string) {
 
 export async function createTask(userId: string, input: TaskInput) {
   const title = capitalizeTaskTitle((input.title || '').trim()).slice(0, 300);
-  if (!title) throw new McpTaskError('Título é obrigatório.');
+  if (!title) throw new McpTaskError('errors.mcp.titleRequired');
   const priority = cleanPriority(input.priority);
   const dueDate = cleanDueDate(input.dueDate);
   const time = input.time == null || input.time === '' ? null : sanitizeTimeString(input.time);
   const category = await resolveCategory(userId, input.category);
-  const description = cleanDescription(input.description);
+  const description = cleanDescription(input.description, await getUserLocale(userId));
   const taskId = await insertTask(
     userId,
     { title, description, priority, category, dueDate, time },
@@ -135,13 +151,15 @@ export async function createTask(userId: string, input: TaskInput) {
 
 export async function updateTask(userId: string, taskId: string, input: TaskInput) {
   const existing = await getTaskById(taskId, userId);
-  if (!existing) throw new McpTaskError('Tarefa não encontrada.');
+  if (!existing) throw new McpTaskError('errors.mcp.taskNotFound');
 
   const title =
     input.title !== undefined ? capitalizeTaskTitle(input.title.trim()).slice(0, 300) : existing.title;
-  if (!title) throw new McpTaskError('Título é obrigatório.');
+  if (!title) throw new McpTaskError('errors.mcp.titleRequired');
   const description =
-    input.description !== undefined ? cleanDescription(input.description) : existing.description ?? null;
+    input.description !== undefined
+      ? cleanDescription(input.description, await getUserLocale(userId))
+      : existing.description ?? null;
   const priority = input.priority !== undefined ? cleanPriority(input.priority) : existing.priority ?? null;
   const dueDate = input.dueDate !== undefined ? cleanDueDate(input.dueDate) : presentTask(existing).due_date;
   const time =
@@ -190,7 +208,7 @@ export async function updateTask(userId: string, taskId: string, input: TaskInpu
 
 export async function setTaskCompleted(userId: string, taskId: string, completed: boolean) {
   const existing = await getTaskById(taskId, userId);
-  if (!existing) throw new McpTaskError('Tarefa não encontrada.');
+  if (!existing) throw new McpTaskError('errors.mcp.taskNotFound');
   const now = new Date().toISOString();
   const flag = completed ? 1 : 0;
   if (isPostgreSQL()) {
@@ -219,7 +237,7 @@ export async function setTaskCompleted(userId: string, taskId: string, completed
 
 export async function removeTask(userId: string, taskId: string) {
   const existing = await getTaskById(taskId, userId);
-  if (!existing) throw new McpTaskError('Tarefa não encontrada.');
+  if (!existing) throw new McpTaskError('errors.mcp.taskNotFound');
   await cancelPendingRemindersForTask(taskId);
   if (isPostgreSQL()) {
     await getPool().query('DELETE FROM tasks WHERE id = $1 AND user_id = $2', [taskId, userId]);

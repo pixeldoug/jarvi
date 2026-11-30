@@ -8,6 +8,7 @@
 
 import { markdownToTiptapDoc } from '../../../utils/markdownToTiptapDoc';
 import { hasDescriptionHistory, keepDescriptionHistory } from './descriptionHistory';
+import type { Locale } from './locale';
 import { prepareDescriptionForStorage } from './prepareDescriptionForStorage';
 import { parseTaskDescription } from './taskDescription';
 
@@ -59,6 +60,7 @@ export function mergeAgentDescriptionUpdate(
   incomingRaw: unknown,
   timezone = 'America/Sao_Paulo',
   options: DescriptionMergeOptions = {},
+  locale: Locale = 'pt-BR',
 ): DescriptionMergeResult {
   if (incomingRaw === undefined) return { value: null, skip: true };
 
@@ -72,7 +74,7 @@ export function mergeAgentDescriptionUpdate(
     return { value: null, skip: false };
   }
 
-  const incoming = prepareDescriptionForStorage(String(incomingRaw).trim(), timezone);
+  const incoming = prepareDescriptionForStorage(String(incomingRaw).trim(), timezone, locale);
   if (!incoming) return { value: null, skip: true };
 
   const attachments = extractAttachments(existingRaw);

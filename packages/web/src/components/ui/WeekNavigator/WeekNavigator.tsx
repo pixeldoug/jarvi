@@ -1,10 +1,7 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { useFormat } from '../../../i18n';
 import styles from './WeekNavigator.module.css';
-
-const PT_MONTH_NAMES = [
-  'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
-  'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
-];
 
 export interface WeekNavigatorProps {
   /** ISO date string of the Monday that starts the displayed week */
@@ -17,7 +14,7 @@ export interface WeekNavigatorProps {
 }
 
 /**
- * Inline week navigator — `< Abril 2026 > [Hoje]`
+ * Inline week navigator — `< Abril 2026 > [Hoje]` (en `< April 2026 > [Today]`)
  * Designed to sit next to a page title in MainLayout's titleSuffix slot.
  */
 export function WeekNavigator({
@@ -27,9 +24,9 @@ export function WeekNavigator({
   onToday,
   isCurrentWeek = false,
 }: WeekNavigatorProps) {
-  const date = new Date(`${weekStart}T00:00:00`);
-  const month = PT_MONTH_NAMES[date.getMonth()];
-  const year = date.getFullYear();
+  const { t } = useTranslation('common');
+  const { formatDate } = useFormat();
+  const monthLabel = formatDate(new Date(`${weekStart}T00:00:00`), 'monthYear');
 
   return (
     <div className={styles.root}>
@@ -38,16 +35,16 @@ export function WeekNavigator({
           type="button"
           className={styles.chevronBtn}
           onClick={onPrev}
-          aria-label="Semana anterior"
+          aria-label={t('time.previousWeek')}
         >
           <ChevronLeft size={18} />
         </button>
-        <span className={styles.monthLabel}>{month} {year}</span>
+        <span className={styles.monthLabel}>{monthLabel}</span>
         <button
           type="button"
           className={styles.chevronBtn}
           onClick={onNext}
-          aria-label="Próxima semana"
+          aria-label={t('time.nextWeek')}
         >
           <ChevronRight size={18} />
         </button>
@@ -59,7 +56,7 @@ export function WeekNavigator({
           className={styles.todayBtn}
           onClick={onToday}
         >
-          Hoje
+          {t('time.today')}
         </button>
       )}
     </div>

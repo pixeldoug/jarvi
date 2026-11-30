@@ -1,6 +1,7 @@
 import { Node, mergeAttributes } from '@tiptap/core';
 import { ReactNodeViewRenderer } from '@tiptap/react';
 import { AttachmentRefView } from './AttachmentRefView';
+import { i18n } from '../../../i18n';
 
 export interface AttachmentRefOptions {
   /** Opens the referenced attachment (by id) in the viewer when the chip is clicked. */
@@ -50,7 +51,7 @@ export const AttachmentRefNode = Node.create<AttachmentRefOptions>({
   },
 
   renderHTML({ node, HTMLAttributes }) {
-    const label = (node.attrs.label as string) || 'anexo';
+    const label = (node.attrs.label as string) || i18n.t('ui:attachments.fallbackLabel');
     return [
       'span',
       mergeAttributes(HTMLAttributes, { class: 'attachment-ref-chip' }),
@@ -59,7 +60,7 @@ export const AttachmentRefNode = Node.create<AttachmentRefOptions>({
   },
 
   renderText({ node }) {
-    const label = (node.attrs.label as string) || 'anexo';
+    const label = (node.attrs.label as string) || i18n.t('ui:attachments.fallbackLabel');
     return `[${label}]`;
   },
 

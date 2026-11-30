@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import { ArrowsClockwise, NotePencil } from '@phosphor-icons/react';
 import { MainLayout } from '../../components/layout';
 import { MOBILE_BREAKPOINT } from '../../components/layout/MainLayout/MainLayout';
@@ -47,9 +48,11 @@ import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { isNotFoundError, removeNoteFromCache, useNote, useNoteMutations } from '../../hooks/useNotes';
 import { notesApi } from '../../lib/notesApi';
 import { captureProductEvent } from '../../lib/productAnalytics';
+import { i18n } from '../../i18n';
 import styles from './Notes.module.css';
 
 export function Notes() {
+  const { t } = useTranslation(['notes', 'common']);
   const navigate = useNavigate();
   const match = useMatch('/notes/:noteId');
   const noteId = match?.params.noteId;
@@ -100,11 +103,11 @@ export function Notes() {
             return current.status !== 'idle' && current.noteId === result.noteId;
           },
           onReady: () => {
-            toast.success('Resumo pronto', {
+            toast.success(i18n.t('notes:toast.summaryReady'), {
               hasButton: true,
               duration: 6000,
               action: {
-                label: 'Ver',
+                label: i18n.t('notes:toast.view'),
                 onClick: () => navigate(`/notes/${result.noteId}?tab=resumo`),
               },
             });
@@ -149,11 +152,11 @@ export function Notes() {
       navigate(`/notes/${created.id}`);
     } catch (error) {
       console.error('Failed to create note:', error);
-      toast.error('Não foi possível criar a nota.');
+      toast.error(t('page.toast.createFailed'));
     } finally {
       setIsCreatingNote(false);
     }
-  }, [isCreatingNote, createNote, navigate]);
+  }, [isCreatingNote, createNote, navigate, t]);
 
   const handleRecordFromList = useCallback(async () => {
     if (isPreparingRecording) return;
@@ -165,11 +168,11 @@ export function Notes() {
       startRecording(created.id);
     } catch (error) {
       console.error('Failed to create note for recording:', error);
-      toast.error('Não foi possível criar a nota.');
+      toast.error(t('page.toast.createFailed'));
     } finally {
       setIsPreparingRecording(false);
     }
-  }, [isPreparingRecording, createNote, navigate, startRecording]);
+  }, [isPreparingRecording, createNote, navigate, startRecording, t]);
 
   // Leaving a note with nothing in it deletes it (see emptyNoteCleanup).
   useEffect(() => {
@@ -211,14 +214,14 @@ export function Notes() {
       if (noteId === id) navigate('/notes', { replace: true });
       // After the route change, so the open note's query does not refetch a 404.
       window.setTimeout(() => removeNoteFromCache(queryClient, id), 0);
-      toast.success('Nota excluída');
+      toast.success(t('page.toast.deleted'));
     } catch (error) {
       console.error('Failed to delete note:', error);
-      toast.error('Não foi possível excluir a nota.');
+      toast.error(t('page.toast.deleteFailed'));
     } finally {
       setIsDeleting(false);
     }
-  }, [deleteTargetId, isDeleting, noteId, navigate, queryClient]);
+  }, [deleteTargetId, isDeleting, noteId, navigate, queryClient, t]);
 
   // ── ControlBar task creation (same mapping as Tasks) ──────────────────────
   const handleControlBarCreateTask = useCallback(async (taskData: TaskCreationData): Promise<Task | undefined> => {
@@ -296,9 +299,9 @@ export function Notes() {
   // ── Record control (ControlBar leading slot) ──────────────────────────────
   let recordDisabledReason: string | undefined;
   if (noteId && !note) {
-    recordDisabledReason = noteQuery.isError ? 'Nota não encontrada.' : 'Carregando nota…';
+    recordDisabledReason = noteQuery.isError ? t('page.record.notFound') : t('page.record.loading');
   } else if (note?.access_level === 'read') {
-    recordDisabledReason = 'Você só tem acesso de leitura a esta nota.';
+    recordDisabledReason = t('page.record.readOnly');
   }
 
   const recordControl = (
@@ -317,7 +320,7 @@ export function Notes() {
   );
 
   // ── Body ──────────────────────────────────────────────────────────────────
-  const newNoteLabel = 'Nova nota';
+  const newNoteLabel = t('common:actions.newNote');
   const headerActions = noteId ? undefined : (
     <Tooltip label={newNoteLabel} position="bottom" disabled={!isCompactHeader}>
       <Button
@@ -346,7 +349,7 @@ export function Notes() {
         handleTabChange('resumo');
       }}
     >
-      {summaryAction === 'update' ? 'Atualizar resumo' : 'Gerar resumo'}
+      {summaryAction === 'update' ? t('page.summary.update') : t('page.summary.generate')}
     </Button>
   ) : null;
 
@@ -371,11 +374,11 @@ export function Notes() {
       return (
         <NoteEmptyState
           icon={NotePencil}
-          title="Nota não encontrada"
-          description="Ela pode ter sido excluída ou você não tem mais acesso."
+          title={t('page.notFound.title')}
+          description={t('page.notFound.description')}
           action={
             <Button variant="secondary" onClick={handleBackToList}>
-              Voltar para notas
+              {t('page.backToNotes')}
             </Button>
           }
         />
@@ -384,13 +387,13 @@ export function Notes() {
     if (noteQuery.isError) {
       return (
         <div className={styles.errorState}>
-          <p className={styles.errorText}>Não foi possível carregar a nota.</p>
+          <p className={styles.errorText}>{t('page.loadError')}</p>
           <Button
             variant="secondary"
             loading={noteQuery.isFetching}
             onClick={() => void noteQuery.refetch()}
           >
-            Tentar novamente
+            {t('common:actions.tryAgain')}
           </Button>
         </div>
       );
@@ -402,7 +405,7 @@ export function Notes() {
     <>
       <MainLayout
         sidebar={<Sidebar selectedList={null} forceCollapsed={isChatOpen} />}
-        title={noteId ? note?.title.trim() || 'Nova nota' : 'Notas'}
+        title={noteId ? note?.title.trim() || t('common:actions.newNote') : t('page.title')}
         titleVariant="heading"
         headerActions={headerActions}
         hideHeader={!!noteId}
@@ -418,7 +421,7 @@ export function Notes() {
         controlBarLeading={recordControl}
         controlBarAbove={generateSummaryAction}
         onControlBarModeChange={setControlBarMode}
-        controlBarPlaceholder={noteId ? 'Pergunte algo sobre esta nota…' : undefined}
+        controlBarPlaceholder={noteId ? t('page.askPlaceholder') : undefined}
         mainBodyRef={mainBodyRef}
       >
         {noteId ? (

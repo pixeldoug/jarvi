@@ -1,3 +1,5 @@
+import { formatDate, formatTime, i18n } from '../i18n';
+
 /**
  * Parse a date string into a Date object in local timezone
  * Avoids UTC interpretation issues with new Date("YYYY-MM-DD")
@@ -19,12 +21,7 @@ export function parseDateString(dateString?: string): Date | null {
   }
 }
 
-/**
- * Format task date for display
- * @param dueDate - ISO date string (e.g., "2024-01-03" or "2024-01-03T10:00:00")
- * @param time - Optional time string (e.g., "10:00")
- * @returns Formatted string like "7 Jan, 09:00" (with time) or "7 Jan" (without time), or null if invalid
- */
+/** Normalizes a stored task time ("", "null" and "undefined" mean no time). */
 function normalizeTime(time?: string | null): string | undefined {
   if (!time) return undefined;
   const trimmed = time.trim();
@@ -34,67 +31,53 @@ function normalizeTime(time?: string | null): string | undefined {
   return trimmed;
 }
 
-/** "Jan" … "Dez" by month index, each formatted once */
-const shortMonthLabels: Array<string | undefined> = [];
-
-/**
- * A date's short month, capitalized and without the dot ("Jan").
- * The label depends only on the month, and formatting it is slow enough to
- * show in a list of tasks, so each month is formatted once per page load.
- */
-export function formatShortMonth(date: Date): string {
-  const month = date.getMonth();
-  const cached = shortMonthLabels[month];
-  if (cached !== undefined) return cached;
-
-  const label = date.toLocaleDateString('pt-BR', { month: 'short' })
-    .replace('.', '')
-    .replace(/^./, str => str.toUpperCase());
-  // An invalid date has no month: formatted as before, never kept
-  if (Number.isInteger(month)) shortMonthLabels[month] = label;
-  return label;
+/** A stored time ("09:00") in the UI language (pt "09:00", en "9:00 AM"). */
+function displayClockTime(time: string): string {
+  return formatTime(time, 'clock') || time;
 }
 
+/**
+ * Format task date for display, in the UI language.
+ * @param dueDate - ISO date string (e.g., "2024-01-03" or "2024-01-03T10:00:00")
+ * @param time - Optional time string (e.g., "10:00")
+ * @returns pt "7 Jan, 09:00" / "7 Jan", en "Jan 7, 9:00 AM" / "Jan 7", or null if invalid
+ */
 export function formatTaskDate(dueDate?: string, time?: string): string | null {
   const date = parseDateString(dueDate);
   if (!date) return null;
 
   try {
     const t = normalizeTime(time);
-    const dayNum = date.getDate();
-    const monthStr = formatShortMonth(date);
-
-    // Format: "7 Jan, 09:00" when time exists, otherwise "7 Jan"
-    return t ? `${dayNum} ${monthStr}, ${t}` : `${dayNum} ${monthStr}`;
+    const day = formatDate(date, 'dayMonth');
+    if (!day) return null;
+    return t ? i18n.t('common:time.dateWithTime', { date: day, time: displayClockTime(t) }) : day;
   } catch {
     return null;
   }
 }
 
 /**
- * Format next recurrence for toast copy — e.g. "12 Julho 14h00".
+ * Format next recurrence for toast copy — pt "12 Julho 14h00",
+ * en "July 12 at 2:00 PM".
  */
 export function formatRecurrenceSchedule(dueDate?: string, time?: string): string | null {
   const date = parseDateString(dueDate);
   if (!date) return null;
 
   try {
-    const dayNum = date.getDate();
-    const monthStr = date
-      .toLocaleDateString('pt-BR', { month: 'long' })
-      .replace(/^./, (char) => char.toUpperCase());
+    const day = formatDate(date, 'dayLongMonth');
+    if (!day) return null;
 
     const t = normalizeTime(time);
     if (t) {
-      const [hoursRaw, minutesRaw] = t.split(':');
-      const hours = Number.parseInt(hoursRaw, 10);
-      const minutes = (minutesRaw ?? '00').padStart(2, '0');
-      if (!Number.isNaN(hours)) {
-        return `${dayNum} ${monthStr} ${hours}h${minutes}`;
+      const clock = t.includes(':') ? t : `${t}:00`;
+      const formatted = formatTime(clock, 'hours');
+      if (formatted) {
+        return i18n.t('dates:taskDate.recurrenceSchedule', { date: day, time: formatted });
       }
     }
 
-    return `${dayNum} ${monthStr}`;
+    return day;
   } catch {
     return null;
   }
@@ -114,13 +97,11 @@ export function isToday(dueDate?: string): boolean {
   );
 }
 
-const WEEKDAY_NAMES_PT = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
-
 /**
  * Format task date as weekday name (for "esta semana" section)
  * @param dueDate - ISO date string
  * @param time - Optional time string (e.g., "10:00")
- * @returns Formatted string like "Sexta" or "Sexta, 09:00", or null if invalid
+ * @returns pt "Sexta" / "Sexta, 09:00", en "Friday" / "Friday, 9:00 AM", or null if invalid
  */
 export function formatTaskDateWeekday(dueDate?: string, time?: string): string | null {
   const date = parseDateString(dueDate);
@@ -128,8 +109,9 @@ export function formatTaskDateWeekday(dueDate?: string, time?: string): string |
 
   try {
     const t = normalizeTime(time);
-    const weekday = WEEKDAY_NAMES_PT[date.getDay()];
-    return t ? `${weekday}, ${t}` : weekday;
+    const weekday = formatDate(date, 'weekday');
+    if (!weekday) return null;
+    return t ? i18n.t('common:time.dateWithTime', { date: weekday, time: displayClockTime(t) }) : weekday;
   } catch {
     return null;
   }

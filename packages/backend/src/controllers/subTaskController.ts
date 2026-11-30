@@ -1,6 +1,8 @@
 import { Request, Response } from 'express';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
 import { v4 as uuidv4 } from 'uuid';
+import { sendError } from '../i18n/http';
+import { t } from '../i18n';
 
 export const getSubTasks = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -8,7 +10,7 @@ export const getSubTasks = async (req: Request, res: Response): Promise<void> =>
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -22,7 +24,7 @@ export const getSubTasks = async (req: Request, res: Response): Promise<void> =>
           [taskId, userId]
         );
         if (taskCheck.rows.length === 0) {
-          res.status(404).json({ error: 'Task not found' });
+          sendError(res, req, 404, 'TASK_NOT_FOUND', 'errors.tasks.notFound');
           return;
         }
 
@@ -41,7 +43,7 @@ export const getSubTasks = async (req: Request, res: Response): Promise<void> =>
         [taskId, userId]
       );
       if (!taskCheck) {
-        res.status(404).json({ error: 'Task not found' });
+        sendError(res, req, 404, 'TASK_NOT_FOUND', 'errors.tasks.notFound');
         return;
       }
 
@@ -53,7 +55,7 @@ export const getSubTasks = async (req: Request, res: Response): Promise<void> =>
     }
   } catch (error) {
     console.error('Error fetching subtasks:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -64,12 +66,12 @@ export const createSubTask = async (req: Request, res: Response): Promise<void> 
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     if (!title || !title.trim()) {
-      res.status(400).json({ error: 'Title is required' });
+      sendError(res, req, 400, 'TITLE_REQUIRED', 'errors.tasks.titleRequired');
       return;
     }
 
@@ -85,7 +87,7 @@ export const createSubTask = async (req: Request, res: Response): Promise<void> 
           [taskId, userId]
         );
         if (taskCheck.rows.length === 0) {
-          res.status(404).json({ error: 'Task not found' });
+          sendError(res, req, 404, 'TASK_NOT_FOUND', 'errors.tasks.notFound');
           return;
         }
 
@@ -110,7 +112,7 @@ export const createSubTask = async (req: Request, res: Response): Promise<void> 
         [taskId, userId]
       );
       if (!taskCheck) {
-        res.status(404).json({ error: 'Task not found' });
+        sendError(res, req, 404, 'TASK_NOT_FOUND', 'errors.tasks.notFound');
         return;
       }
 
@@ -128,7 +130,7 @@ export const createSubTask = async (req: Request, res: Response): Promise<void> 
     }
   } catch (error) {
     console.error('Error creating subtask:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -139,12 +141,12 @@ export const updateSubTask = async (req: Request, res: Response): Promise<void> 
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     if (!title || !title.trim()) {
-      res.status(400).json({ error: 'Title is required' });
+      sendError(res, req, 400, 'TITLE_REQUIRED', 'errors.tasks.titleRequired');
       return;
     }
 
@@ -161,7 +163,7 @@ export const updateSubTask = async (req: Request, res: Response): Promise<void> 
           [title.trim(), now, id, taskId, userId]
         );
         if (result.rows.length === 0) {
-          res.status(404).json({ error: 'Subtask not found' });
+          sendError(res, req, 404, 'SUBTASK_NOT_FOUND', 'errors.tasks.subtaskNotFound');
           return;
         }
         res.json(result.rows[0]);
@@ -180,14 +182,14 @@ export const updateSubTask = async (req: Request, res: Response): Promise<void> 
         [id]
       );
       if (!updated) {
-        res.status(404).json({ error: 'Subtask not found' });
+        sendError(res, req, 404, 'SUBTASK_NOT_FOUND', 'errors.tasks.subtaskNotFound');
         return;
       }
       res.json(updated);
     }
   } catch (error) {
     console.error('Error updating subtask:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -197,7 +199,7 @@ export const toggleSubTask = async (req: Request, res: Response): Promise<void> 
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -212,7 +214,7 @@ export const toggleSubTask = async (req: Request, res: Response): Promise<void> 
           [id, taskId, userId]
         );
         if (existing.rows.length === 0) {
-          res.status(404).json({ error: 'Subtask not found' });
+          sendError(res, req, 404, 'SUBTASK_NOT_FOUND', 'errors.tasks.subtaskNotFound');
           return;
         }
 
@@ -233,7 +235,7 @@ export const toggleSubTask = async (req: Request, res: Response): Promise<void> 
         [id, taskId, userId]
       );
       if (!existing) {
-        res.status(404).json({ error: 'Subtask not found' });
+        sendError(res, req, 404, 'SUBTASK_NOT_FOUND', 'errors.tasks.subtaskNotFound');
         return;
       }
 
@@ -250,7 +252,7 @@ export const toggleSubTask = async (req: Request, res: Response): Promise<void> 
     }
   } catch (error) {
     console.error('Error toggling subtask:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -260,7 +262,7 @@ export const deleteSubTask = async (req: Request, res: Response): Promise<void> 
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -273,10 +275,10 @@ export const deleteSubTask = async (req: Request, res: Response): Promise<void> 
           [id, taskId, userId]
         );
         if (result.rows.length === 0) {
-          res.status(404).json({ error: 'Subtask not found' });
+          sendError(res, req, 404, 'SUBTASK_NOT_FOUND', 'errors.tasks.subtaskNotFound');
           return;
         }
-        res.json({ message: 'Subtask deleted successfully' });
+        res.json({ message: t(req.locale, 'common.messages.tasks.subtaskDeleted') });
       } finally {
         client.release();
       }
@@ -287,7 +289,7 @@ export const deleteSubTask = async (req: Request, res: Response): Promise<void> 
         [id, taskId, userId]
       );
       if (!existing) {
-        res.status(404).json({ error: 'Subtask not found' });
+        sendError(res, req, 404, 'SUBTASK_NOT_FOUND', 'errors.tasks.subtaskNotFound');
         return;
       }
 
@@ -295,10 +297,10 @@ export const deleteSubTask = async (req: Request, res: Response): Promise<void> 
         'DELETE FROM task_subtasks WHERE id = ? AND task_id = ? AND user_id = ?',
         [id, taskId, userId]
       );
-      res.json({ message: 'Subtask deleted successfully' });
+      res.json({ message: t(req.locale, 'common.messages.tasks.subtaskDeleted') });
     }
   } catch (error) {
     console.error('Error deleting subtask:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };

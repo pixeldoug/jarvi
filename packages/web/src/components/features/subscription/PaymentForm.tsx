@@ -7,7 +7,9 @@ import {
 import type { StripeCardElementChangeEvent } from '@stripe/stripe-js';
 import { Button } from '../../ui/Button/Button';
 import { Lock } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import { useSubscription } from '../../../contexts/SubscriptionContext';
+import { useFormat } from '../../../i18n';
 import styles from './PaymentForm.module.css';
 
 interface PaymentFormProps {
@@ -33,6 +35,8 @@ const CARD_ELEMENT_OPTIONS = {
 };
 
 export function PaymentForm({ onSuccess, onError }: PaymentFormProps) {
+  const { t } = useTranslation('subscription');
+  const { formatDate } = useFormat();
   const stripe = useStripe();
   const elements = useElements();
   const { subscription, daysLeftInTrial, refreshSubscription } = useSubscription();
@@ -44,11 +48,9 @@ export function PaymentForm({ onSuccess, onError }: PaymentFormProps) {
   const [promotionCode, setPromotionCode] = useState('');
 
   const isInTrial = subscription?.status === 'trialing' && !!subscription.trialEndsAt;
-  const trialEndsAtDate = subscription?.trialEndsAt ? new Date(subscription.trialEndsAt) : null;
-  const formattedTrialEnd =
-    trialEndsAtDate && !Number.isNaN(trialEndsAtDate.getTime())
-      ? trialEndsAtDate.toLocaleDateString('pt-BR')
-      : null;
+  const formattedTrialEnd = subscription?.trialEndsAt
+    ? formatDate(subscription.trialEndsAt, 'numeric') || null
+    : null;
 
   const handleCardChange = (event: StripeCardElementChangeEvent) => {
     setCardError(!!event.error);
@@ -63,13 +65,13 @@ export function PaymentForm({ onSuccess, onError }: PaymentFormProps) {
     e.preventDefault();
 
     if (!stripe || !elements) {
-      setError('Stripe has not loaded yet. Please try again.');
+      setError(t('paymentForm.errors.stripeNotLoaded'));
       return;
     }
 
     const cardElement = elements.getElement(CardElement);
     if (!cardElement) {
-      setError('Card element not found.');
+      setError(t('paymentForm.errors.cardNotFound'));
       return;
     }
 
@@ -88,7 +90,7 @@ export function PaymentForm({ onSuccess, onError }: PaymentFormProps) {
       }
 
       if (!paymentMethod) {
-        throw new Error('Failed to create payment method');
+        throw new Error(t('paymentForm.errors.paymentMethodFailed'));
       }
 
       // Send to backend to create subscription
@@ -111,7 +113,7 @@ export function PaymentForm({ onSuccess, onError }: PaymentFormProps) {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || data.error || 'Failed to create subscription');
+        throw new Error(data.message || data.error || t('paymentForm.errors.subscriptionFailed'));
       }
 
       // If the backend returned a client secret, we need to confirm the payment (SCA/on-session).
@@ -121,7 +123,7 @@ export function PaymentForm({ onSuccess, onError }: PaymentFormProps) {
         });
 
         if (confirmError) {
-          throw new Error(confirmError.message || 'Falha ao confirmar o pagamento');
+          throw new Error(confirmError.message || t('paymentForm.errors.confirmFailed'));
         }
       }
 
@@ -129,7 +131,7 @@ export function PaymentForm({ onSuccess, onError }: PaymentFormProps) {
       await refreshSubscription();
       onSuccess(data.subscription.id);
     } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'An error occurred';
+      const errorMessage = err instanceof Error ? err.message : t('paymentForm.errors.unknown');
       setError(errorMessage);
       onError?.(errorMessage);
     } finally {
@@ -143,21 +145,22 @@ export function PaymentForm({ onSuccess, onError }: PaymentFormProps) {
         <p className={styles.trialText}>
           {isInTrial ? (
             <>
-              Voce esta no periodo gratuito
-              {typeof daysLeftInTrial === 'number' ? ` (${daysLeftInTrial} dia(s) restantes)` : ''}.
+              {typeof daysLeftInTrial === 'number'
+                ? t('paymentForm.trialIntroDays', { count: daysLeftInTrial })
+                : t('paymentForm.trialIntro')}{' '}
               {formattedTrialEnd
-                ? ` Adicione seu cartao ate ${formattedTrialEnd} para continuar usando o Jarvi.`
-                : ' Adicione seu cartao ao final do periodo gratuito para continuar usando o Jarvi.'}
+                ? t('paymentForm.addCardBy', { date: formattedTrialEnd })
+                : t('paymentForm.addCardAtTrialEnd')}
             </>
           ) : (
-            <>Adicione seu cartao para continuar usando o Jarvi. Se voce recebeu um cupom do beta, informe abaixo antes de confirmar.</>
+            t('paymentForm.addCard')
           )}
         </p>
       </div>
 
       <div className={styles.couponWrapper}>
         <label className={styles.label} htmlFor="promotion-code">
-          Cupom de desconto
+          {t('paymentForm.couponLabel')}
         </label>
         <input
           id="promotion-code"
@@ -165,17 +168,17 @@ export function PaymentForm({ onSuccess, onError }: PaymentFormProps) {
           type="text"
           value={promotionCode}
           onChange={(event) => setPromotionCode(event.target.value)}
-          placeholder="Ex: BETA6MESES"
+          placeholder={t('paymentForm.couponPlaceholder')}
           autoComplete="off"
           disabled={isLoading}
         />
         <p className={styles.couponHelp}>
-          Opcional. Use o cupom recebido no convite do beta fechado.
+          {t('paymentForm.couponHelp')}
         </p>
       </div>
 
       <div className={styles.cardWrapper}>
-        <label className={styles.label}>Cartao de credito</label>
+        <label className={styles.label}>{t('paymentForm.cardLabel')}</label>
         <div
           className={`${styles.cardContainer} ${cardFocused ? styles.focused : ''} ${cardError ? styles.error : ''}`}
         >
@@ -204,12 +207,16 @@ export function PaymentForm({ onSuccess, onError }: PaymentFormProps) {
         loading={isLoading}
         className={styles.submitButton}
       >
-        {isLoading ? 'Processando...' : isInTrial ? 'Adicionar cartao e cupom' : 'Assinar Jarvi Pro'}
+        {isLoading
+          ? t('paymentForm.processing')
+          : isInTrial
+            ? t('paymentForm.submitTrial')
+            : t('paymentForm.submit')}
       </Button>
 
       <div className={styles.secureInfo}>
         <Lock className={styles.lockIcon} weight="fill" />
-        <span>Pagamento seguro processado pelo Stripe</span>
+        <span>{t('paymentForm.secure')}</span>
       </div>
     </form>
   );

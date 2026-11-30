@@ -16,10 +16,12 @@
 import { Request, Response } from 'express';
 import {
   enqueueIncomingWhatsappMessage,
+  getWhatsappSenderLocale,
   processIncomingWhatsappMessageDirect,
 } from '../queues/whatsappQueue';
 import { sendTextMessage } from '../services/whatsappService';
 import { hasValidTwilioSignature } from '../utils/twilioSignature';
+import { t } from '../i18n';
 
 const normalizeWhatsappPhone = (value: string): string => {
   const cleaned = value.replace('whatsapp:', '').trim();
@@ -82,7 +84,10 @@ export const receiveMessage = async (req: Request, res: Response): Promise<void>
         // Audio/image messages already display their own "⏳ Pensando..."
         // status from inside the worker.
         if (isFirstInBurst && numMedia === 0) {
-          sendTextMessage(from, 'Pensando...').catch(() => {});
+          // In the sender's stored language (pt-BR for an unlinked number).
+          getWhatsappSenderLocale(from)
+            .then((locale) => sendTextMessage(from, t(locale, 'whatsapp.thinking')))
+            .catch(() => {});
         }
       } catch (queueError) {
         console.error(

@@ -9,8 +9,10 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { AnimatePresence, MotionConfig, motion, type Variants } from 'motion/react';
 import { toast } from '../../ui';
+import { i18n } from '../../../i18n';
 import { useNoteMutations } from '../../../hooks/useNotes';
 import type { NoteDetail } from '../../../lib/notesApi';
 import { ConvertToTasksDialog } from './ConvertToTasksDialog';
@@ -87,13 +89,13 @@ function finishAudioImport(
   if (failedChunks > 0) {
     toast.error(
       failedChunks >= totalChunks
-        ? 'Não foi possível transcrever o áudio.'
-        : `${failedChunks} de ${totalChunks} trechos do áudio não foram transcritos. O resumo não foi gerado.`,
+        ? i18n.t('notes:audioImport.allFailed')
+        : i18n.t('notes:audioImport.someFailed', { count: totalChunks, failed: failedChunks }),
       {
         hasButton: true,
         duration: 15_000,
         action: {
-          label: 'Tentar de novo',
+          label: i18n.t('common:actions.retry'),
           onClick: () => {
             transcriptionQueue.retryFailed(noteId);
             void transcriptionQueue.whenIdle(noteId).then(() => {
@@ -152,6 +154,7 @@ export function NoteDetailView({
   onStartRecording,
   onSummaryActionChange,
 }: NoteDetailViewProps) {
+  const { t } = useTranslation(['notes', 'common']);
   const queryClient = useQueryClient();
   const { schedule, flush, isPending } = useNoteAutosave(note.id);
   const recorder = useNoteRecorder();
@@ -291,9 +294,9 @@ export function NoteDetailView({
     const pinned = !!note.pinned_at;
     setNotePinned(note.id, !pinned).catch((error) => {
       console.error('Failed to pin note:', error);
-      toast.error(pinned ? 'Não foi possível desafixar a nota.' : 'Não foi possível fixar a nota.');
+      toast.error(pinned ? t('detail.unpinFailed') : t('detail.pinFailed'));
     });
-  }, [note.id, note.pinned_at, setNotePinned]);
+  }, [note.id, note.pinned_at, setNotePinned, t]);
 
   const handleTabChange = useCallback((next: NoteTab) => {
     void flush();
@@ -319,16 +322,16 @@ export function NoteDetailView({
   const handleCopy = useCallback(async (what: NoteTab) => {
     const text = copyText(what);
     if (!text) {
-      toast.info('Nada para copiar.');
+      toast.info(t('detail.nothingToCopy'));
       return;
     }
     try {
       await navigator.clipboard.writeText(text);
-      toast.success('Copiado');
+      toast.success(t('common:status.copied'));
     } catch {
-      toast.error('Não foi possível copiar.');
+      toast.error(t('detail.copyFailed'));
     }
-  }, [copyText]);
+  }, [copyText, t]);
 
   // ── Audio file import ───────────────────────────────────────────────────────
   // Same pipeline as a recording: the chunks go through the transcription
@@ -340,22 +343,22 @@ export function NoteDetailView({
       result = await audioFileImport.start(queryClient, noteId, file);
     } catch (error) {
       toast.error(
-        error instanceof AudioImportError ? error.message : 'Não foi possível transcrever o arquivo.',
+        error instanceof AudioImportError ? error.message : t('audioImport.fileFailed'),
       );
       return;
     }
     if (result.cancelled) {
-      toast.info('Envio do arquivo cancelado.');
+      toast.info(t('audioImport.cancelled'));
       return;
     }
     finishAudioImport(queryClient, noteId, result.failedChunks, result.totalChunks, () => {
-      toast.success('Resumo pronto', {
+      toast.success(i18n.t('notes:toast.summaryReady'), {
         hasButton: true,
         duration: 6000,
-        action: { label: 'Ver', onClick: () => navigate(`/notes/${noteId}?tab=resumo`) },
+        action: { label: i18n.t('notes:toast.view'), onClick: () => navigate(`/notes/${noteId}?tab=resumo`) },
       });
     });
-  }, [note.id, queryClient, navigate]);
+  }, [note.id, queryClient, navigate, t]);
 
   // ── Derived state ───────────────────────────────────────────────────────────
   const isListening = recorder.noteId === note.id && recorder.status === 'recording';
@@ -483,9 +486,9 @@ export function NoteDetailView({
                   canImportAudio={canEdit}
                   importDisabledReason={
                     recorder.status !== 'idle'
-                      ? 'Pare a gravação para enviar um arquivo.'
+                      ? t('audioImport.stopRecordingFirst')
                       : isImportingAnyAudio && !audioImport
-                        ? 'Já tem um arquivo sendo transcrito em outra nota.'
+                        ? t('audioImport.busyElsewhere')
                         : undefined
                   }
                   audioImport={audioImport}

@@ -7,20 +7,22 @@
 
 import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { Calendar, ClockCounterClockwise, Hash, Fire, Sparkle, Bell, Repeat, Trash } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import type { RecurrenceType, TaskReminderDraft } from '@jarvi/shared';
 import { Task, useTasks } from '../../../../contexts/TaskContext';
 import { useCategories, type Category } from '../../../../contexts/CategoryContext';
 import { useMergedTaskCategories } from '../../../../hooks/useMergedTaskCategories';
 import { TaskCheckbox } from '../TaskCheckbox';
 import { TaskDatePicker } from '../TaskDatePicker';
-import { PriorityPicker, type Priority } from '../PriorityPicker';
-import { CategoryPicker } from '../CategoryPicker';
+import { PriorityPicker, getPriorityLabel, type Priority } from '../PriorityPicker';
+import { CategoryPicker, getCategoryLabel } from '../CategoryPicker';
 import { FrequencyPicker, type FrequencyValue } from '../FrequencyPicker';
 import { ReminderPicker } from '../ReminderPicker';
 import { Button, Chip, Tooltip } from '../../../ui';
 import { NoteActionsMenu } from '../../notes/NoteActionsMenu';
 import { useScrollFade } from '../../notes/useScrollFade';
 import { parseDateString } from '../../../../lib/utils';
+import { i18n, useFormat } from '../../../../i18n';
 import { formatFrequencyChip, parseRecurrenceConfig } from '../../../../lib/recurrence';
 import { formatRemindersChipLabel } from '../../../../lib/reminders';
 import { toast } from '../../../ui/Sonner';
@@ -73,6 +75,8 @@ export function TaskDetailsSidebar({
   onNext,
   showNavigation,
 }: TaskDetailsSidebarProps) {
+  const { t } = useTranslation('taskDetails');
+  const { formatDate, formatTime } = useFormat();
   const { createCategory } = useCategories();
   const mergedTaskCategories = useMergedTaskCategories();
   const { remindersByTaskId, fetchReminders, replaceReminders } = useTasks();
@@ -204,7 +208,7 @@ export function TaskDetailsSidebar({
       await replaceReminders(task.id, nextReminders);
     } catch (error) {
       console.error('Failed to save reminders:', error);
-      toast.error('Não foi possível salvar os lembretes.');
+      toast.error(i18n.t('taskDetails:sidebar.remindersSaveError'));
     }
   }, [task, replaceReminders]);
 
@@ -658,7 +662,7 @@ export function TaskDetailsSidebar({
 
   // Format the date chip label based on local state
   const formatDateChip = () => {
-    if (!selectedDate) return 'Definir';
+    if (!selectedDate) return t('chips.setDate');
     
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -666,34 +670,26 @@ export function TaskDetailsSidebar({
     const selected = new Date(selectedDate);
     selected.setHours(0, 0, 0, 0);
     
-    if (selected.getTime() === today.getTime()) {
-      return selectedTime ? `Hoje ${selectedTime}` : 'Hoje';
-    }
-    
     const tomorrow = new Date(today);
     tomorrow.setDate(tomorrow.getDate() + 1);
-    if (selected.getTime() === tomorrow.getTime()) {
-      return selectedTime ? `Amanhã ${selectedTime}` : 'Amanhã';
+
+    let dateText: string;
+    if (selected.getTime() === today.getTime()) {
+      dateText = t('time.today', { ns: 'common' });
+    } else if (selected.getTime() === tomorrow.getTime()) {
+      dateText = t('time.tomorrow', { ns: 'common' });
+    } else {
+      dateText = formatDate(selectedDate, 'dayMonth');
     }
-    
-    const day = selectedDate.getDate();
-    const month = selectedDate.toLocaleDateString('pt-BR', { month: 'short' })
-      .replace('.', '')
-      .replace(/^./, str => str.toUpperCase());
-    
-    return selectedTime ? `${day} ${month} ${selectedTime}` : `${day} ${month}`;
+
+    if (!selectedTime) return dateText;
+    return t('chips.dateWithTime', { date: dateText, time: formatTime(selectedTime) || selectedTime });
   };
 
   // Always render the container, but show/hide content based on isOpen and task
   if (!task) {
     return null;
   }
-
-  const priorityLabels: Record<string, string> = {
-    low: 'Baixa',
-    medium: 'Média',
-    high: 'Urgente',
-  };
 
   const headerClasses = [
     styles.header,
@@ -727,7 +723,7 @@ export function TaskDetailsSidebar({
       />
       <div ref={categoryChipRef} style={{ display: 'inline-flex' }}>
         <Chip
-          label={task.category || 'Categoria'}
+          label={getCategoryLabel(task.category) || t('chips.category')}
           icon={<Hash size={16} weight="regular" />}
           size="medium"
           interactive
@@ -750,7 +746,7 @@ export function TaskDetailsSidebar({
       
       <div ref={priorityChipRef} style={{ display: 'inline-flex' }}>
         <Chip
-          label={task.priority ? (priorityLabels[task.priority] || task.priority) : 'Prioridade'}
+          label={task.priority ? getPriorityLabel(task.priority) : t('chips.priority')}
           icon={<Fire size={16} weight="regular" />}
           size="medium"
           interactive
@@ -771,7 +767,7 @@ export function TaskDetailsSidebar({
 
       <div ref={frequencyChipRef} style={{ display: 'inline-flex' }}>
         <Chip
-          label={formatFrequencyChip(currentFrequency.recurrenceType, currentFrequency.recurrenceConfig) || 'Recorrência'}
+          label={formatFrequencyChip(currentFrequency.recurrenceType, currentFrequency.recurrenceConfig) || t('chips.recurrence')}
           icon={<Repeat size={16} weight="regular" />}
           size="medium"
           interactive
@@ -827,7 +823,7 @@ export function TaskDetailsSidebar({
 
   if (variant === 'expanded') {
     const menuItems = [
-      ...(onOpenChat && showCloseButton ? [{ label: 'Abrir assistente AI', onSelect: onOpenChat }] : []),
+      ...(onOpenChat && showCloseButton ? [{ label: t('sidebar.openAssistant'), onSelect: onOpenChat }] : []),
     ];
 
     // Same layout as the note page (NoteDetailView): full-width top bar over a
@@ -837,7 +833,7 @@ export function TaskDetailsSidebar({
         ref={pageRef}
         className={styles.page}
         role="complementary"
-        aria-label="Detalhes da tarefa"
+        aria-label={t('sidebar.ariaLabel')}
         data-peek-root
       >
         <div className={styles.topBar}>
@@ -854,25 +850,25 @@ export function TaskDetailsSidebar({
           <div className={styles.topBarActions}>
             <TaskDetailsFooter task={task} />
             {versions.length > 0 && (
-              <Tooltip label="Versões anteriores" position="bottom">
+              <Tooltip label={t('descriptionVersions.open')} position="bottom">
                 <Button
                   variant="secondary"
                   size="medium"
                   icon={ClockCounterClockwise}
                   iconPosition="icon-only"
-                  aria-label="Versões anteriores da descrição"
+                  aria-label={t('descriptionVersions.openAria')}
                   onClick={() => setShowVersions(true)}
                 />
               </Tooltip>
             )}
             {onDelete && (
-              <Tooltip label="Excluir" position="bottom">
+              <Tooltip label={t('actions.delete', { ns: 'common' })} position="bottom">
                 <Button
                   variant="secondary"
                   size="medium"
                   icon={Trash}
                   iconPosition="icon-only"
-                  aria-label="Excluir tarefa"
+                  aria-label={t('sidebar.deleteTask')}
                   onClick={handleDeleteClick}
                 />
               </Tooltip>
@@ -888,7 +884,7 @@ export function TaskDetailsSidebar({
             <TaskCheckbox
               checked={task.completed}
               onChange={handleToggleCompletionClick}
-              ariaLabel={task.completed ? 'Marcar como não concluída' : 'Marcar como concluída'}
+              ariaLabel={task.completed ? t('checkbox.markIncomplete') : t('checkbox.markComplete')}
               celebrate
               size="large"
             />
@@ -897,7 +893,7 @@ export function TaskDetailsSidebar({
               className={styles.pageTitleInput}
               rows={1}
               value={titleDraft}
-              aria-label="Título da tarefa"
+              aria-label={t('sidebar.titleLabel')}
               onFocus={() => setIsEditingTitle(true)}
               onChange={(e) => setTitleDraft(e.target.value.replace(/[\r\n]+/g, ' '))}
               onBlur={() => {
@@ -929,9 +925,9 @@ export function TaskDetailsSidebar({
             content={description}
             onChange={handleDescriptionChange}
             onBlur={handleDescriptionSave}
-            placeholder="Adicione uma descrição. Digite / para comandos rápidos."
+            placeholder={t('sidebar.descriptionPlaceholder')}
             variant="document"
-            ariaLabel="Descrição da tarefa"
+            ariaLabel={t('sidebar.descriptionLabel')}
           />
         </div>
         {versionsDialog}
@@ -943,7 +939,7 @@ export function TaskDetailsSidebar({
     <div 
       className={styles.sidebar}
       role="complementary"
-      aria-label="Detalhes da tarefa"
+      aria-label={t('sidebar.ariaLabel')}
       data-peek-root
     >
       {/* Peek toolbar (close, page size, default open, prev / next) + the assistant */}
@@ -959,14 +955,14 @@ export function TaskDetailsSidebar({
           showNavigation={showNavigation}
         />
         {onOpenChat && (
-          <Tooltip label="Abrir assistente AI" position="bottom" showDelay={300}>
+          <Tooltip label={t('sidebar.openAssistant')} position="bottom" showDelay={300}>
             <Button
               variant="ghost"
               size="small"
               icon={Sparkle}
               iconPosition="icon-only"
               onClick={onOpenChat}
-              aria-label="Abrir assistente AI"
+              aria-label={t('sidebar.openAssistant')}
             />
           </Tooltip>
         )}
@@ -980,7 +976,7 @@ export function TaskDetailsSidebar({
           <TaskCheckbox
             checked={task.completed}
             onChange={handleToggleCompletionClick}
-            ariaLabel={task.completed ? 'Marcar como não concluída' : 'Marcar como concluída'}
+            ariaLabel={task.completed ? t('checkbox.markIncomplete') : t('checkbox.markComplete')}
             celebrate
             size="large"
           />
@@ -1009,7 +1005,7 @@ export function TaskDetailsSidebar({
                   handleTitleCancel();
                 }
               }}
-              aria-label="Título da tarefa"
+              aria-label={t('sidebar.titleLabel')}
             />
           ) : (
             <div
@@ -1023,7 +1019,7 @@ export function TaskDetailsSidebar({
               }}
               role="button"
               tabIndex={0}
-              aria-label="Editar título da tarefa"
+              aria-label={t('sidebar.editTitle')}
             >
               <h2 ref={titleRef} className={styles.title}>{title || task.title}</h2>
             </div>
@@ -1040,7 +1036,7 @@ export function TaskDetailsSidebar({
           content={description}
           onChange={handleDescriptionChange}
           onBlur={handleDescriptionSave}
-          placeholder="Adicione uma descrição. Digite / para comandos rápidos."
+          placeholder={t('sidebar.descriptionPlaceholder')}
           metaEnd={
             <TaskDetailsFooter
               task={task}

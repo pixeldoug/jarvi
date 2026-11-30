@@ -5,6 +5,8 @@ import type { FormEvent as ReactFormEvent, KeyboardEvent as ReactKeyboardEvent }
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CaretDown, Check, Plus, X } from '@phosphor-icons/react';
 import posthog from 'posthog-js';
+import { Trans, useTranslation } from 'react-i18next';
+import type { Locale } from '@jarvi/shared';
 import { useAuth } from '../../contexts/AuthContext';
 import { Button, Logo } from '../../components/ui';
 import { WhatsAppPhoneAuth } from '../../components/features/auth/WhatsAppPhoneAuth';
@@ -12,13 +14,15 @@ import { useForceTheme } from '../../hooks/useForceTheme';
 import { trackPixel } from '../../lib/metaPixel';
 import { captureProductEvent } from '../../lib/productAnalytics';
 import { attributionForLead } from '../../lib/attribution';
+import { formatList, getCurrentLocale, i18n, useLocale } from '../../i18n';
 import {
   TRACKING_METHOD_OPTIONS,
   PAIN_POINT_OPTIONS,
   FIRST_TASK_TOPICS,
-  formatList,
   getLabelsFromSelection,
+  type FirstTaskTopicId,
   type OnboardingOption,
+  type OnboardingOptionLabelKey,
 } from './onboardingOptions';
 import {
   ONBOARDING_CHAT_CONSUMED_KEY,
@@ -35,6 +39,7 @@ import {
   serializeDraftTasks,
   type OnboardingDraftTask,
 } from './OnboardingTaskComposer';
+import { PLACEHOLDER_NAME_SENTINEL } from '../../lib/userName';
 import styles from './CriarConta.module.css';
 
 // ============================================================================
@@ -89,13 +94,14 @@ const INITIAL_DATA: OnboardingFormData = {
   firstTasksText: '',
 };
 
-const INTERVIEW_PROMPTS: Record<InterviewTurn, string> = {
-  name: 'Como você prefere ser chamado?',
-  tracking: 'Como você cria e lembra das suas tarefas?',
-  pain: 'Você lida com algumas das opções abaixo?',
-  open: 'Como seria a Jarvi ideal para você no dia a dia?',
-  first_tasks: 'Vamos criar suas primeiras tarefas',
-};
+/** Catalog keys (onboarding namespace). `first_tasks` has its own two-line title. */
+const INTERVIEW_PROMPT_KEYS = {
+  name: 'interview.prompts.name',
+  tracking: 'interview.prompts.tracking',
+  pain: 'interview.prompts.pain',
+  open: 'interview.prompts.open',
+} as const satisfies Record<Exclude<InterviewTurn, 'first_tasks'>, string>;
+
 
 const INTERVIEW_TURNS: InterviewTurn[] = ['name', 'tracking', 'pain', 'open', 'first_tasks'];
 const FLOW_STEPS = ['whatsapp', ...INTERVIEW_TURNS] as const;
@@ -140,25 +146,33 @@ function getTrafficAttribution(): TrafficAttribution {
   };
 }
 
-function buildMemorySeed(data: OnboardingFormData): string {
+/**
+ * AI memory text sent to the backend (`memorySeedText`), written in the
+ * user's language so the assistant reads it in the language it answers in.
+ */
+function buildMemorySeed(data: OnboardingFormData, locale: Locale): string {
+  const t = i18n.getFixedT(locale, 'onboarding');
+  const optionLabel = (key: OnboardingOptionLabelKey) => t(key);
   const lines: string[] = [];
-  if (data.name.trim() && data.name.trim() !== 'Você') {
-    lines.push(`Você se chama ${data.name.trim()}.`);
+  const name = data.name.trim();
+  if (name && name !== PLACEHOLDER_NAME_SENTINEL) {
+    lines.push(t('memory.name', { name }));
   }
   const tracking = getLabelsFromSelection(
     TRACKING_METHOD_OPTIONS,
     data.trackingMethods,
     data.trackingMethodsOther,
+    optionLabel,
   );
-  if (tracking.length) lines.push(`Hoje você registra tarefas usando: ${formatList(tracking)}.`);
-  const pain = getLabelsFromSelection(PAIN_POINT_OPTIONS, data.painPoints, data.painPointsOther);
-  if (pain.length) lines.push(`Os principais desafios atuais são: ${formatList(pain)}.`);
-  if (data.idealOutcomeText.trim()) {
-    lines.push(`A Jarvi ideal no dia a dia: ${data.idealOutcomeText.trim()}`);
+  if (tracking.length) {
+    lines.push(t('memory.tracking', { list: formatList(tracking, 'conjunction', locale) }));
   }
-  return lines.length > 0
-    ? lines.join('\n')
-    : 'Conte um pouco sobre sua rotina para a Jarvi te ajudar melhor.';
+  const pain = getLabelsFromSelection(PAIN_POINT_OPTIONS, data.painPoints, data.painPointsOther, optionLabel);
+  if (pain.length) lines.push(t('memory.pain', { list: formatList(pain, 'conjunction', locale) }));
+  if (data.idealOutcomeText.trim()) {
+    lines.push(t('memory.idealOutcome', { text: data.idealOutcomeText.trim() }));
+  }
+  return lines.length > 0 ? lines.join('\n') : t('memory.empty');
 }
 
 /**
@@ -189,7 +203,7 @@ function captureStep(step: string, token?: string | null) {
 // ============================================================================
 
 interface SelectionChipsProps {
-  options: OnboardingOption[];
+  options: readonly OnboardingOption[];
   selectedValues: string[];
   onToggle: (value: string) => void;
   maxSelections?: number;
@@ -197,6 +211,7 @@ interface SelectionChipsProps {
 }
 
 function SelectionChips({ options, selectedValues, onToggle, maxSelections, compact = false }: SelectionChipsProps) {
+  const { t } = useTranslation('onboarding');
   const otherRef = useRef<HTMLButtonElement | null>(null);
   const hasOther = selectedValues.includes('other');
   useEffect(() => {
@@ -227,7 +242,7 @@ function SelectionChips({ options, selectedValues, onToggle, maxSelections, comp
                 disabled={isDisabled}
                 aria-pressed={isSelected}
               >
-                <span>{opt.label}</span>
+                <span>{t(opt.labelKey)}</span>
               </button>
             );
           })}
@@ -239,13 +254,14 @@ function SelectionChips({ options, selectedValues, onToggle, maxSelections, comp
 }
 
 interface SelectionChecklistProps {
-  options: OnboardingOption[];
+  options: readonly OnboardingOption[];
   selectedValues: string[];
   onToggle: (value: string) => void;
   compact?: boolean;
 }
 
 function SelectionChecklist({ options, selectedValues, onToggle, compact = false }: SelectionChecklistProps) {
+  const { t } = useTranslation('onboarding');
   const otherRef = useRef<HTMLButtonElement | null>(null);
   const hasOther = selectedValues.includes('other');
   useEffect(() => {
@@ -273,7 +289,7 @@ function SelectionChecklist({ options, selectedValues, onToggle, compact = false
                 <span className={isSelected ? styles.checkboxActive : styles.checkbox} aria-hidden="true">
                   {isSelected ? <Check size={14} weight="bold" /> : null}
                 </span>
-                <span className={styles.checklistLabel}>{opt.label}</span>
+                <span className={styles.checklistLabel}>{t(opt.labelKey)}</span>
               </button>
             );
           })}
@@ -290,6 +306,7 @@ interface StepperDotsProps {
 }
 
 function StepperDots({ totalSteps, currentStep }: StepperDotsProps) {
+  const { t } = useTranslation('onboarding');
   if (totalSteps === 0) return null;
   const safe = Math.min(Math.max(currentStep, 0), totalSteps - 1);
   return (
@@ -299,7 +316,7 @@ function StepperDots({ totalSteps, currentStep }: StepperDotsProps) {
       aria-valuemin={1}
       aria-valuemax={totalSteps}
       aria-valuenow={safe + 1}
-      aria-label="Progresso das etapas"
+      aria-label={t('interview.progressLabel')}
     >
       {Array.from({ length: totalSteps }).map((_, i) => (
         <span key={i} className={i === safe ? styles.stepActive : styles.step} aria-hidden="true" />
@@ -326,6 +343,8 @@ function getPreparingPreviewPace(value: string | null): keyof typeof PREPARING_P
 export function CriarConta() {
   useForceTheme('light');
 
+  const { t } = useTranslation('onboarding');
+  const locale = useLocale();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const previewKind = import.meta.env.DEV ? searchParams.get('preview') : null;
@@ -346,7 +365,7 @@ export function CriarConta() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [errorField, setErrorField] = useState<ValidationErrorField | null>(null);
   const [ideasOpen, setIdeasOpen] = useState(false);
-  const [openTaskTopic, setOpenTaskTopic] = useState<string | null>(null);
+  const [openTaskTopic, setOpenTaskTopic] = useState<FirstTaskTopicId | null>(null);
 
   const closeFirstTaskIdeas = useCallback(() => {
     setIdeasOpen(false);
@@ -404,7 +423,7 @@ export function CriarConta() {
     if (!user || resumeAppliedRef.current) return;
     resumeAppliedRef.current = true;
     setFormData((prev) =>
-      prev.name.trim() || !user.name || user.name === 'Você'
+      prev.name.trim() || !user.name || user.name === PLACEHOLDER_NAME_SENTINEL
         ? prev
         : { ...prev, name: user.name, email: user.email || '' },
     );
@@ -428,9 +447,10 @@ export function CriarConta() {
   }, [isPreparingPreview, previewPace, previewCycle]);
 
   const generatedMemory = useMemo(
-    () => buildMemorySeed(formData),
+    () => buildMemorySeed(formData, locale),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
+      locale,
       formData.name,
       formData.trackingMethods,
       formData.trackingMethodsOther,
@@ -453,7 +473,7 @@ export function CriarConta() {
 
   const syncDraftTasks = (next: OnboardingDraftTask[]) => {
     setDraftTasks(next);
-    updateField('firstTasksText', serializeDraftTasks(next));
+    updateField('firstTasksText', serializeDraftTasks(next, locale));
   };
 
   const appendFirstTaskExample = (example: string) => {
@@ -504,28 +524,28 @@ export function CriarConta() {
   const getInterviewError = (): StepValidationError | null => {
     if (interviewTurn === 'name') {
       const preferred = formData.name.trim();
-      if (!preferred || preferred === 'Você') {
-        return { field: 'name', message: 'Diga como você prefere ser chamado.' };
+      if (!preferred || preferred === PLACEHOLDER_NAME_SENTINEL) {
+        return { field: 'name', message: t('validation.name') };
       }
     }
     if (interviewTurn === 'tracking') {
       if (!formData.trackingMethods.length) {
-        return { field: 'trackingMethods', message: 'Selecione ao menos uma opção.' };
+        return { field: 'trackingMethods', message: t('validation.selectOption') };
       }
       if (formData.trackingMethods.includes('other') && !formData.trackingMethodsOther.trim()) {
-        return { field: 'trackingMethodsOther', message: 'Descreva o que entra em "Outros".' };
+        return { field: 'trackingMethodsOther', message: t('validation.describeOther') };
       }
     }
     if (interviewTurn === 'pain') {
-      if (!formData.painPoints.length) return { field: 'painPoints', message: 'Selecione ao menos um desafio.' };
+      if (!formData.painPoints.length) return { field: 'painPoints', message: t('validation.selectChallenge') };
       if (formData.painPoints.includes('other') && !formData.painPointsOther.trim()) {
-        return { field: 'painPointsOther', message: 'Descreva o que entra em "Outros".' };
+        return { field: 'painPointsOther', message: t('validation.describeOther') };
       }
     }
     if (interviewTurn === 'first_tasks') {
       const hasDraftTasks = draftTasks.some((task) => task.title.trim());
       if (!hasDraftTasks) {
-        return { field: 'firstTasksText', message: 'Conte pelo menos uma coisa que você precisa fazer.' };
+        return { field: 'firstTasksText', message: t('validation.firstTask') };
       }
     }
     return null;
@@ -599,7 +619,7 @@ export function CriarConta() {
 
   const handleCompleteOnboarding = async () => {
     if (!token) {
-      setErrorMessage('Sessão expirada. Recarregue a página.');
+      setErrorMessage(t('errors.sessionExpired'));
       setErrorField('form');
       return;
     }
@@ -629,6 +649,7 @@ export function CriarConta() {
               time: task.time,
             })),
           memorySeedText: generatedMemory,
+          locale: getCurrentLocale(),
           ...getTrafficAttribution(),
         }),
       });
@@ -656,7 +677,7 @@ export function CriarConta() {
           navigate('/', { replace: true });
           return;
         }
-        setErrorMessage(data.error || 'Não foi possível concluir agora.');
+        setErrorMessage(data.error || t('errors.completeFailed'));
         setErrorField('form');
         setPreparingStatus('error');
         return;
@@ -701,7 +722,7 @@ export function CriarConta() {
         navigate('/', { replace: true });
         return;
       }
-      setErrorMessage('Não foi possível concluir agora.');
+      setErrorMessage(t('errors.completeFailed'));
       setErrorField('form');
       setPreparingStatus('error');
     }
@@ -773,9 +794,9 @@ export function CriarConta() {
   const renderWhatsappStep = () => (
     <WhatsAppPhoneAuth source="onboarding" onSuccess={handleWhatsappAuthenticated}>
       <div className={styles.footer}>
-        <span>Já tem uma conta?</span>
+        <span>{t('whatsapp.haveAccount')}</span>
         <button type="button" className={styles.footerLink} onClick={() => navigate('/login')}>
-          Entrar
+          {t('whatsapp.signIn')}
         </button>
       </div>
     </WhatsAppPhoneAuth>
@@ -790,7 +811,7 @@ export function CriarConta() {
             className={getInputClass('name')}
             value={formData.name}
             onChange={(e) => updateField('name', e.target.value)}
-            placeholder="Digite aqui..."
+            placeholder={t('interview.placeholders.name')}
             autoComplete="nickname"
             autoFocus
           />
@@ -817,7 +838,7 @@ export function CriarConta() {
                 className={getInputClass('trackingMethodsOther')}
                 value={formData.trackingMethodsOther}
                 onChange={(e) => updateField('trackingMethodsOther', e.target.value)}
-                placeholder="Descreva seu método atual..."
+                placeholder={t('interview.placeholders.trackingOther')}
               />
             </div>
           )}
@@ -844,7 +865,7 @@ export function CriarConta() {
                 className={getInputClass('painPointsOther')}
                 value={formData.painPointsOther}
                 onChange={(e) => updateField('painPointsOther', e.target.value)}
-                placeholder="Conte mais sobre esse desafio..."
+                placeholder={t('interview.placeholders.painOther')}
               />
             </div>
           )}
@@ -859,7 +880,7 @@ export function CriarConta() {
             className={styles.textarea}
             value={formData.idealOutcomeText}
             onChange={(e) => updateField('idealOutcomeText', e.target.value)}
-            placeholder="Conte em uma ou duas frases. Sua resposta ajuda muito a melhorar o produto."
+            placeholder={t('interview.placeholders.open')}
           />
         </div>
       );
@@ -888,7 +909,7 @@ export function CriarConta() {
               openFirstTaskIdeas();
             }}
           >
-            <span>Precisa de ideias?</span>
+            <span>{t('ideas.toggle')}</span>
             <CaretDown
               size={12}
               weight="bold"
@@ -913,19 +934,13 @@ export function CriarConta() {
       >
         <h1>
           {interviewTurn === 'first_tasks' ? (
-            <>
-              Vamos criar
-              <br />
-              suas primeiras tarefas
-            </>
+            <Trans t={t} i18nKey="interview.firstTasksTitle" components={{ br: <br /> }} />
           ) : (
-            INTERVIEW_PROMPTS[interviewTurn]
+            t(INTERVIEW_PROMPT_KEYS[interviewTurn])
           )}
         </h1>
         {interviewTurn === 'first_tasks' && (
-          <p>
-            Adicione algumas coisas que você precisa fazer ou lembrar.
-          </p>
+          <p>{t('interview.firstTasksSubtitle')}</p>
         )}
       </div>
       {renderInterviewArtifacts()}
@@ -940,7 +955,7 @@ export function CriarConta() {
       <div className={styles.container}>
         <div className={styles.panel}>
           <Logo className={styles.logo} />
-          <p className={styles.stepSubtitle}>Carregando...</p>
+          <p className={styles.stepSubtitle}>{t('status.loading', { ns: 'common' })}</p>
         </div>
       </div>
     );
@@ -950,7 +965,7 @@ export function CriarConta() {
     return (
       <div className={isExiting ? `${styles.preparingPage} ${styles.containerExiting}` : styles.preparingPage}>
         {isPreparingPreview && (
-          <p className={styles.preparingPreviewBadge}>Preview · recarrega em loop</p>
+          <p className={styles.preparingPreviewBadge}>{t('preparing.previewBadge')}</p>
         )}
         <div className={styles.preparingPageInner}>
           <div className={styles.preparingPageLogoWrap} data-theme="dark">
@@ -982,23 +997,23 @@ export function CriarConta() {
               className={styles.ideasSheet}
               role="dialog"
               aria-modal="true"
-              aria-label="Algumas ideias para você"
+              aria-label={t('ideas.title')}
               data-skip-form-enter="true"
               onClick={(event) => event.stopPropagation()}
             >
               <div className={styles.ideasSheetHeader}>
-                <p className={styles.ideasSheetTitle}>Algumas ideias para você</p>
+                <p className={styles.ideasSheetTitle}>{t('ideas.title')}</p>
                 <button
                   type="button"
                   className={styles.ideasSheetClose}
                   onClick={closeFirstTaskIdeas}
-                  aria-label="Fechar"
+                  aria-label={t('actions.close', { ns: 'common' })}
                 >
                   <X size={20} weight="regular" />
                 </button>
               </div>
               <div className={styles.ideasPanel}>
-                <div className={styles.ideaTabs} role="tablist" aria-label="Categorias de ideias">
+                <div className={styles.ideaTabs} role="tablist" aria-label={t('ideas.tabsLabel')}>
                   {FIRST_TASK_TOPICS.map((topic) => {
                     const isOpen = openTaskTopic === topic.id;
                     return (
@@ -1010,7 +1025,7 @@ export function CriarConta() {
                         className={isOpen ? styles.ideaTabActive : styles.ideaTab}
                         onClick={() => setOpenTaskTopic(isOpen ? null : topic.id)}
                       >
-                        {topic.title}
+                        {t(topic.titleKey)}
                       </button>
                     );
                   })}
@@ -1024,19 +1039,19 @@ export function CriarConta() {
                       className={styles.ideaList}
                       role="tabpanel"
                     >
-                      {topic.examples.map((example) => (
+                      {topic.exampleKeys.map((exampleKey) => (
                         <button
-                          key={example}
+                          key={exampleKey}
                           type="button"
                           className={styles.ideaRow}
                           onClick={(event) => {
                             event.preventDefault();
                             event.stopPropagation();
-                            appendFirstTaskExample(example);
+                            appendFirstTaskExample(t(exampleKey));
                             closeFirstTaskIdeas();
                           }}
                         >
-                          <span>{example}</span>
+                          <span>{t(exampleKey)}</span>
                           <Plus size={14} weight="bold" aria-hidden />
                         </button>
                       ))}
@@ -1067,7 +1082,9 @@ export function CriarConta() {
               fullWidth
               className={styles.formSubmit}
             >
-              {interviewTurn === 'first_tasks' ? 'Criar minhas tarefas' : 'Continuar'}
+              {interviewTurn === 'first_tasks'
+                ? t('interview.createTasks')
+                : t('actions.continue', { ns: 'common' })}
             </Button>
             <StepperDots totalSteps={flowSteps.length} currentStep={currentStepIndex} />
           </form>

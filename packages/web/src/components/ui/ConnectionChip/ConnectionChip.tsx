@@ -4,6 +4,7 @@
  * Trailing “Conectado” on a ListCard. Not a Chip or Badge variant.
  */
 
+import { useTranslation } from 'react-i18next';
 import styles from './ConnectionChip.module.css';
 
 export interface ConnectionChipProps {
@@ -23,7 +24,8 @@ export function ConnectionChip({
   className = '',
   'aria-label': ariaLabel,
 }: ConnectionChipProps) {
-  const text = label ?? (tone === 'pending' ? 'Pendente' : 'Conectado');
+  const { t } = useTranslation('ui');
+  const text = label ?? (tone === 'pending' ? t('connectionChip.pending') : t('connectionChip.connected'));
   const chipClass = [
     styles.chip,
     tone === 'pending' ? styles.pending : styles.connected,

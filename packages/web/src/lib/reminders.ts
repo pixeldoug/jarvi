@@ -4,21 +4,49 @@ import type {
   TaskReminder,
   TaskReminderDraft,
 } from '@jarvi/shared';
+import { formatDate, formatRelativeDay, formatTime, i18n, weekdayNames } from '../i18n';
+
+/**
+ * Reminder helpers. Every label is produced in the UI language when it is
+ * read (text in `src/locales/<locale>/dates.json`).
+ */
 
 export interface RelativeReminderPreset {
   id: string;
-  label: string;
+  /** Read in the current UI language each time it is accessed. */
+  readonly label: string;
   offset: RelativeReminderOffset;
 }
 
+function presetLabel(offset: RelativeReminderOffset): string {
+  if (offset.amount === 0) return i18n.t('dates:reminders.presets.atTime');
+  if (offset.unit === 'minutes') {
+    return i18n.t('dates:reminders.presets.minutesBefore', { minutes: offset.amount });
+  }
+  if (offset.unit === 'hours') {
+    return i18n.t('dates:reminders.presets.hoursBefore', { count: offset.amount });
+  }
+  return i18n.t('dates:reminders.presets.daysBefore', { count: offset.amount });
+}
+
+function relativePreset(id: string, offset: RelativeReminderOffset): RelativeReminderPreset {
+  return {
+    id,
+    offset,
+    get label() {
+      return presetLabel(offset);
+    },
+  };
+}
+
 export const RELATIVE_REMINDER_PRESETS: RelativeReminderPreset[] = [
-  { id: 'at-time', label: 'No horário', offset: { amount: 0, unit: 'minutes', direction: 'before' } },
-  { id: '5m-before', label: '5 min antes', offset: { amount: 5, unit: 'minutes', direction: 'before' } },
-  { id: '15m-before', label: '15 min antes', offset: { amount: 15, unit: 'minutes', direction: 'before' } },
-  { id: '30m-before', label: '30 min antes', offset: { amount: 30, unit: 'minutes', direction: 'before' } },
-  { id: '1h-before', label: '1 hora antes', offset: { amount: 1, unit: 'hours', direction: 'before' } },
-  { id: '2h-before', label: '2 horas antes', offset: { amount: 2, unit: 'hours', direction: 'before' } },
-  { id: '1d-before', label: '1 dia antes', offset: { amount: 1, unit: 'days', direction: 'before' } },
+  relativePreset('at-time', { amount: 0, unit: 'minutes', direction: 'before' }),
+  relativePreset('5m-before', { amount: 5, unit: 'minutes', direction: 'before' }),
+  relativePreset('15m-before', { amount: 15, unit: 'minutes', direction: 'before' }),
+  relativePreset('30m-before', { amount: 30, unit: 'minutes', direction: 'before' }),
+  relativePreset('1h-before', { amount: 1, unit: 'hours', direction: 'before' }),
+  relativePreset('2h-before', { amount: 2, unit: 'hours', direction: 'before' }),
+  relativePreset('1d-before', { amount: 1, unit: 'days', direction: 'before' }),
 ];
 
 export function getWhenDropdownPresets(canUseRelative: boolean): RelativeReminderPreset[] {
@@ -27,36 +55,41 @@ export function getWhenDropdownPresets(canUseRelative: boolean): RelativeReminde
 }
 
 function formatOffsetLabel(offset: RelativeReminderOffset): string {
-  if (offset.amount === 0) return 'No horário';
+  if (offset.amount === 0) return i18n.t('dates:reminders.presets.atTime');
 
-  const unitLabel =
-    offset.unit === 'minutes'
-      ? offset.amount === 1
-        ? 'minuto'
-        : 'minutos'
-      : offset.unit === 'hours'
-        ? offset.amount === 1
-          ? 'hora'
-          : 'horas'
-        : offset.amount === 1
-          ? 'dia'
-          : 'dias';
-
-  const preposition = offset.direction === 'before' ? 'antes' : 'depois';
-  return `${offset.amount} ${unitLabel} ${preposition}`;
+  const count = offset.amount;
+  const before = offset.direction === 'before';
+  if (offset.unit === 'minutes') {
+    return before
+      ? i18n.t('dates:reminders.offset.minutesBefore', { count })
+      : i18n.t('dates:reminders.offset.minutesAfter', { count });
+  }
+  if (offset.unit === 'hours') {
+    return before
+      ? i18n.t('dates:reminders.offset.hoursBefore', { count })
+      : i18n.t('dates:reminders.offset.hoursAfter', { count });
+  }
+  return before
+    ? i18n.t('dates:reminders.offset.daysBefore', { count })
+    : i18n.t('dates:reminders.offset.daysAfter', { count });
 }
 
-function formatMonthLabel(date: Date): string {
-  return date
-    .toLocaleDateString('pt-BR', { month: 'short' })
-    .replace('.', '')
-    .replace(/^./, (s) => s.toUpperCase());
+/** A stored time ("14:00") in the UI language (pt "14:00", en "2:00 PM"). */
+function displayClockTime(time: string): string {
+  return formatTime(time, 'clock') || time;
 }
 
 function formatHoursMinutes(timePart: string): string {
   const clean = timePart.replace(/Z$/i, '').split('.')[0];
   const [hours = '00', minutes = '00'] = clean.split(':');
   return `${hours.padStart(2, '0')}:${minutes.padStart(2, '0')}`;
+}
+
+function formatDateAtTime(date: Date, time: string): string {
+  return i18n.t('common:time.dateAtTime', {
+    date: formatDate(date, 'dayMonth'),
+    time: displayClockTime(time),
+  });
 }
 
 function formatAbsoluteDateTime(isoLocal: string): string {
@@ -66,7 +99,7 @@ function formatAbsoluteDateTime(isoLocal: string): string {
     if (!Number.isNaN(parsed.getTime())) {
       const hours = String(parsed.getHours()).padStart(2, '0');
       const minutes = String(parsed.getMinutes()).padStart(2, '0');
-      return `${parsed.getDate()} ${formatMonthLabel(parsed)} às ${hours}:${minutes}`;
+      return formatDateAtTime(parsed, `${hours}:${minutes}`);
     }
   }
 
@@ -75,68 +108,44 @@ function formatAbsoluteDateTime(isoLocal: string): string {
   const date = new Date(year, month - 1, day);
 
   if (timePart) {
-    return `${day} ${formatMonthLabel(date)} às ${formatHoursMinutes(timePart)}`;
+    return formatDateAtTime(date, formatHoursMinutes(timePart));
   }
 
-  return `${day} ${formatMonthLabel(date)} ${year}`;
+  return formatDate(date, 'dayMonthYear');
 }
-
-const WEEKDAY_LABELS_PT = [
-  'domingo',
-  'segunda-feira',
-  'terça-feira',
-  'quarta-feira',
-  'quinta-feira',
-  'sexta-feira',
-  'sábado',
-] as const;
 
 function formatRecurringLabel(reminder: Extract<TaskReminderDraft, { type: 'recurring' }>): string {
+  const time = displayClockTime(reminder.time);
   if (reminder.frequency === 'daily') {
-    return `Todos os dias às ${reminder.time}`;
+    return i18n.t('dates:reminders.recurring.daily', { time });
   }
 
-  const weekday =
-    reminder.weekday !== undefined ? WEEKDAY_LABELS_PT[reminder.weekday] : 'semana';
-  return `Toda ${weekday} às ${reminder.time}`;
-}
+  if (reminder.weekday === undefined) {
+    return i18n.t('dates:reminders.recurring.everyWeek', { time });
+  }
 
-const CHANNEL_LABELS: Record<ReminderChannel, string> = {
-  whatsapp: 'Whatsapp',
-  call: 'Ligação',
-};
+  const weekday = weekdayNames('full', 0)[reminder.weekday];
+  // pt: "Todo domingo / sábado" (masculine) vs "Toda segunda-feira".
+  const masculine = reminder.weekday === 0 || reminder.weekday === 6;
+  return masculine
+    ? i18n.t('dates:reminders.recurring.weeklyMasculine', { weekday, time })
+    : i18n.t('dates:reminders.recurring.weekly', { weekday, time });
+}
 
 /** Channels shown in the destination picker (Figma dropdown order). */
 export const REMINDER_CHANNEL_OPTIONS: ReminderChannel[] = ['call', 'whatsapp'];
 
 export function formatChannelLabel(channel: ReminderChannel): string {
-  return CHANNEL_LABELS[channel];
+  return i18n.t(`dates:reminders.channels.${channel}`);
 }
 
 export function formatChannelOptionLabel(channel: ReminderChannel): string {
-  return CHANNEL_LABELS[channel];
+  return formatChannelLabel(channel);
 }
 
+/** pt "Hoje" / "Amanhã" / "7 Nov 2026", en "Today" / "Tomorrow" / "Nov 7, 2026". */
 export function formatCustomDateLabel(date: Date): string {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  const selected = new Date(date);
-  selected.setHours(0, 0, 0, 0);
-
-  if (selected.getTime() === today.getTime()) return 'Hoje';
-
-  const tomorrow = new Date(today);
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  if (selected.getTime() === tomorrow.getTime()) return 'Amanhã';
-
-  const day = date.getDate();
-  const month = date
-    .toLocaleDateString('pt-BR', { month: 'short' })
-    .replace('.', '')
-    .replace(/^./, (s) => s.toUpperCase());
-
-  return `${day} ${month} ${date.getFullYear()}`;
+  return formatRelativeDay(date, { fallback: 'dayMonthYear' });
 }
 
 export function dateToIsoDateString(date: Date): string {
@@ -144,7 +153,7 @@ export function dateToIsoDateString(date: Date): string {
 }
 
 export function formatReminderLabel(reminder: TaskReminderDraft): string {
-  if (reminder.type === 'unset') return 'Definir';
+  if (reminder.type === 'unset') return i18n.t('dates:reminders.set');
 
   if (reminder.type === 'relative') {
     const preset = RELATIVE_REMINDER_PRESETS.find(
@@ -165,9 +174,9 @@ export function formatReminderLabel(reminder: TaskReminderDraft): string {
 
 export function formatRemindersChipLabel(reminders: TaskReminderDraft[]): string {
   const configured = reminders.filter(isConfiguredReminder);
-  if (configured.length === 0) return 'Lembretes';
+  if (configured.length === 0) return i18n.t('dates:reminders.title');
   if (configured.length === 1) return formatReminderLabel(configured[0]);
-  return `${configured.length} lembretes`;
+  return i18n.t('dates:reminders.chipCount', { count: configured.length });
 }
 
 export function createReminderId(): string {

@@ -12,6 +12,7 @@
 
 import { captureServer } from '../../posthogService';
 import { PROMPT_VERSION } from './prompt';
+import type { Locale } from './locale';
 import type { AgentOperation, AgentRunReliability, AgentTurnUsage } from './types';
 
 export interface AgentTurnTelemetryInput {
@@ -33,6 +34,8 @@ export interface AgentTurnTelemetryInput {
   reliability?: AgentRunReliability;
   /** Operations record; only counts are emitted (never args or titles). */
   operations?: AgentOperation[];
+  /** Language the turn ran in (prompt, replies, quick replies). */
+  locale?: Locale;
 }
 
 export function recordAgentTurnUsage(input: AgentTurnTelemetryInput): void {
@@ -57,6 +60,7 @@ export function recordAgentTurnUsage(input: AgentTurnTelemetryInput): void {
     guardrail_fired: input.retried,
     trace_id: input.traceId,
     prompt_version: PROMPT_VERSION,
+    locale: input.locale ?? 'pt-BR',
     reliable_execution: input.reliability?.enabled ?? false,
     // Counted in both modes so the A/B can compare like with like.
     write_operations: writes.length,

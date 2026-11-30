@@ -1,4 +1,6 @@
 import { notifyPlanError } from './plans';
+import { LOCALE_HEADER } from '@jarvi/shared';
+import { getCurrentLocale } from '../i18n/instance';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
 
@@ -26,6 +28,8 @@ async function request<T>(
   const token = getToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    // The server answers (errors, AI, e-mails it sends) in the UI language.
+    [LOCALE_HEADER]: getCurrentLocale(),
     ...(options.headers as Record<string, string> | undefined),
   };
   if (token) {
@@ -44,7 +48,8 @@ async function request<T>(
       response.status === 403 &&
       typeof body === 'object' &&
       body !== null &&
-      (body as Record<string, unknown>).error === 'subscription_required'
+      ((body as Record<string, unknown>).code === 'SUBSCRIPTION_REQUIRED' ||
+        (body as Record<string, unknown>).error === 'subscription_required')
     ) {
       window.dispatchEvent(new CustomEvent('jarvi:subscription_required'));
     }

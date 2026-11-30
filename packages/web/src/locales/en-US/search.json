@@ -1,0 +1,124 @@
+{
+  "tabs": {
+    "all": "All",
+    "tasks": "Tasks",
+    "notes": "Notes"
+  },
+  "groups": {
+    "actions": "Actions",
+    "recent": "Recent",
+    "navigation": "Go to",
+    "notes": "Notes",
+    "tasks": "Tasks",
+    "categories": "Categories",
+    "apps": "Apps",
+    "settings": "My Account"
+  },
+  "actions": {
+    "newNote": {
+      "description": "Creates a blank note and opens it.",
+      "keywords": "create new note write jot meeting minutes"
+    },
+    "newCategory": {
+      "label": "New category",
+      "description": "Opens Categories in My Account so you can add one.",
+      "keywords": "create new category tag label"
+    },
+    "theme": {
+      "enableDark": "Turn on dark mode",
+      "enableLight": "Turn on light mode",
+      "description": "Switches the app's theme.",
+      "keywords": "theme appearance dark light night mode"
+    },
+    "ideas": {
+      "label": "Suggest an idea",
+      "description": "Tell the team what you'd love to see in Jarvi.",
+      "keywords": "feedback suggestion idea feature request"
+    },
+    "report": {
+      "label": "Report a problem",
+      "description": "Let the team know when something didn't work.",
+      "keywords": "bug error issue feedback broken"
+    }
+  },
+  "nav": {
+    "tasks": {
+      "label": "Tasks",
+      "description": "All your tasks by date, as a list or a calendar.",
+      "keywords": "my tasks todo to-do list calendar schedule today overdue no date"
+    },
+    "recurring": {
+      "label": "Recurring",
+      "description": "Tasks that repeat.",
+      "keywords": "repeat repeating routine recurrence daily weekly"
+    },
+    "notes": {
+      "label": "Notes",
+      "description": "Your notes, recordings and summaries.",
+      "keywords": "meetings notes recordings transcript transcription summary"
+    },
+    "chats": {
+      "label": "Chats",
+      "description": "Your conversations with Jarvi, ready to pick up whenever you like.",
+      "keywords": "conversations history assistant ai jarvi"
+    },
+    "apps": {
+      "label": "Apps",
+      "description": "Connect Jarvi to WhatsApp, AI assistants and other apps.",
+      "keywords": "integrations connect whatsapp apps"
+    },
+    "account": {
+      "label": "My Account",
+      "description": "Profile, billing, notifications, memory, categories, tasks and appearance.",
+      "keywords": "settings preferences account profile options"
+    }
+  },
+  "settings": {
+    "openPage": "Opens {{page}} in My Account.",
+    "keywordsBase": "my account settings",
+    "keywords": {
+      "profile": "account name email password photo profile settings",
+      "payments": "plan subscription upgrade pro billing card invoice payment",
+      "notifications": "reminders alerts notifications",
+      "memory": "remember context preferences",
+      "categories": "tags labels category",
+      "tasks": "recap overdue late review tasks",
+      "appearance": "theme dark light mode colors background appearance"
+    }
+  },
+  "apps": {
+    "keywords": "app integration connect",
+    "aiKeywords": "chatgpt claude mcp"
+  },
+  "category": {
+    "pending_one": "{{count}} open task in this category.",
+    "pending_other": "{{count}} open tasks in this category.",
+    "keywords": "category"
+  },
+  "task": {
+    "completed": "Done"
+  },
+  "ago": {
+    "now": "now",
+    "minutes": "{{minutes}} min ago",
+    "hours": "{{hours}} hr ago"
+  },
+  "empty": {
+    "searching": "Searching…",
+    "noResults": "Nothing found for “{{query}}”.",
+    "loading": "Loading…",
+    "noTasks": "No open tasks.",
+    "noNotes": "No notes yet.",
+    "recents": "Your recent tasks and notes show up here."
+  },
+  "input": {
+    "placeholder": "Search tasks, notes, pages…",
+    "ariaLabel": "Search the app",
+    "clear": "Clear"
+  },
+  "filterByType": "Filter by type",
+  "results": "Results",
+  "toast": {
+    "createNoteFailed": "We couldn't create the note."
+  }
+}

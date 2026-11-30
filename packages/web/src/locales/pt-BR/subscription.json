@@ -1,0 +1,95 @@
+{
+  "plans": {
+    "names": {
+      "monthly": "Mensal",
+      "annual": "Anual",
+      "lifetime": "Vitalício"
+    },
+    "proFallback": "Pro",
+    "perMonth": "/mês",
+    "monthlyDescription": "Cobrado todo mês.",
+    "annualSave": "Economize {{percent}}%",
+    "annualEquivalent": "Cobrado {{price}} por ano.",
+    "subscribe": "Assinar",
+    "subscribePro": "Assinar o Pro"
+  },
+  "payments": {
+    "yourPlan": "Seu Plano",
+    "nextBilling": "Sua próxima cobrança acontecerá em {{date}}.",
+    "managePlan": "Gerenciar Plano",
+    "upgradeTitle": "Mude para o plano Pro",
+    "status": {
+      "free": "Grátis",
+      "trialEnds": "Seu período de teste gratuito termina em {{date}}.",
+      "pastDue": "Pagamento pendente",
+      "pastDueDescription": "Atualize seu método de pagamento.",
+      "canceled": "Cancelado",
+      "canceledDescription": "Seu plano foi cancelado.",
+      "proTrial": "Pro (teste grátis)",
+      "proTrialEnds": "Seu teste do Pro termina em {{date}}. Depois, você continua no Grátis."
+    },
+    "limitsReset": "Os limites do mês voltam em {{date}}."
+  },
+  "paymentForm": {
+    "trialIntro": "Você está no período gratuito.",
+    "trialIntroDays_one": "Você está no período gratuito ({{count}} dia restante).",
+    "trialIntroDays_other": "Você está no período gratuito ({{count}} dias restantes).",
+    "addCardBy": "Adicione seu cartão até {{date}} para continuar usando o Jarvi.",
+    "addCardAtTrialEnd": "Adicione seu cartão ao final do período gratuito para continuar usando o Jarvi.",
+    "addCard": "Adicione seu cartão para continuar usando o Jarvi. Se você recebeu um cupom do beta, informe abaixo antes de confirmar.",
+    "couponLabel": "Cupom de desconto",
+    "couponPlaceholder": "Ex: BETA6MESES",
+    "couponHelp": "Opcional. Use o cupom recebido no convite do beta fechado.",
+    "cardLabel": "Cartão de crédito",
+    "processing": "Processando...",
+    "submitTrial": "Adicionar cartão e cupom",
+    "submit": "Assinar Jarvi Pro",
+    "secure": "Pagamento seguro processado pelo Stripe",
+    "errors": {
+      "stripeNotLoaded": "O Stripe ainda não carregou. Tente novamente.",
+      "cardNotFound": "Não encontramos o campo do cartão.",
+      "paymentMethodFailed": "Não foi possível registrar o cartão.",
+      "subscriptionFailed": "Não foi possível criar a assinatura.",
+      "confirmFailed": "Falha ao confirmar o pagamento",
+      "unknown": "Ocorreu um erro."
+    }
+  },
+  "upgradeButton": {
+    "label": "Upgrade",
+    "badge": "PRO",
+    "ariaLabel": "{{label}} - Fazer upgrade para o Pro"
+  },
+  "usage": {
+    "label": "Uso do mês",
+    "count": "{{used}} de {{limit}}",
+    "kinds": {
+      "task": "Tarefas novas",
+      "note": "Notas novas",
+      "recording": "Gravações",
+      "conversation": "Conversas com a Jarvi"
+    }
+  },
+  "upgrade": {
+    "limit": {
+      "task": "Você já criou as {{limit}} tarefas do plano Grátis neste mês.",
+      "note": "Você já criou as {{limit}} notas do plano Grátis neste mês.",
+      "recording": "Você já fez as {{limit}} gravações do plano Grátis neste mês.",
+      "conversation": "Você já teve as {{limit}} conversas com a Jarvi do plano Grátis neste mês."
+    },
+    "limitBody": "Assine o Pro para continuar sem limite, ou espere até {{date}}, quando o limite volta.",
+    "limitBodyNoDate": "Assine o Pro para continuar sem limite, ou espere o próximo mês.",
+    "pro": {
+      "whatsapp": "Criar tarefas pelo WhatsApp é do plano Pro.",
+      "assistants": "Usar a Jarvi pelo ChatGPT e pelo Claude é do plano Pro.",
+      "memory": "A memória da Jarvi é do plano Pro.",
+      "reminder_channels": "Lembretes por WhatsApp ou ligação são do plano Pro.",
+      "watch": "A Jarvi no Apple Watch é do plano Pro."
+    },
+    "proBody": "Com o Pro, a Jarvi tira as coisas da sua cabeça: por voz, WhatsApp ou conversa.",
+    "trialEndedTitle": "Seus 7 dias de Pro acabaram",
+    "trialEndedBody": "Você continua na Jarvi de graça, com tudo o que guardou. Assine o Pro quando quiser capturar sem limite.",
+    "manualTitle": "Assine o Pro",
+    "manualBody": "Sem limites, com WhatsApp, ChatGPT e Claude, memória, lembretes por WhatsApp ou ligação e Apple Watch.",
+    "chatLimitReply": "Esse recurso é do plano Pro."
+  }
+}

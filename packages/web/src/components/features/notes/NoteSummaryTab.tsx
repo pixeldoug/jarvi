@@ -9,14 +9,15 @@
  * them.
  */
 
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ArrowsClockwise, Sparkle } from '@phosphor-icons/react';
 import { Button, SkeletonText } from '../../ui';
 import { RichTextEditor } from '../../ui/RichTextEditor/RichTextEditor';
 import { NoteEmptyState, type NoteEmptyStateIllustration } from './NoteEmptyState';
 import { NextStepsList } from './NextStepsList';
 import { parseSectionSteps, splitNextStepsSection, type SummaryStepPatch } from './summaryTasks';
-import { formatRelativeTime } from './noteText';
+import { useFormat } from '../../../i18n';
 import summaryIllustration from '../../../assets/illustrations/summary.webp';
 import summaryIllustration2x from '../../../assets/illustrations/summary@2x.webp';
 import styles from './NoteSummaryTab.module.css';
@@ -116,6 +117,8 @@ export function NoteSummaryTab({
   onSummaryChange,
   onSummaryBlur,
 }: NoteSummaryTabProps) {
+  const { t } = useTranslation('notes');
+  const { formatRelativeTime } = useFormat();
   const now = useMinuteTick();
   // The editor shows the summary without "Próximos passos"; the list shows that section.
   const parts = useMemo(() => splitNextStepsSection(summary), [summary]);
@@ -126,7 +129,7 @@ export function NoteSummaryTab({
     return (
       <div className={styles.summary}>
         <div className={styles.metaRow}>
-          <p className={styles.meta}>Gerando resumo…</p>
+          <p className={styles.meta}>{t('summary.generating')}</p>
         </div>
         <SummarySkeleton />
       </div>
@@ -139,8 +142,8 @@ export function NoteSummaryTab({
         compact
         icon={Sparkle}
         illustration={SUMMARY_ILLUSTRATION}
-        title="Nenhum resumo"
-        description="O Jarvi gera um resumo a partir das suas notas e da transcrição."
+        title={t('summary.empty.title')}
+        description={t('summary.empty.description')}
         action={
           canEdit ? (
             <Button
@@ -150,29 +153,31 @@ export function NoteSummaryTab({
               disabled={!hasSource}
               onClick={onGenerate}
             >
-              Gerar resumo
+              {t('page.summary.generate')}
             </Button>
           ) : undefined
         }
-        helper={canEdit && !hasSource ? 'Escreva algumas notas ou grave um áudio primeiro.' : undefined}
+        helper={canEdit && !hasSource ? t('summary.needsSource') : undefined}
       />
     );
   }
 
   const staleMessage =
     newSince.notes && newSince.transcript
-      ? 'Suas notas e a transcrição têm informações novas que ainda não estão no resumo.'
+      ? t('summary.stale.both')
       : newSince.notes
-        ? 'Suas notas têm informações novas que ainda não estão no resumo.'
+        ? t('summary.stale.notes')
         : newSince.transcript
-          ? 'A transcrição tem trechos novos que ainda não estão no resumo.'
+          ? t('summary.stale.transcript')
           : null;
 
   return (
     <div className={styles.summary}>
       <div className={styles.metaRow}>
         <p className={styles.meta}>
-          {summaryVersion ? `Gerado ${formatRelativeTime(summaryVersion, now)}` : 'Resumo'}
+          {summaryVersion
+            ? t('summary.generatedAt', { when: formatRelativeTime(summaryVersion, { now }) })
+            : t('tabs.summary')}
         </p>
         {canEdit && (
           <div className={styles.metaActions}>
@@ -185,7 +190,7 @@ export function NoteSummaryTab({
               disabled={!hasSource}
               onClick={onGenerate}
             >
-              Gerar novamente
+              {t('summary.regenerate')}
             </Button>
           </div>
         )}
@@ -203,7 +208,7 @@ export function NoteSummaryTab({
               disabled={!hasSource}
               onClick={onGenerate}
             >
-              Atualizar resumo
+              {t('page.summary.update')}
             </Button>
           </div>
         ) : (
@@ -214,12 +219,10 @@ export function NoteSummaryTab({
       {canEdit && !isGenerating && reviewCount > 0 && (
         <div className={styles.actionHint}>
           <p className={styles.actionHintText}>
-            {reviewCount === 1
-              ? 'Um passo pode repetir uma tarefa que você já criou.'
-              : `${reviewCount} passos podem repetir tarefas que você já criou.`}
+            {t('summary.reviewHint', { count: reviewCount })}
           </p>
           <Button variant="secondary" size="small" onClick={() => onReviewStep()}>
-            Revisar
+            {t('summary.review')}
           </Button>
         </div>
       )}
@@ -253,8 +256,9 @@ export function NoteSummaryTab({
 
 /** The summary's shape (sections of a heading and lines) while it is written or rewritten. */
 function SummarySkeleton() {
+  const { t } = useTranslation('notes');
   return (
-    <div className={styles.skeleton} role="status" aria-label="Gerando resumo…">
+    <div className={styles.skeleton} role="status" aria-label={t('summary.generating')}>
       {[
         ['92%', '100%', '64%'],
         ['84%', '72%', '58%'],
@@ -291,6 +295,7 @@ function SummaryEditor({
   readOnly,
   onOpenTask,
 }: SummaryEditorProps) {
+  const { t } = useTranslation('notes');
   const [mount] = useState(() => {
     const content = prepareContent ? prepareContent(summary) : summary;
     return { content, changed: content !== summary };
@@ -329,14 +334,20 @@ function SummaryEditor({
   };
 
   return (
-    <div className={styles.editor} onMouseDown={handleMouseDown} onClick={handleClick}>
+    <div
+      className={styles.editor}
+      // The "Tarefa" marker is CSS ::after content: its text comes from here.
+      style={{ '--note-task-marker-label': JSON.stringify(t('summary.taskMarker')) } as CSSProperties}
+      onMouseDown={handleMouseDown}
+      onClick={handleClick}
+    >
       <RichTextEditor
         content={isMountRenderRef.current ? mount.content : summary}
         onChange={onChange}
         onBlur={onBlur}
         readOnly={readOnly}
         variant="document"
-        ariaLabel="Resumo"
+        ariaLabel={t('tabs.summary')}
       />
     </div>
   );

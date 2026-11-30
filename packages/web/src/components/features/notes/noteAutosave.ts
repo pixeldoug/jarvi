@@ -17,6 +17,7 @@ import { ApiError } from '../../../lib/apiClient';
 import { notesApi, type NotePatch } from '../../../lib/notesApi';
 import { cacheNotePatch } from '../../../hooks/useNotes';
 import { toast } from '../../ui/Sonner';
+import { i18n } from '../../../i18n';
 
 /** Background retries after a retryable failure (network, 5xx, 408, 429). */
 const RETRY_DELAYS_MS = [5_000, 15_000, 60_000];
@@ -110,10 +111,13 @@ function handleSaveError(
   if (error instanceof ApiError && error.status === 413) {
     // Drop only the oversized field (it would fail forever and block every
     // later save); the others (e.g. the title) still save.
+    // The stable code (`CONTENT_TOO_LARGE`), not the message: the message is
+    // in the user's language. The old snake_case `error` is kept as a fallback.
+    const code = (error.data as { code?: string } | undefined)?.code;
     const tooLarge: Array<keyof NotePatch> =
-      error.message === 'content_too_large'
+      code === 'CONTENT_TOO_LARGE' || error.message === 'content_too_large'
         ? ['content']
-        : error.message === 'summary_too_large'
+        : code === 'SUMMARY_TOO_LARGE' || error.message === 'summary_too_large'
           ? ['summary']
           : ['content', 'summary'];
     const keep: NotePatch = { ...patch };
@@ -124,8 +128,8 @@ function handleSaveError(
       tooLargeToastAt.set(noteId, now);
       toast.error(
         tooLarge.includes('content')
-          ? 'A nota passou do limite de 10 MB. Remova anexos grandes para salvar.'
-          : 'O resumo passou do limite de 10 MB. Remova anexos grandes para salvar.',
+          ? i18n.t('notes:autosave.notesTooLarge')
+          : i18n.t('notes:autosave.summaryTooLarge'),
         { duration: TOO_LARGE_TOAST_MS },
       );
     }
@@ -142,7 +146,7 @@ function handleSaveError(
   if (isRetryable(error)) scheduleRetry(queryClient, noteId);
   if (!errorShown.has(noteId)) {
     errorShown.add(noteId);
-    toast.error('Não foi possível salvar a nota.');
+    toast.error(i18n.t('notes:autosave.failed'));
   }
 }
 

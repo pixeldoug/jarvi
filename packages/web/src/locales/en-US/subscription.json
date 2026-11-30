@@ -1,0 +1,95 @@
+{
+  "plans": {
+    "names": {
+      "monthly": "Monthly",
+      "annual": "Annual",
+      "lifetime": "Lifetime"
+    },
+    "proFallback": "Pro",
+    "perMonth": "/mo",
+    "monthlyDescription": "Billed every month.",
+    "annualSave": "Save {{percent}}%",
+    "annualEquivalent": "Billed {{price}} per year.",
+    "subscribe": "Subscribe",
+    "subscribePro": "Subscribe to Pro"
+  },
+  "payments": {
+    "yourPlan": "Your Plan",
+    "nextBilling": "Your next charge is on {{date}}.",
+    "managePlan": "Manage Plan",
+    "upgradeTitle": "Switch to the Pro plan",
+    "status": {
+      "free": "Free",
+      "trialEnds": "Your free trial ends on {{date}}.",
+      "pastDue": "Payment past due",
+      "pastDueDescription": "Update your payment method.",
+      "canceled": "Canceled",
+      "canceledDescription": "Your plan was canceled.",
+      "proTrial": "Pro (free trial)",
+      "proTrialEnds": "Your Pro trial ends on {{date}}. After that, you stay on Free."
+    },
+    "limitsReset": "This month's limits reset on {{date}}."
+  },
+  "paymentForm": {
+    "trialIntro": "You're on your free trial.",
+    "trialIntroDays_one": "You're on your free trial ({{count}} day left).",
+    "trialIntroDays_other": "You're on your free trial ({{count}} days left).",
+    "addCardBy": "Add your card by {{date}} to keep using Jarvi.",
+    "addCardAtTrialEnd": "Add your card when your free trial ends to keep using Jarvi.",
+    "addCard": "Add your card to keep using Jarvi. If you got a beta coupon, enter it below before you confirm.",
+    "couponLabel": "Discount code",
+    "couponPlaceholder": "e.g. BETA6MESES",
+    "couponHelp": "Optional. Use the code from your private beta invite.",
+    "cardLabel": "Credit card",
+    "processing": "Processing...",
+    "submitTrial": "Add card and code",
+    "submit": "Subscribe to Jarvi Pro",
+    "secure": "Secure payment processed by Stripe",
+    "errors": {
+      "stripeNotLoaded": "Stripe hasn't loaded yet. Please try again.",
+      "cardNotFound": "We couldn't find the card field.",
+      "paymentMethodFailed": "Couldn't save your card.",
+      "subscriptionFailed": "Couldn't create your subscription.",
+      "confirmFailed": "Couldn't confirm the payment",
+      "unknown": "Something went wrong."
+    }
+  },
+  "upgradeButton": {
+    "label": "Upgrade",
+    "badge": "PRO",
+    "ariaLabel": "{{label}} - Upgrade to Pro"
+  },
+  "usage": {
+    "label": "This month's usage",
+    "count": "{{used}} of {{limit}}",
+    "kinds": {
+      "task": "New tasks",
+      "note": "New notes",
+      "recording": "Recordings",
+      "conversation": "Conversations with Jarvi"
+    }
+  },
+  "upgrade": {
+    "limit": {
+      "task": "You've already created the {{limit}} tasks included in Free this month.",
+      "note": "You've already created the {{limit}} notes included in Free this month.",
+      "recording": "You've already made the {{limit}} recordings included in Free this month.",
+      "conversation": "You've already had the {{limit}} conversations with Jarvi included in Free this month."
+    },
+    "limitBody": "Subscribe to Pro to keep going with no limit, or wait until {{date}}, when the limit resets.",
+    "limitBodyNoDate": "Subscribe to Pro to keep going with no limit, or wait for next month.",
+    "pro": {
+      "whatsapp": "Creating tasks on WhatsApp is part of the Pro plan.",
+      "assistants": "Using Jarvi from ChatGPT and Claude is part of the Pro plan.",
+      "memory": "Jarvi's memory is part of the Pro plan.",
+      "reminder_channels": "Reminders by WhatsApp or phone call are part of the Pro plan.",
+      "watch": "Jarvi on Apple Watch is part of the Pro plan."
+    },
+    "proBody": "With Pro, Jarvi takes things off your mind: by voice, WhatsApp, or chat.",
+    "trialEndedTitle": "Your 7 days of Pro are over",
+    "trialEndedBody": "You keep using Jarvi for free, with everything you saved. Subscribe to Pro whenever you want to capture without limits.",
+    "manualTitle": "Subscribe to Pro",
+    "manualBody": "No limits, with WhatsApp, ChatGPT and Claude, memory, reminders by WhatsApp or phone call, and Apple Watch.",
+    "chatLimitReply": "This feature is part of the Pro plan."
+  }
+}

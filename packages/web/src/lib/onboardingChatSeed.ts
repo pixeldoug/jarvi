@@ -1,4 +1,5 @@
 import type { ChatChoiceField, ChatMessageData, ToolCallData } from '../hooks/useChatStream';
+import { i18n } from '../i18n';
 
 export const ONBOARDING_CHAT_STORAGE_KEY = 'jarvi_onboarding_chat';
 export const ONBOARDING_CHAT_CONSUMED_KEY = 'jarvi_onboarding_chat_consumed';
@@ -83,19 +84,33 @@ export function consumeOnboardingChatSeed(locationState?: unknown): OnboardingCh
   return null;
 }
 
-const READY_ACK = 'Tudo pronto, criei suas primeiras tarefas.';
+// Texts are resolved when the chat is built (current UI language), never at
+// module load.
+function readyAck(): string {
+  return i18n.t('onboarding:chatSeed.readyAck');
+}
+
+function welcomeLine(firstName?: string): string {
+  const name = firstName?.trim();
+  return name
+    ? i18n.t('onboarding:chatSeed.welcomeName', { name })
+    : i18n.t('onboarding:chatSeed.welcome');
+}
+
+/**
+ * True when the backend ack already greets the user (in either language), so
+ * the client does not greet twice.
+ */
+const BACKEND_GREETING = /bem-vind|\bwelcome\b/i;
 
 export function onboardingGreeting(firstName?: string): string {
-  const name = firstName?.trim();
-  const welcome = name ? `Bem-vindo, ${name}!` : 'Bem-vindo!';
-  return `${welcome}\n\n${READY_ACK}`;
+  return `${welcomeLine(firstName)}\n\n${readyAck()}`;
 }
 
 function composeOpeningAck(seed: OnboardingChatSeed, followUp: OnboardingFollowUpSeed): string {
   const ack = followUp.ack.trim();
-  if (/bem-vindo/i.test(ack)) return ack;
-  const name = seed.firstName?.trim();
-  const welcome = name ? `Bem-vindo, ${name}!` : 'Bem-vindo!';
+  if (BACKEND_GREETING.test(ack)) return ack;
+  const welcome = welcomeLine(seed.firstName);
   return ack ? `${welcome}\n\n${ack}` : welcome;
 }
 
@@ -113,7 +128,7 @@ function resolveFollowUp(seed: OnboardingChatSeed): OnboardingFollowUpSeed {
   }
 
   return {
-    ack: READY_ACK,
+    ack: readyAck(),
     question: seed.followUpMessage.trim(),
     choices: [],
     taskTitle: undefined,

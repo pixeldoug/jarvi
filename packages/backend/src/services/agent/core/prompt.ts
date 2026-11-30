@@ -31,6 +31,14 @@ import {
 } from './tasks';
 import { parseTaskDescription } from './taskDescription';
 import { tiptapDocToMarkdown } from '../../../utils/tiptapDoc';
+import { agentLocale, isEnglish, type Locale } from './locale';
+import {
+  buildReliableExecutionRulesEnUS,
+  buildSystemPromptEnUS,
+  buildTaskFocusedPromptEnUS,
+  buildWebExtrasEnUS,
+  buildWhatsappExtrasEnUS,
+} from './promptEnUS';
 import type { AgentContext, ChannelProfile, TaskRow } from './types';
 
 /**
@@ -38,6 +46,11 @@ import type { AgentContext, ChannelProfile, TaskRow } from './types';
  * and to `ai_turn_completed` so behavior changes can be segmented in PostHog.
  * Bump the date (or the suffix for same-day changes) whenever ANY prompt rule
  * in this file changes.
+ *
+ * i18n: this file is the pt-BR prompt and stays byte-identical for pt-BR
+ * users (cached prefix). en-US users get promptEnUS.ts — same rules, same
+ * version string; the language is segmented by the `locale` trace property.
+ * A rule change goes into both files and bumps this once.
  */
 export const PROMPT_VERSION = '2026-11-19.1';
 
@@ -151,7 +164,7 @@ function buildTaskListSection(ctx: AgentContext, profile: ChannelProfile): strin
 function buildCategoriesSection(ctx: AgentContext): string | null {
   if (ctx.categories.length === 0) return null;
 
-  const categorySummary = ctx.categories.map(formatCategoryLine).join('\n');
+  const categorySummary = ctx.categories.map((c) => formatCategoryLine(c)).join('\n');
 
   return joinNonEmpty([
     'Categorias existentes:',
@@ -305,6 +318,7 @@ function buildBaseBehaviorRules(profile?: ChannelProfile): string {
 // ---------------------------------------------------------------------------
 
 export function buildWhatsappExtras(ctx: AgentContext, profile?: ChannelProfile): string {
+  if (isEnglish(agentLocale(ctx))) return buildWhatsappExtrasEnUS(ctx, profile);
   const greeting = getDynamicGreeting(ctx.timezone);
   const { isoDate, weekday, ddmm } = getDateTimeForTimezone(ctx.timezone);
   const reliable = Boolean(profile?.reliableExecution);
@@ -457,6 +471,7 @@ function buildTaskMentionRules(): string {
 }
 
 export function buildWebExtras(ctx: AgentContext, profile?: ChannelProfile): string {
+  if (isEnglish(agentLocale(ctx))) return buildWebExtrasEnUS(ctx, profile);
   const reliable = Boolean(profile?.reliableExecution);
   return joinNonEmpty([
     buildTaskMentionRules(),
@@ -565,7 +580,11 @@ export function buildWebExtras(ctx: AgentContext, profile?: ChannelProfile): str
  * and start following the executor's `notes`. Returns null when the flag is
  * off so the legacy prompt is byte-identical.
  */
-export function buildReliableExecutionRules(profile: ChannelProfile): string | null {
+export function buildReliableExecutionRules(
+  profile: ChannelProfile,
+  locale: Locale = 'pt-BR',
+): string | null {
+  if (isEnglish(locale)) return buildReliableExecutionRulesEnUS(profile);
   if (!profile.reliableExecution) return null;
   return joinNonEmpty([
     '⚙️ CONFIRMAÇÕES SÃO DO SISTEMA (OBRIGATÓRIO — sobrepõe qualquer formato de confirmação acima):',
@@ -592,6 +611,7 @@ export function buildSystemPrompt(
   ctx: AgentContext,
   profile: ChannelProfile,
 ): string {
+  if (isEnglish(agentLocale(ctx))) return buildSystemPromptEnUS(ctx, profile);
   const personalityHeader = joinNonEmpty([
     'Você é o Jarvi, assistente pessoal de produtividade em português brasileiro.',
     'Personalidade: você age como um amigo próximo que realmente escuta — direto, empático, prático. Não é um bot que só confirma comandos com "Feito!". Quando o usuário compartilha dor, preocupação, saúde, cansaço ou algo pessoal, reconheça isso em 1-2 frases humanas ANTES de parecer só um gerenciador de tarefas. Depois organize as ações. Use a memória do usuário ativamente para personalizar cada resposta.',
@@ -649,6 +669,7 @@ export function buildTaskFocusedPrompt(
   ctx: AgentContext,
   profile: ChannelProfile,
 ): string {
+  if (isEnglish(agentLocale(ctx))) return buildTaskFocusedPromptEnUS(task, ctx, profile);
   const temporal = buildTemporalContext(ctx);
 
   const parsedDescription = parseTaskDescription(task.description);

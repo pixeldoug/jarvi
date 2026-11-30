@@ -20,3 +20,9 @@ export * from './design-tokens/platforms/web';
 
 export * from './types/recurrence';
 export * from './types/reminder';
+
+// ============================================================================
+// I18N
+// ============================================================================
+
+export * from './i18n/locale';

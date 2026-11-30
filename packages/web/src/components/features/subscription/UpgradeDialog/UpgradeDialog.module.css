@@ -134,12 +134,6 @@
   color: var(--semantic-content-info) !important;
 }
 
-/* Reais / dólares: a quiet link under the cards. */
-.footer {
-  display: flex;
-  justify-content: center;
-}
-
 @media (max-width: 768px) {
   .plansGrid {
     flex-direction: column;

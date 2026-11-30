@@ -7,6 +7,7 @@
 
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { EnvelopeSimple } from '@phosphor-icons/react';
 import { Button, Dialog, OtpInput, PasswordInput, TextInput, toast } from '../../../../ui';
 import { useAuth } from '../../../../../contexts/AuthContext';
@@ -18,6 +19,8 @@ export interface AddEmailDialogProps {
 }
 
 export function AddEmailDialog({ isOpen, onClose }: AddEmailDialogProps) {
+  const { t } = useTranslation('account');
+  const { t: tc } = useTranslation('common');
   const { user, addEmailToWhatsappAccount, verifyAddedEmail } = useAuth();
 
   const [step, setStep] = useState<'form' | 'otp'>('form');
@@ -52,19 +55,19 @@ export function AddEmailDialog({ isOpen, onClose }: AddEmailDialogProps) {
 
     const trimmedEmail = email.trim().toLowerCase();
     if (!trimmedEmail.includes('@')) {
-      setError('Informe um email válido.');
+      setError(t('addEmail.errors.invalidEmail'));
       return;
     }
     if (password.length < 8) {
-      setError('A senha precisa ter ao menos 8 caracteres.');
+      setError(t('password.minLength'));
       return;
     }
     if (password !== confirmPassword) {
-      setError('As senhas não coincidem.');
+      setError(t('password.mismatch'));
       return;
     }
     if (passwordStrength < 2) {
-      setError('Escolha uma senha mais forte.');
+      setError(t('password.tooWeak'));
       return;
     }
 
@@ -75,7 +78,7 @@ export function AddEmailDialog({ isOpen, onClose }: AddEmailDialogProps) {
       setLocalCode(result.devCode || null);
       setStep('otp');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao adicionar email.');
+      setError(err instanceof Error ? err.message : t('addEmail.errors.addFailed'));
     } finally {
       setIsSubmitting(false);
     }
@@ -91,9 +94,9 @@ export function AddEmailDialog({ isOpen, onClose }: AddEmailDialogProps) {
       // a fresh code (the public resend only knows confirmed addresses).
       const result = await addEmailToWhatsappAccount(trimmedEmail, password);
       setLocalCode(result.devCode || null);
-      toast.success('Enviamos um novo código para este email.');
+      toast.success(t('addEmail.toast.resent'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Não foi possível reenviar o código.');
+      setError(err instanceof Error ? err.message : t('addEmail.errors.resendFailed'));
     } finally {
       setIsResending(false);
     }
@@ -106,10 +109,10 @@ export function AddEmailDialog({ isOpen, onClose }: AddEmailDialogProps) {
     try {
       setIsSubmitting(true);
       await verifyAddedEmail(email, normalized);
-      toast.success('Email confirmado. Agora você também pode entrar com email e senha.');
+      toast.success(t('addEmail.toast.confirmed'));
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Código inválido.');
+      setError(err instanceof Error ? err.message : t('addEmail.errors.invalidCode'));
     } finally {
       setIsSubmitting(false);
     }
@@ -130,11 +133,8 @@ export function AddEmailDialog({ isOpen, onClose }: AddEmailDialogProps) {
           </div>
 
           <div className={styles.textBlock}>
-            <h2 className={styles.title}>Adicionar email</h2>
-            <p className={styles.description}>
-              Vamos enviar um código para confirmar que o email é seu. Só depois disso ele vira
-              uma forma de entrar.
-            </p>
+            <h2 className={styles.title}>{t('addEmail.form.title')}</h2>
+            <p className={styles.description}>{t('addEmail.form.description')}</p>
           </div>
 
           <div className={styles.form}>
@@ -142,37 +142,37 @@ export function AddEmailDialog({ isOpen, onClose }: AddEmailDialogProps) {
               id="add-email-address"
               name="email"
               type="email"
-              label="Email"
+              label={t('addEmail.form.emailLabel')}
               autoComplete="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="voce@email.com"
+              placeholder={t('addEmail.form.emailPlaceholder')}
             />
             <PasswordInput
               id="add-email-password"
               name="password"
-              label="Senha"
+              label={t('addEmail.form.passwordLabel')}
               autoComplete="new-password"
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Crie uma senha"
+              placeholder={t('addEmail.form.passwordPlaceholder')}
               showStrengthMeter
               minStrength={2}
               onStrengthChange={setPasswordStrength}
-              helperText="Mínimo de 8 caracteres"
+              helperText={t('password.helper')}
               userInputs={user ? [email, user.name] : [email]}
             />
             <PasswordInput
               id="add-email-password-confirm"
               name="confirmPassword"
-              label="Confirmar senha"
+              label={t('addEmail.form.confirmLabel')}
               autoComplete="new-password"
               required
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
-              placeholder="Repita a senha"
+              placeholder={t('addEmail.form.confirmPlaceholder')}
             />
           </div>
 
@@ -180,10 +180,10 @@ export function AddEmailDialog({ isOpen, onClose }: AddEmailDialogProps) {
 
           <div className={styles.actions}>
             <Button type="button" variant="secondary" onClick={onClose} disabled={isSubmitting}>
-              Cancelar
+              {tc('actions.cancel')}
             </Button>
             <Button type="submit" variant="primary" loading={isSubmitting} disabled={isSubmitting}>
-              Enviar código
+              {t('addEmail.form.submit')}
             </Button>
           </div>
         </form>
@@ -194,10 +194,11 @@ export function AddEmailDialog({ isOpen, onClose }: AddEmailDialogProps) {
           </div>
 
           <div className={styles.textBlock}>
-            <h2 className={styles.title}>Confirme seu email</h2>
+            <h2 className={styles.title}>{t('addEmail.otp.title')}</h2>
             <p className={styles.description}>
-              Digite o código de 6 dígitos enviado para {email}.
-              {localCode ? ` Código local: ${localCode}` : ''}
+              {localCode
+                ? t('addEmail.otp.descriptionWithLocalCode', { email, code: localCode })
+                : t('addEmail.otp.description', { email })}
             </p>
           </div>
 
@@ -222,7 +223,7 @@ export function AddEmailDialog({ isOpen, onClose }: AddEmailDialogProps) {
               disabled={isSubmitting || isResending}
               loading={isResending}
             >
-              Reenviar código
+              {t('addEmail.otp.resend')}
             </Button>
             <Button
               type="button"
@@ -233,7 +234,7 @@ export function AddEmailDialog({ isOpen, onClose }: AddEmailDialogProps) {
                 void handleVerifyCode();
               }}
             >
-              Confirmar
+              {tc('actions.confirm')}
             </Button>
           </div>
         </div>

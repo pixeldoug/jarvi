@@ -60,6 +60,8 @@ interface SeedUser {
   timezone?: string;
   enabled?: boolean | null;
   sendTime?: string | null;
+  /** Sent by WhatsApp, which is Pro: accounts are Pro unless 'free'. */
+  plan?: 'free' | 'pro';
   preferredName?: string;
 }
 
@@ -118,8 +120,8 @@ async function main(): Promise<void> {
     await db.run(
       `INSERT OR REPLACE INTO users
          (id, email, name, password, auth_provider, has_password, email_verified, timezone, preferred_name,
-          whatsapp_phone, whatsapp_verified, daily_summary_enabled, daily_summary_time, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          whatsapp_phone, whatsapp_verified, daily_summary_enabled, daily_summary_time, subscription_status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         u.id,
         `${u.id}@jarvi.test`,
@@ -134,6 +136,7 @@ async function main(): Promise<void> {
         u.verified === false ? 0 : 1,
         u.enabled === undefined ? 1 : u.enabled === null ? null : u.enabled ? 1 : 0,
         u.sendTime === undefined ? '08:00' : u.sendTime,
+        u.plan === 'free' ? 'none' : 'active',
         now,
         now,
       ],
@@ -380,6 +383,14 @@ async function main(): Promise<void> {
     await seedTask('ds-u6c', 'Legado', { dueDate: TODAY });
     await processDueDailySummaries(atLocal(TODAY, '08:00', SP));
     check(sent.length === 1 && sent[0].to === '+5511999990026', 'NULL preference defaults to enabled', sent);
+
+    // Grátis plan → nothing (the summary goes by WhatsApp, which is Pro).
+    sent.length = 0;
+    await seedUser({ id: 'ds-u6d', phone: '+5511999990036', plan: 'free' });
+    await seedTask('ds-u6d', 'Grátis', { dueDate: TODAY });
+    await processDueDailySummaries(atLocal(TODAY, '08:00', SP));
+    check(sent.every((m) => m.to !== '+5511999990036'), 'Grátis account never receives', sent);
+    check((await deliveriesFor('ds-u6d')).length === 0, 'Grátis: no delivery row', await deliveriesFor('ds-u6d'));
   });
 
   // ── 7. Custom time ────────────────────────────────────────────────────────

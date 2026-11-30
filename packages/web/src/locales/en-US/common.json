@@ -1,0 +1,89 @@
+{
+  "app": {
+    "name": "Jarvi",
+    "title": "Jarvi - Productivity App"
+  },
+  "actions": {
+    "save": "Save",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "remove": "Remove",
+    "undo": "Undo",
+    "close": "Close",
+    "back": "Back",
+    "continue": "Continue",
+    "confirm": "Confirm",
+    "edit": "Edit",
+    "rename": "Rename",
+    "copy": "Copy",
+    "send": "Send",
+    "add": "Add",
+    "search": "Search",
+    "connect": "Connect",
+    "disconnect": "Disconnect",
+    "complete": "Complete",
+    "tryAgain": "Try again",
+    "retry": "Try again",
+    "moreOptions": "More options",
+    "logout": "Log out",
+    "upgrade": "Upgrade",
+    "newNote": "New note",
+    "newConversation": "New conversation",
+    "newChat": "New chat",
+    "askJarvi": "Ask Jarvi"
+  },
+  "status": {
+    "loading": "Loading...",
+    "saving": "Saving…",
+    "copied": "Copied",
+    "done": "Done",
+    "comingSoon": "Coming soon",
+    "emptyYet": "Nothing here yet"
+  },
+  "errors": {
+    "generic": "Something went wrong. Please try again.",
+    "unexpected": "Something went wrong.",
+    "requestFailed": "We couldn't process your request",
+    "sessionExpired": "Your session expired. Please log in again.",
+    "withMessage": "Error: {{message}}"
+  },
+  "time": {
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "yesterday": "Yesterday",
+    "noDate": "No date",
+    "thisWeek": "This week",
+    "nextWeek": "Next week",
+    "previousWeek": "Previous week",
+    "justNow": "just now",
+    "onDate": "on {{date}}",
+    "dateAtTime": "{{date}} at {{time}}",
+    "dateWithTime": "{{date}}, {{time}}"
+  },
+  "counts": {
+    "tasks_one": "{{count}} task",
+    "tasks_other": "{{count}} tasks"
+  },
+  "user": {
+    "you": "You",
+    "fallbackName": "User"
+  },
+  "language": {
+    "label": "Language",
+    "changeError": "We couldn't save your language. Please try again."
+  },
+  "placeholderPages": {
+    "habits": {
+      "title": "Habits",
+      "subtitle": "Keep track of your habits.",
+      "cardTitle": "Habit tracking",
+      "body": "Your habits will show up here. We're still building this."
+    },
+    "finances": {
+      "title": "Finances",
+      "subtitle": "Keep your money in check.",
+      "cardTitle": "Money tracking",
+      "body": "Your financial info will show up here. We're still building this."
+    }
+  }
+}

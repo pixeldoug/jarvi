@@ -20,6 +20,10 @@ import {
   updateWeeklyPlanningSettings,
 } from '../services/weeklyPlanningService';
 import { isProUser } from '../services/planService';
+import { isLocale } from '../i18n/locale';
+import { saveUserLocale } from '../i18n/userLocale';
+import { sendError } from '../i18n/http';
+import { t, type TranslationKey, type TranslationVars } from '../i18n';
 
 // Helper to generate secure token
 const generateSecureToken = (): string => {
@@ -49,12 +53,14 @@ const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_MEMORY_TEXT_LENGTH = 4000;
 
 // Helper to validate base64 image
-const validateBase64Image = (base64String: string): { valid: boolean; error?: string } => {
+const validateBase64Image = (
+  base64String: string,
+): { valid: boolean; code?: string; key?: TranslationKey; vars?: TranslationVars } => {
   // Check if it's a valid data URL
   const matches = base64String.match(/^data:(image\/\w+);base64,(.+)$/);
   
   if (!matches) {
-    return { valid: false, error: 'Formato de imagem inválido' };
+    return { valid: false, code: 'INVALID_IMAGE', key: 'errors.account.invalidImageFormat' };
   }
 
   const mimeType = matches[1];
@@ -62,13 +68,18 @@ const validateBase64Image = (base64String: string): { valid: boolean; error?: st
 
   // Check mime type
   if (!ALLOWED_TYPES.includes(mimeType)) {
-    return { valid: false, error: 'Tipo de arquivo não permitido. Use JPG, PNG ou WebP.' };
+    return { valid: false, code: 'INVALID_IMAGE_TYPE', key: 'errors.account.imageTypeNotAllowed' };
   }
 
   // Check file size (base64 is ~33% larger than binary)
   const estimatedSize = (base64Data.length * 3) / 4;
   if (estimatedSize > MAX_FILE_SIZE) {
-    return { valid: false, error: 'Imagem muito grande. Máximo 4MB.' };
+    return {
+      valid: false,
+      code: 'IMAGE_TOO_LARGE',
+      key: 'errors.account.imageTooLarge',
+      vars: { max: '4MB' },
+    };
   }
 
   return { valid: true };
@@ -82,21 +93,28 @@ router.post('/avatar', authenticateToken, async (req: Request, res: Response) =>
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'Usuário não autenticado' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     const { avatar } = req.body;
 
     if (!avatar) {
-      res.status(400).json({ error: 'Avatar é obrigatório' });
+      sendError(res, req, 400, 'AVATAR_REQUIRED', 'errors.account.avatarRequired');
       return;
     }
 
     // Validate the image
     const validation = validateBase64Image(avatar);
     if (!validation.valid) {
-      res.status(400).json({ error: validation.error });
+      sendError(
+        res,
+        req,
+        400,
+        validation.code ?? 'INVALID_IMAGE',
+        validation.key ?? 'errors.account.invalidImageFormat',
+        validation.vars,
+      );
       return;
     }
 
@@ -118,12 +136,12 @@ router.post('/avatar', authenticateToken, async (req: Request, res: Response) =>
 
     res.json({ 
       success: true, 
-      message: 'Avatar atualizado com sucesso',
+      message: t(req.locale, 'common.messages.account.avatarUpdated'),
       avatar 
     });
   } catch (error) {
     console.error('Error uploading avatar:', error);
-    res.status(500).json({ error: 'Erro ao atualizar avatar' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.account.avatarUpdateFailed');
   }
 });
 
@@ -135,7 +153,7 @@ router.delete('/avatar', authenticateToken, async (req: Request, res: Response) 
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'Usuário não autenticado' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -157,11 +175,11 @@ router.delete('/avatar', authenticateToken, async (req: Request, res: Response) 
 
     res.json({ 
       success: true, 
-      message: 'Avatar removido com sucesso' 
+      message: t(req.locale, 'common.messages.account.avatarRemoved') 
     });
   } catch (error) {
     console.error('Error removing avatar:', error);
-    res.status(500).json({ error: 'Erro ao remover avatar' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.account.avatarRemoveFailed');
   }
 });
 
@@ -173,14 +191,14 @@ router.put('/profile', authenticateToken, async (req: Request, res: Response) =>
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'Usuário não autenticado' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     const { name, preferred_name } = req.body;
 
     if (name !== undefined && name.trim().length === 0) {
-      res.status(400).json({ error: 'Nome é obrigatório' });
+      sendError(res, req, 400, 'NAME_REQUIRED', 'errors.account.nameRequired');
       return;
     }
 
@@ -222,13 +240,13 @@ router.put('/profile', authenticateToken, async (req: Request, res: Response) =>
 
     res.json({ 
       success: true, 
-      message: 'Perfil atualizado com sucesso',
+      message: t(req.locale, 'common.messages.account.profileUpdated'),
       ...(name !== undefined && { name: name.trim() }),
       ...(preferred_name !== undefined && { preferred_name: preferred_name.trim() || null }),
     });
   } catch (error) {
     console.error('Error updating profile:', error);
-    res.status(500).json({ error: 'Erro ao atualizar perfil' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.account.profileUpdateFailed');
   }
 });
 
@@ -240,21 +258,21 @@ router.put('/email', authenticateToken, async (req: Request, res: Response) => {
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'Usuário não autenticado' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     const { newEmail, currentPassword } = req.body;
 
     if (!newEmail || !currentPassword) {
-      res.status(400).json({ error: 'Novo email e senha atual são obrigatórios' });
+      sendError(res, req, 400, 'FIELDS_REQUIRED', 'errors.account.newEmailAndPasswordRequired');
       return;
     }
 
     // Validate email format
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(newEmail)) {
-      res.status(400).json({ error: 'Formato de email inválido' });
+      sendError(res, req, 400, 'INVALID_EMAIL', 'errors.auth.invalidEmailFormat');
       return;
     }
 
@@ -272,27 +290,27 @@ router.put('/email', authenticateToken, async (req: Request, res: Response) => {
         user = userResult.rows[0];
 
         if (!user) {
-          res.status(404).json({ error: 'Usuário não encontrado' });
+          sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
           return;
         }
 
         // Check if user is Google-only
         if (user.auth_provider === 'google' || user.password === 'google-auth') {
-          res.status(400).json({ error: 'Usuários Google não podem alterar o email por aqui. Use sua conta Google.' });
+          sendError(res, req, 400, 'GOOGLE_ACCOUNT', 'errors.account.googleCannotChangeEmail');
           return;
         }
 
         // Verify current password
         const isValidPassword = await bcrypt.compare(currentPassword, user.password);
         if (!isValidPassword) {
-          res.status(401).json({ error: 'Senha atual incorreta' });
+          sendError(res, req, 401, 'WRONG_PASSWORD', 'errors.account.wrongCurrentPassword');
           return;
         }
 
         // Check if new email is already in use
         const existingResult = await client.query('SELECT id FROM users WHERE email = $1 AND id != $2', [newEmail, userId]);
         if (existingResult.rows.length > 0) {
-          res.status(400).json({ error: 'Este email já está em uso' });
+          sendError(res, req, 400, 'EMAIL_TAKEN', 'errors.auth.emailInUse');
           return;
         }
 
@@ -314,27 +332,27 @@ router.put('/email', authenticateToken, async (req: Request, res: Response) => {
       user = await db.get('SELECT * FROM users WHERE id = ?', [userId]);
 
       if (!user) {
-        res.status(404).json({ error: 'Usuário não encontrado' });
+        sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
         return;
       }
 
       // Check if user is Google-only
       if (user.auth_provider === 'google' || user.password === 'google-auth') {
-        res.status(400).json({ error: 'Usuários Google não podem alterar o email por aqui. Use sua conta Google.' });
+        sendError(res, req, 400, 'GOOGLE_ACCOUNT', 'errors.account.googleCannotChangeEmail');
         return;
       }
 
       // Verify current password
       const isValidPassword = await bcrypt.compare(currentPassword, user.password);
       if (!isValidPassword) {
-        res.status(401).json({ error: 'Senha atual incorreta' });
+        sendError(res, req, 401, 'WRONG_PASSWORD', 'errors.account.wrongCurrentPassword');
         return;
       }
 
       // Check if new email is already in use
       const existingUser = await db.get('SELECT id FROM users WHERE email = ? AND id != ?', [newEmail, userId]);
       if (existingUser) {
-        res.status(400).json({ error: 'Este email já está em uso' });
+        sendError(res, req, 400, 'EMAIL_TAKEN', 'errors.auth.emailInUse');
         return;
       }
 
@@ -349,20 +367,20 @@ router.put('/email', authenticateToken, async (req: Request, res: Response) => {
 
     // Send verification email to new address
     try {
-      await sendEmailChangeConfirmation(newEmail, user.name, verificationToken);
+      await sendEmailChangeConfirmation(newEmail, user.name, verificationToken, req.locale);
     } catch (emailError) {
       console.error('Failed to send email change confirmation:', emailError);
-      res.status(500).json({ error: 'Erro ao enviar email de confirmação' });
+      sendError(res, req, 500, 'SEND_EMAIL_FAILED', 'errors.account.confirmationEmailFailed');
       return;
     }
 
     res.json({ 
       success: true, 
-      message: 'Email de confirmação enviado para o novo endereço. Verifique sua caixa de entrada.' 
+      message: t(req.locale, 'common.messages.account.confirmationEmailSent') 
     });
   } catch (error) {
     console.error('Error updating email:', error);
-    res.status(500).json({ error: 'Erro ao atualizar email' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.account.emailUpdateFailed');
   }
 });
 
@@ -374,22 +392,23 @@ router.put('/password', authenticateToken, async (req: Request, res: Response) =
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'Usuário não autenticado' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     const { currentPassword, newPassword } = req.body;
 
     if (!currentPassword || !newPassword) {
-      res.status(400).json({ error: 'Senha atual e nova senha são obrigatórias' });
+      sendError(res, req, 400, 'FIELDS_REQUIRED', 'errors.account.passwordsRequired');
       return;
     }
 
     // Validate password strength
-    const passwordValidation = validatePasswordStrength(newPassword, [], 2);
+    const passwordValidation = validatePasswordStrength(newPassword, [], 2, req.locale);
     if (!passwordValidation.isValid) {
       res.status(400).json({ 
         error: passwordValidation.message,
+        code: passwordValidation.code,
         feedback: passwordValidation.feedback,
       });
       return;
@@ -407,20 +426,20 @@ router.put('/password', authenticateToken, async (req: Request, res: Response) =
         user = userResult.rows[0];
 
         if (!user) {
-          res.status(404).json({ error: 'Usuário não encontrado' });
+          sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
           return;
         }
 
         // Check if user is Google-only
         if (user.auth_provider === 'google' || user.password === 'google-auth') {
-          res.status(400).json({ error: 'Usuários Google não podem alterar a senha. Use sua conta Google para fazer login.' });
+          sendError(res, req, 400, 'GOOGLE_ACCOUNT', 'errors.account.googleCannotChangePassword');
           return;
         }
 
         // Verify current password
         const isValidPassword = await bcrypt.compare(currentPassword, user.password);
         if (!isValidPassword) {
-          res.status(401).json({ error: 'Senha atual incorreta' });
+          sendError(res, req, 401, 'WRONG_PASSWORD', 'errors.account.wrongCurrentPassword');
           return;
         }
 
@@ -440,20 +459,20 @@ router.put('/password', authenticateToken, async (req: Request, res: Response) =
       user = await db.get('SELECT * FROM users WHERE id = ?', [userId]);
 
       if (!user) {
-        res.status(404).json({ error: 'Usuário não encontrado' });
+        sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
         return;
       }
 
       // Check if user is Google-only
       if (user.auth_provider === 'google' || user.password === 'google-auth') {
-        res.status(400).json({ error: 'Usuários Google não podem alterar a senha. Use sua conta Google para fazer login.' });
+        sendError(res, req, 400, 'GOOGLE_ACCOUNT', 'errors.account.googleCannotChangePassword');
         return;
       }
 
       // Verify current password
       const isValidPassword = await bcrypt.compare(currentPassword, user.password);
       if (!isValidPassword) {
-        res.status(401).json({ error: 'Senha atual incorreta' });
+        sendError(res, req, 401, 'WRONG_PASSWORD', 'errors.account.wrongCurrentPassword');
         return;
       }
 
@@ -467,11 +486,11 @@ router.put('/password', authenticateToken, async (req: Request, res: Response) =
 
     res.json({ 
       success: true, 
-      message: 'Senha atualizada com sucesso' 
+      message: t(req.locale, 'common.messages.account.passwordUpdated') 
     });
   } catch (error) {
     console.error('Error updating password:', error);
-    res.status(500).json({ error: 'Erro ao atualizar senha' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.account.passwordUpdateFailed');
   }
 });
 
@@ -483,7 +502,7 @@ router.get('/whatsapp-link', authenticateToken, async (req: Request, res: Respon
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'Usuário não autenticado' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -519,7 +538,7 @@ router.get('/whatsapp-link', authenticateToken, async (req: Request, res: Respon
     }
 
     if (!user) {
-      res.status(404).json({ error: 'Usuário não encontrado' });
+      sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
       return;
     }
 
@@ -552,7 +571,7 @@ router.get('/whatsapp-link', authenticateToken, async (req: Request, res: Respon
     });
   } catch (error) {
     console.error('Error fetching WhatsApp link status:', error);
-    res.status(500).json({ error: 'Erro ao carregar status de vinculação do WhatsApp' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.account.whatsappLinkStatusFailed');
   }
 });
 
@@ -564,7 +583,7 @@ router.post('/whatsapp-promo/impression', authenticateToken, async (req: Request
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'Usuário não autenticado' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -596,7 +615,7 @@ router.post('/whatsapp-promo/impression', authenticateToken, async (req: Request
     }
 
     if (!user) {
-      res.status(404).json({ error: 'Usuário não encontrado' });
+      sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
       return;
     }
 
@@ -662,7 +681,7 @@ router.post('/whatsapp-promo/impression', authenticateToken, async (req: Request
     res.json({ placement: claimedFirstImpression ? 'modal' : 'floating' });
   } catch (error) {
     console.error('Error resolving WhatsApp promo placement:', error);
-    res.status(500).json({ error: 'Erro ao carregar promoção do WhatsApp' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.account.whatsappPromoFailed');
   }
 });
 
@@ -674,7 +693,7 @@ router.post('/whatsapp-promo/dismiss', authenticateToken, async (req: Request, r
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'Usuário não autenticado' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -698,7 +717,7 @@ router.post('/whatsapp-promo/dismiss', authenticateToken, async (req: Request, r
     res.json({ success: true });
   } catch (error) {
     console.error('Error dismissing WhatsApp promo:', error);
-    res.status(500).json({ error: 'Erro ao ocultar promoção do WhatsApp' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.account.whatsappPromoDismissFailed');
   }
 });
 
@@ -710,14 +729,14 @@ router.post('/whatsapp-link/request', authenticateToken, async (req: Request, re
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'Usuário não autenticado' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
     const phone = typeof req.body?.phone === 'string' ? req.body.phone : '';
     const normalizedPhone = normalizeWhatsappPhone(phone);
 
     if (!normalizedPhone || normalizedPhone.length < 12) {
-      res.status(400).json({ error: 'Número de WhatsApp inválido. Use formato com DDI e DDD.' });
+      sendError(res, req, 400, 'INVALID_PHONE', 'errors.account.invalidWhatsappNumber');
       return;
     }
 
@@ -741,7 +760,7 @@ router.post('/whatsapp-link/request', authenticateToken, async (req: Request, re
           [normalizedPhone, userId]
         );
     if (verifiedElsewhere) {
-      res.status(409).json({ error: 'Este número já está vinculado a outra conta.' });
+      sendError(res, req, 409, 'PHONE_TAKEN', 'errors.account.whatsappNumberTaken');
       return;
     }
 
@@ -763,17 +782,17 @@ router.post('/whatsapp-link/request', authenticateToken, async (req: Request, re
       );
     }
 
-    await sendVerificationCode(normalizedPhone, linkCode);
+    await sendVerificationCode(normalizedPhone, linkCode, req.locale);
 
     res.json({
       success: true,
-      message: 'Código enviado via WhatsApp.',
+      message: t(req.locale, 'common.messages.account.whatsappCodeSent'),
       expiresAt,
       phone: normalizedPhone,
     });
   } catch (error) {
     console.error('Error requesting WhatsApp link:', error);
-    res.status(500).json({ error: 'Erro ao solicitar vinculação do WhatsApp' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.account.whatsappLinkRequestFailed');
   }
 });
 
@@ -785,12 +804,12 @@ router.post('/whatsapp-link/verify', authenticateToken, async (req: Request, res
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'Usuário não autenticado' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
     const providedCode = String(req.body?.code || '').replace(/\D/g, '').slice(0, 6);
     if (providedCode.length !== 6) {
-      res.status(400).json({ error: 'Código inválido' });
+      sendError(res, req, 400, 'INVALID_CODE', 'errors.account.invalidCode');
       return;
     }
 
@@ -819,7 +838,7 @@ router.post('/whatsapp-link/verify', authenticateToken, async (req: Request, res
     }
 
     if (!user) {
-      res.status(404).json({ error: 'Usuário não encontrado' });
+      sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
       return;
     }
 
@@ -829,18 +848,18 @@ router.post('/whatsapp-link/verify', authenticateToken, async (req: Request, res
       user.pending_whatsapp_phone || (!user.whatsapp_verified ? user.whatsapp_phone : null) || null;
 
     if (!pendingPhone || !user.whatsapp_link_code || !user.whatsapp_link_code_expires_at) {
-      res.status(400).json({ error: 'Nenhuma solicitação de vinculação pendente' });
+      sendError(res, req, 400, 'NO_PENDING_LINK', 'errors.account.noPendingWhatsappLink');
       return;
     }
 
     const expiresAt = new Date(user.whatsapp_link_code_expires_at);
     if (Number.isNaN(expiresAt.getTime()) || expiresAt < new Date()) {
-      res.status(400).json({ error: 'Código expirado. Solicite um novo código.' });
+      sendError(res, req, 400, 'CODE_EXPIRED', 'errors.account.codeExpired');
       return;
     }
 
     if (providedCode !== String(user.whatsapp_link_code)) {
-      res.status(400).json({ error: 'Código inválido' });
+      sendError(res, req, 400, 'INVALID_CODE', 'errors.account.invalidCode');
       return;
     }
 
@@ -884,7 +903,7 @@ router.post('/whatsapp-link/verify', authenticateToken, async (req: Request, res
       const errorMessage = String(error?.message || '');
       if (error?.code === '23505' || errorMessage.includes('UNIQUE constraint failed')) {
         // Someone else verified this number in the meantime.
-        res.status(409).json({ error: 'Este número já está vinculado a outra conta.' });
+        sendError(res, req, 409, 'PHONE_TAKEN', 'errors.account.whatsappNumberTaken');
         return;
       }
       throw error;
@@ -892,12 +911,12 @@ router.post('/whatsapp-link/verify', authenticateToken, async (req: Request, res
 
     res.json({
       success: true,
-      message: 'WhatsApp vinculado com sucesso.',
+      message: t(req.locale, 'common.messages.account.whatsappLinked'),
       phone: pendingPhone,
     });
   } catch (error) {
     console.error('Error verifying WhatsApp link:', error);
-    res.status(500).json({ error: 'Erro ao verificar código de vinculação' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.account.whatsappVerifyFailed');
   }
 });
 
@@ -909,7 +928,7 @@ router.delete('/whatsapp-link', authenticateToken, async (req: Request, res: Res
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'Usuário não autenticado' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -937,7 +956,7 @@ router.delete('/whatsapp-link', authenticateToken, async (req: Request, res: Res
     }
 
     if (!existing) {
-      res.status(404).json({ error: 'Usuário não encontrado' });
+      sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
       return;
     }
 
@@ -946,7 +965,7 @@ router.delete('/whatsapp-link', authenticateToken, async (req: Request, res: Res
       (Boolean(existing.email_verified) || existing.auth_provider === 'google');
     if (!emailReady) {
       res.status(400).json({
-        error: 'Confirme um email em Meu perfil antes de desconectar o WhatsApp.',
+        error: t(req.locale, 'errors.account.confirmEmailBeforeWhatsappDisconnect'),
         code: 'EMAIL_REQUIRED',
       });
       return;
@@ -986,12 +1005,12 @@ router.delete('/whatsapp-link', authenticateToken, async (req: Request, res: Res
 
     res.json({
       success: true,
-      message: 'Vinculação do WhatsApp removida.',
+      message: t(req.locale, 'common.messages.account.whatsappUnlinked'),
       user: toPublicUser(updatedUser),
     });
   } catch (error) {
     console.error('Error unlinking WhatsApp:', error);
-    res.status(500).json({ error: 'Erro ao remover vinculação do WhatsApp' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.account.whatsappUnlinkFailed');
   }
 });
 
@@ -1003,7 +1022,7 @@ router.get('/memory-profile', authenticateToken, async (req: Request, res: Respo
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'Usuário não autenticado' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -1052,7 +1071,7 @@ router.get('/memory-profile', authenticateToken, async (req: Request, res: Respo
     });
   } catch (error) {
     console.error('Error fetching memory profile:', error);
-    res.status(500).json({ error: 'Erro ao carregar memória compartilhada' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.account.memoryLoadFailed');
   }
 });
 
@@ -1064,21 +1083,21 @@ router.put('/memory-profile', authenticateToken, async (req: Request, res: Respo
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'Usuário não autenticado' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     const memoryTextRaw = req.body?.memoryText;
     if (typeof memoryTextRaw !== 'string') {
-      res.status(400).json({ error: 'memoryText deve ser um texto' });
+      sendError(res, req, 400, 'INVALID_MEMORY', 'errors.account.memoryTextMustBeString');
       return;
     }
 
     const memoryText = memoryTextRaw.trim();
     if (memoryText.length > MAX_MEMORY_TEXT_LENGTH) {
-      res
-        .status(400)
-        .json({ error: `A memória deve ter no máximo ${MAX_MEMORY_TEXT_LENGTH} caracteres` });
+      sendError(res, req, 400, 'MEMORY_TOO_LONG', 'errors.account.memoryTooLong', {
+        max: MAX_MEMORY_TEXT_LENGTH,
+      });
       return;
     }
 
@@ -1140,7 +1159,7 @@ router.put('/memory-profile', authenticateToken, async (req: Request, res: Respo
 
     res.json({
       success: true,
-      message: 'Memória atualizada com sucesso',
+      message: t(req.locale, 'common.messages.account.memoryUpdated'),
       profile: {
         memoryText,
         source: 'manual',
@@ -1151,7 +1170,7 @@ router.put('/memory-profile', authenticateToken, async (req: Request, res: Respo
     });
   } catch (error) {
     console.error('Error updating memory profile:', error);
-    res.status(500).json({ error: 'Erro ao atualizar memória compartilhada' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.account.memoryUpdateFailed');
   }
 });
 
@@ -1163,7 +1182,7 @@ router.get('/timezone', authenticateToken, async (req: Request, res: Response) =
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'Usuário não autenticado' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -1182,7 +1201,7 @@ router.get('/timezone', authenticateToken, async (req: Request, res: Response) =
     res.json({ timezone });
   } catch (error) {
     console.error('Error fetching timezone:', error);
-    res.status(500).json({ error: 'Erro ao carregar fuso horário' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.account.timezoneLoadFailed');
   }
 });
 
@@ -1194,13 +1213,13 @@ router.put('/timezone', authenticateToken, async (req: Request, res: Response) =
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'Usuário não autenticado' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     const { timezone } = req.body as { timezone?: string };
     if (!timezone || typeof timezone !== 'string') {
-      res.status(400).json({ error: 'timezone é obrigatório' });
+      sendError(res, req, 400, 'TIMEZONE_REQUIRED', 'errors.account.timezoneRequired');
       return;
     }
 
@@ -1208,7 +1227,7 @@ router.put('/timezone', authenticateToken, async (req: Request, res: Response) =
     try {
       Intl.DateTimeFormat(undefined, { timeZone: timezone });
     } catch {
-      res.status(400).json({ error: 'Fuso horário inválido' });
+      sendError(res, req, 400, 'INVALID_TIMEZONE', 'errors.account.invalidTimezone');
       return;
     }
 
@@ -1223,7 +1242,39 @@ router.put('/timezone', authenticateToken, async (req: Request, res: Response) =
     res.json({ success: true, timezone });
   } catch (error) {
     console.error('Error updating timezone:', error);
-    res.status(500).json({ error: 'Erro ao atualizar fuso horário' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.account.timezoneUpdateFailed');
+  }
+});
+
+/**
+ * PATCH /api/users/locale  { locale: 'pt-BR' | 'en-US' }
+ * Saves the user's language (docs/decisions/0005-i18n.md) for e-mails,
+ * WhatsApp, reminders and AI replies. Returns { locale }.
+ */
+router.patch('/locale', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) {
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
+      return;
+    }
+
+    const { locale } = (req.body ?? {}) as { locale?: unknown };
+    if (!isLocale(locale)) {
+      sendError(res, req, 400, 'INVALID_LOCALE', 'errors.invalidLocale');
+      return;
+    }
+
+    await saveUserLocale(userId, locale);
+    // The new language applies to this response's messages too.
+    if (req.localeSource !== 'header') {
+      req.locale = locale;
+      req.localeSource = 'user';
+    }
+    res.json({ locale });
+  } catch (error) {
+    console.error('Error updating locale:', error);
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 });
 
@@ -1237,20 +1288,20 @@ router.get('/daily-summary', authenticateToken, async (req: Request, res: Respon
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'Usuário não autenticado' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     const settings = await getDailySummarySettings(userId);
     if (!settings) {
-      res.status(404).json({ error: 'Usuário não encontrado' });
+      sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
       return;
     }
 
     res.json(settings);
   } catch (error) {
     console.error('Error fetching daily summary settings:', error);
-    res.status(500).json({ error: 'Erro ao carregar o Resumo do Dia' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.account.dailySummaryLoadFailed');
   }
 });
 
@@ -1262,7 +1313,7 @@ router.put('/daily-summary', authenticateToken, async (req: Request, res: Respon
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'Usuário não autenticado' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -1271,7 +1322,7 @@ router.put('/daily-summary', authenticateToken, async (req: Request, res: Respon
 
     if (enabled !== undefined) {
       if (typeof enabled !== 'boolean') {
-        res.status(400).json({ error: 'enabled deve ser true ou false' });
+        sendError(res, req, 400, 'INVALID_ENABLED', 'errors.account.enabledMustBeBoolean');
         return;
       }
       patch.enabled = enabled;
@@ -1280,27 +1331,27 @@ router.put('/daily-summary', authenticateToken, async (req: Request, res: Respon
     if (sendTime !== undefined) {
       const normalized = parseDailySummaryTime(sendTime);
       if (!normalized) {
-        res.status(400).json({ error: 'Horário inválido. Use o formato HH:MM.' });
+        sendError(res, req, 400, 'INVALID_TIME', 'errors.account.invalidTime');
         return;
       }
       patch.sendTime = normalized;
     }
 
     if (patch.enabled === undefined && patch.sendTime === undefined) {
-      res.status(400).json({ error: 'Informe enabled e/ou sendTime' });
+      sendError(res, req, 400, 'NO_CHANGES', 'errors.account.enabledOrSendTimeRequired');
       return;
     }
 
     const settings = await updateDailySummarySettings(userId, patch);
     if (!settings) {
-      res.status(404).json({ error: 'Usuário não encontrado' });
+      sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
       return;
     }
 
     res.json({ success: true, ...settings });
   } catch (error) {
     console.error('Error updating daily summary settings:', error);
-    res.status(500).json({ error: 'Erro ao atualizar o Resumo do Dia' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.account.dailySummaryUpdateFailed');
   }
 });
 
@@ -1313,20 +1364,20 @@ router.get('/weekly-planning', authenticateToken, async (req: Request, res: Resp
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'Usuário não autenticado' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     const settings = await getWeeklyPlanningSettings(userId);
     if (!settings) {
-      res.status(404).json({ error: 'Usuário não encontrado' });
+      sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
       return;
     }
 
     res.json(settings);
   } catch (error) {
     console.error('Error fetching weekly planning settings:', error);
-    res.status(500).json({ error: 'Erro ao carregar o Planejamento Semanal' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.account.weeklyPlanningLoadFailed');
   }
 });
 
@@ -1338,7 +1389,7 @@ router.put('/weekly-planning', authenticateToken, async (req: Request, res: Resp
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'Usuário não autenticado' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -1347,7 +1398,7 @@ router.put('/weekly-planning', authenticateToken, async (req: Request, res: Resp
 
     if (enabled !== undefined) {
       if (typeof enabled !== 'boolean') {
-        res.status(400).json({ error: 'enabled deve ser true ou false' });
+        sendError(res, req, 400, 'INVALID_ENABLED', 'errors.account.enabledMustBeBoolean');
         return;
       }
       patch.enabled = enabled;
@@ -1356,27 +1407,27 @@ router.put('/weekly-planning', authenticateToken, async (req: Request, res: Resp
     if (sendTime !== undefined) {
       const normalized = parseWeeklyPlanningTime(sendTime);
       if (!normalized) {
-        res.status(400).json({ error: 'Horário inválido. Use o formato HH:MM.' });
+        sendError(res, req, 400, 'INVALID_TIME', 'errors.account.invalidTime');
         return;
       }
       patch.sendTime = normalized;
     }
 
     if (patch.enabled === undefined && patch.sendTime === undefined) {
-      res.status(400).json({ error: 'Informe enabled e/ou sendTime' });
+      sendError(res, req, 400, 'NO_CHANGES', 'errors.account.enabledOrSendTimeRequired');
       return;
     }
 
     const settings = await updateWeeklyPlanningSettings(userId, patch);
     if (!settings) {
-      res.status(404).json({ error: 'Usuário não encontrado' });
+      sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
       return;
     }
 
     res.json({ success: true, ...settings });
   } catch (error) {
     console.error('Error updating weekly planning settings:', error);
-    res.status(500).json({ error: 'Erro ao atualizar o Planejamento Semanal' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.account.weeklyPlanningUpdateFailed');
   }
 });
 
@@ -1390,13 +1441,13 @@ router.put('/overdue-recap', authenticateToken, async (req: Request, res: Respon
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'Usuário não autenticado' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     const { enabled } = (req.body ?? {}) as { enabled?: unknown };
     if (typeof enabled !== 'boolean') {
-      res.status(400).json({ error: 'enabled deve ser true ou false' });
+      sendError(res, req, 400, 'INVALID_ENABLED', 'errors.account.enabledMustBeBoolean');
       return;
     }
 
@@ -1417,14 +1468,14 @@ router.put('/overdue-recap', authenticateToken, async (req: Request, res: Respon
     }
 
     if (updated === 0) {
-      res.status(404).json({ error: 'Usuário não encontrado' });
+      sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
       return;
     }
 
     res.json({ success: true, enabled });
   } catch (error) {
     console.error('Error updating overdue recap setting:', error);
-    res.status(500).json({ error: 'Erro ao salvar o Recap de tarefas vencidas' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.account.overdueRecapSaveFailed');
   }
 });
 
@@ -1441,7 +1492,7 @@ router.delete('/me', authenticateToken, async (req: Request, res: Response) => {
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'Usuário não autenticado' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -1574,10 +1625,10 @@ router.delete('/me', authenticateToken, async (req: Request, res: Response) => {
     }
 
     console.log(`🗑️ Account deleted for user ${userId}`);
-    res.json({ success: true, message: 'Conta deletada com sucesso' });
+    res.json({ success: true, message: t(req.locale, 'common.messages.account.accountDeleted') });
   } catch (error) {
     console.error('Error deleting account:', error);
-    res.status(500).json({ error: 'Erro ao deletar conta' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.account.deleteAccountFailed');
   }
 });
 

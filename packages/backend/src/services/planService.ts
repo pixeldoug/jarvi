@@ -11,6 +11,7 @@
  */
 import { getDatabase, getPool, isPostgreSQL } from '../database';
 import { syncSubscriptionFromStripe } from './stripeService';
+import { DEFAULT_LOCALE, t, type Locale } from '../i18n';
 
 export type Plan = 'free' | 'pro';
 
@@ -181,31 +182,21 @@ export async function recordFreeUsage(userId: string, kind: UsageKind, amount = 
 // Errors the API answers with (the web and the apps open the upgrade dialog)
 // ---------------------------------------------------------------------------
 
-export function planLimitBody(kind: UsageKind, check: Pick<QuotaCheck, 'used' | 'limit'>) {
+export function planLimitBody(
+  kind: UsageKind,
+  check: Pick<QuotaCheck, 'used' | 'limit'>,
+  locale: Locale = DEFAULT_LOCALE,
+) {
   return {
     error: 'plan_limit_reached',
     kind,
     used: check.used,
     limit: check.limit,
     resetsAt: usageResetsAt(),
-    message: limitMessage(kind),
+    message: t(locale, `errors.plans.limit_${kind}`, { limit: FREE_LIMITS[kind] }),
   };
 }
 
-export function proRequiredBody(feature: ProFeature) {
-  return { error: 'pro_required', feature, message: 'Este recurso é do plano Pro.' };
-}
-
-function limitMessage(kind: UsageKind): string {
-  const limit = FREE_LIMITS[kind];
-  switch (kind) {
-    case 'task':
-      return `O plano Grátis permite ${limit} tarefas novas por mês.`;
-    case 'note':
-      return `O plano Grátis permite ${limit} notas novas por mês.`;
-    case 'recording':
-      return `O plano Grátis permite ${limit} gravações por mês.`;
-    case 'conversation':
-      return `O plano Grátis permite ${limit} conversas com a Jarvi por mês.`;
-  }
+export function proRequiredBody(feature: ProFeature, locale: Locale = DEFAULT_LOCALE) {
+  return { error: 'pro_required', feature, message: t(locale, 'errors.plans.proRequired') };
 }

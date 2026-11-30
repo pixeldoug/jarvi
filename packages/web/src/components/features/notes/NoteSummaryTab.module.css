@@ -50,7 +50,8 @@
    it opens the task (see SummaryEditor). The item row is a flex row, so the
    marker sits at its end, on the first line. */
 .editor :global(.ProseMirror ul[data-type="taskList"] > li[data-task-id])::after {
-  content: 'Tarefa';
+  /* Label set by SummaryEditor in the UI language (fallback: pt-BR) */
+  content: var(--note-task-marker-label, 'Tarefa');
   flex: 0 0 auto;
   align-self: flex-start;
   margin-top: var(--sizes-05);

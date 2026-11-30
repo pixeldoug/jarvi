@@ -38,6 +38,7 @@ import {
 import { captureProductEvent } from '../../../lib/productAnalytics';
 import type { TasksNavigationState } from '../../layout/Sidebar';
 import { toast } from '../../ui/Sonner';
+import { i18n } from '../../../i18n';
 import type { SummaryNextStepsState } from './NoteSummaryTab';
 import {
   diffLinkedCheckedItems,
@@ -60,14 +61,9 @@ export type ExistingTask = NoteTaskMatch['task'];
 
 /** "3 tarefas sincronizadas", saying when some were already in the list. */
 function syncedMessage(created: number, linked: number): string {
-  if (created === 0) {
-    return linked === 1
-      ? 'Passo ligado à tarefa que você já tinha'
-      : `${linked} passos ligados às tarefas que você já tinha`;
-  }
-  const total = created + linked;
-  const synced = total === 1 ? '1 tarefa sincronizada' : `${total} tarefas sincronizadas`;
-  return linked === 0 ? synced : `${synced} (${linked} já ${linked === 1 ? 'existia' : 'existiam'})`;
+  if (created === 0) return i18n.t('notes:tasksSync.linkedOnly', { count: linked });
+  const synced = i18n.t('notes:tasksSync.synced', { count: created + linked });
+  return linked === 0 ? synced : i18n.t('notes:tasksSync.syncedWithExisting', { synced, count: linked });
 }
 
 function nextStepsState(items: SummaryTaskItem[]): SummaryNextStepsState {
@@ -327,16 +323,12 @@ export function useSummaryTasks({
       toast.success(syncedMessage(createdCount, linkedCount), {
         hasButton: true,
         duration: 6000,
-        action: { label: 'Ver', onClick: () => navigate('/tasks') },
+        action: { label: i18n.t('notes:toast.view'), onClick: () => navigate('/tasks') },
       });
     }
-    if (failed) toast.error('Não foi possível criar as tarefas.');
+    if (failed) toast.error(i18n.t('notes:tasksSync.failed'));
     else if (skipped > 0) {
-      toast.error(
-        skipped === 1
-          ? 'Um passo mudou e não virou tarefa. Atualize a página e tente de novo.'
-          : `${skipped} passos mudaram e não viraram tarefas. Atualize a página e tente de novo.`,
-      );
+      toast.error(i18n.t('notes:tasksSync.skipped', { count: skipped }));
     }
     // Kept open for a retry only when nothing was linked.
     if (!failed || links.length > 0) setDialogItems(null);
@@ -366,11 +358,11 @@ export function useSummaryTasks({
         setEditorEpoch((epoch) => epoch + 1);
       }
       if (result.status === 'resolved') captureProductEvent('note_step_reviewed', { decision });
-      else toast.info('Esse passo já foi revisado.');
+      else toast.info(i18n.t('notes:stepReview.alreadyReviewed'));
       setReviewing(null);
     } catch (error) {
       console.error('Failed to save the step review:', error);
-      toast.error('Não foi possível salvar sua escolha.');
+      toast.error(i18n.t('notes:stepReview.saveFailed'));
     } finally {
       setResolving(null);
     }

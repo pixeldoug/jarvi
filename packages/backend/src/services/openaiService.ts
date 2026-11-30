@@ -3,6 +3,7 @@ import OpenAI from 'openai';
 import { PostHogOpenAI } from '@posthog/ai/openai';
 import { toFile } from 'openai/uploads';
 import { getPostHogClient, isEvalAnalyticsDistinctId } from './posthogService';
+import { DEFAULT_LOCALE, getUserLocale, localeLanguage, t, type Locale } from '../i18n';
 import { capitalizeTaskTitle } from '../utils/taskTitle';
 import { decideNextQuestion, type TriadPolicy } from './agent/core/nextQuestion';
 import {
@@ -24,6 +25,20 @@ export interface ExtractedTask {
   is_task: boolean;
 }
 
+// Every prompt below has a pt-BR version (the original, kept byte-identical so
+// its prompt cache keeps working) and an en-US one. `promptFor` picks it.
+const promptFor = (locale: Locale | undefined, ptBR: string, enUS: string): string =>
+  locale === 'en-US' ? enUS : ptBR;
+
+/**
+ * The locale a call runs in: the one the caller passed, else the user's
+ * stored one (`users.locale`) when the caller only knows the user, else pt-BR.
+ */
+const resolveCallLocale = async (
+  locale: Locale | undefined,
+  userId: string | undefined,
+): Promise<Locale> => locale ?? (userId ? await getUserLocale(userId) : DEFAULT_LOCALE);
+
 const TASK_SYSTEM_PROMPT = `Você é um assistente que extrai tarefas em português.
 Retorne sempre JSON válido com os campos:
 {
@@ -41,6 +56,23 @@ Regras:
 - Se não parecer tarefa, retorne is_task = false
 - Nunca inclua markdown nem texto fora do JSON`;
 
+const TASK_SYSTEM_PROMPT_EN = `You extract tasks and write them in US English.
+Always return valid JSON with the fields:
+{
+  "title": "string",
+  "description": "string | null",
+  "priority": "low | medium | high | null",
+  "due_date": "ISO 8601 string | null",
+  "time": "HH:MM | null",
+  "category": "string | null",
+  "is_task": boolean
+}
+
+Rules:
+- title short and to the point (required when is_task = true)
+- If it doesn't look like a task, return is_task = false
+- Never include markdown or text outside the JSON`;
+
 const MEMORY_UPDATE_SYSTEM_PROMPT = `Você mantém o perfil de memória de um usuário.
 Analise a mensagem e verifique se contém informação pessoal nova:
 nomes de pessoas ou animais, relacionamentos, localização, preferências, hábitos, eventos, datas importantes, contexto profissional ou pessoal.
@@ -52,13 +84,24 @@ Se has_new_info = true: updated_memory deve conter a memória completa atualizad
 Se has_new_info = false: updated_memory = null.
 Nunca inclua markdown nem texto fora do JSON.`;
 
+const MEMORY_UPDATE_SYSTEM_PROMPT_EN = `You maintain a user's memory profile.
+Read the message and check whether it has new personal information:
+names of people or pets, relationships, location, preferences, habits, events, important dates, work or personal context.
+
+Always return valid JSON:
+{ "has_new_info": boolean, "updated_memory": "string | null" }
+
+If has_new_info = true: updated_memory must hold the complete updated memory, merging the previous one with the new information. Write in the third person, in US English.
+If has_new_info = false: updated_memory = null.
+Never include markdown or text outside the JSON.`;
+
 /**
  * Manually-versioned identifier for the onboarding prompts in this file,
  * attached to their AI traces so a copy change can be segmented in PostHog.
  * Bump it whenever an onboarding prompt or the deterministic follow-up copy
  * below changes.
  */
-export const ONBOARDING_PROMPT_VERSION = '2026-08-22.1';
+export const ONBOARDING_PROMPT_VERSION = '2026-11-03.1';
 
 // Same wrapper-with-fallback pattern as runAgent.ts and core/memory.ts: when
 // PostHog is configured these calls emit $ai_generation events (tagged with
@@ -160,7 +203,11 @@ const isValidDateParts = (year: number, month: number, day: number): boolean => 
 const toDateOnlyString = (year: number, month: number, day: number): string =>
   `${year}-${toTwoDigits(month)}-${toTwoDigits(day)}`;
 
-const normalizeDueDate = (rawDueDate: string | null): string | null => {
+/**
+ * Model output → YYYY-MM-DD. A slashed date is day-first for pt-BR
+ * ("05/06/2026" = June 5) and month-first for en-US ("05/06/2026" = May 6).
+ */
+const normalizeDueDate = (rawDueDate: string | null, locale: Locale = DEFAULT_LOCALE): string | null => {
   if (!rawDueDate) return null;
 
   const normalized = rawDueDate.trim();
@@ -179,8 +226,9 @@ const normalizeDueDate = (rawDueDate: string | null): string | null => {
 
   const brDateMatch = normalized.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
   if (brDateMatch) {
-    const dayNumber = Number(brDateMatch[1]);
-    const monthNumber = Number(brDateMatch[2]);
+    const monthFirst = locale === 'en-US';
+    const dayNumber = Number(monthFirst ? brDateMatch[2] : brDateMatch[1]);
+    const monthNumber = Number(monthFirst ? brDateMatch[1] : brDateMatch[2]);
     const rawYear = Number(brDateMatch[3]);
     const yearNumber = brDateMatch[3].length === 2 ? 2000 + rawYear : rawYear;
     if (isValidDateParts(yearNumber, monthNumber, dayNumber)) {
@@ -222,9 +270,71 @@ const monthNameMap: Record<string, number> = {
   dezembro: 12,
 };
 
-const extractDueDateFromNormalizedText = (normalizedText: string): string | null => {
+const englishMonthMap: Record<string, number> = {
+  january: 1, jan: 1,
+  february: 2, feb: 2,
+  march: 3, mar: 3,
+  april: 4, apr: 4,
+  may: 5,
+  june: 6, jun: 6,
+  july: 7, jul: 7,
+  august: 8, aug: 8,
+  september: 9, sep: 9, sept: 9,
+  october: 10, oct: 10,
+  november: 11, nov: 11,
+  december: 12, dec: 12,
+};
+
+const ENGLISH_MONTH_WORDS = Object.keys(englishMonthMap).join('|');
+
+/** English relative days and "May 5" / "5 May" / "May 5th, 2027". Numeric dates are month-first. */
+const extractEnglishDueDate = (trimmed: string): string | null => {
+  if (/\bday after tomorrow\b/.test(trimmed)) return plusDaysAsDateOnly(2);
+  if (/\btomorrow\b/.test(trimmed)) return plusDaysAsDateOnly(1);
+  if (/\btoday\b|\btonight\b/.test(trimmed)) return plusDaysAsDateOnly(0);
+
+  const fullDateMatch = trimmed.match(/\b(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})\b/);
+  if (fullDateMatch) {
+    const month = Number(fullDateMatch[1]);
+    const day = Number(fullDateMatch[2]);
+    const yearRaw = Number(fullDateMatch[3]);
+    const year = fullDateMatch[3].length === 2 ? 2000 + yearRaw : yearRaw;
+    if (isValidDateParts(year, month, day)) return toDateOnlyString(year, month, day);
+  }
+
+  const monthDay = new RegExp(
+    `\\b(${ENGLISH_MONTH_WORDS})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?\\b`,
+  ).exec(trimmed);
+  const dayMonth = monthDay
+    ? null
+    : new RegExp(
+        `\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${ENGLISH_MONTH_WORDS})\\b(?:,?\\s+(\\d{4}))?`,
+      ).exec(trimmed);
+  const parts = monthDay
+    ? { month: englishMonthMap[monthDay[1]], day: Number(monthDay[2]), year: monthDay[3] }
+    : dayMonth
+      ? { month: englishMonthMap[dayMonth[2]], day: Number(dayMonth[1]), year: dayMonth[3] }
+      : null;
+  if (parts?.month) {
+    const year = parts.year ? Number(parts.year) : new Date().getFullYear();
+    if (isValidDateParts(year, parts.month, parts.day)) return toDateOnlyString(year, parts.month, parts.day);
+  }
+  return null;
+};
+
+const extractDueDateFromNormalizedText = (
+  normalizedText: string,
+  locale: Locale = DEFAULT_LOCALE,
+): string | null => {
   const trimmed = normalizedText.trim();
   if (!trimmed) return null;
+  if (locale === 'en-US') {
+    const english = extractEnglishDueDate(trimmed);
+    if (english) return english;
+    // Portuguese words still count ("amanhã", "dia 5 de maio"), but a numeric
+    // date was already read month-first above.
+    if (/\b\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}\b/.test(trimmed)) return null;
+  }
 
   if (/\bdepois de amanha\b/.test(trimmed)) {
     return plusDaysAsDateOnly(2);
@@ -264,27 +374,46 @@ const extractDueDateFromNormalizedText = (normalizedText: string): string | null
   return null;
 };
 
-const isDateOnlyInstruction = (normalizedText: string): boolean =>
+const isDateOnlyInstruction = (normalizedText: string, locale: Locale): boolean =>
   /^(hoje|amanha|depois de amanha)$/.test(normalizedText) ||
+  (locale === 'en-US' && /^(today|tonight|tomorrow|(the )?day after tomorrow)$/.test(normalizedText)) ||
   /^dia\s+\d{1,2}(?:\s+de\s+[a-z]+(?:\s+de\s+\d{4})?)?$/.test(normalizedText) ||
   /^\d{1,2}[\/\-]\d{1,2}(?:[\/\-]\d{2,4})?$/.test(normalizedText);
 
-const hasDirectDateInstructionPattern = (normalizedText: string): boolean =>
+const hasDirectDateInstructionPattern = (normalizedText: string, locale: Locale): boolean =>
   /\b(pra|para)\s+(hoje|amanha|depois de amanha)\b/.test(normalizedText) ||
   /\b(pra|para)\s+dia\s+\d{1,2}(?:\s+de\s+[a-z]+(?:\s+de\s+\d{4})?)?\b/.test(normalizedText) ||
-  /\b(pra|para)\s+\d{1,2}[\/\-]\d{1,2}(?:[\/\-]\d{2,4})?\b/.test(normalizedText);
+  /\b(pra|para)\s+\d{1,2}[\/\-]\d{1,2}(?:[\/\-]\d{2,4})?\b/.test(normalizedText) ||
+  (locale === 'en-US' && hasEnglishDateInstructionPattern(normalizedText));
 
-const isInstructionLikeText = (normalizedText: string): boolean => {
-  if (isDateOnlyInstruction(normalizedText) || hasDirectDateInstructionPattern(normalizedText)) {
+const hasEnglishDateInstructionPattern = (normalizedText: string): boolean =>
+  /\b(for|by|on|due)\s+(today|tonight|tomorrow|the day after tomorrow)\b/.test(normalizedText) ||
+  new RegExp(`\\b(for|by|on|due)\\s+(${ENGLISH_MONTH_WORDS})\\.?\\s+\\d{1,2}\\b`).test(normalizedText) ||
+  /\b(for|by|on|due)\s+\d{1,2}[\/\-]\d{1,2}(?:[\/\-]\d{2,4})?\b/.test(normalizedText);
+
+const isInstructionLikeText = (normalizedText: string, locale: Locale): boolean => {
+  if (isDateOnlyInstruction(normalizedText, locale) || hasDirectDateInstructionPattern(normalizedText, locale)) {
     return true;
   }
 
-  return /\b(crie|criar|cria|coloque|coloca|ajuste|ajusta|mude|muda|altere|altera|lembre|lembra|agende|agenda|pagar|pague|faca|fazer|deixe|deixa|vencimento|vencer)\b/.test(
-    normalizedText
+  return (
+    /\b(crie|criar|cria|coloque|coloca|ajuste|ajusta|mude|muda|altere|altera|lembre|lembra|agende|agenda|pagar|pague|faca|fazer|deixe|deixa|vencimento|vencer)\b/.test(
+      normalizedText
+    ) ||
+    (locale === 'en-US' &&
+      /\b(create|add|put|set|change|move|remind|schedule|pay|do|make|due|deadline)\b/.test(normalizedText))
   );
 };
 
-export const extractExplicitDueDateFromText = (text: string): string | null => {
+/**
+ * The due date the user stated in an instruction line. Portuguese and English
+ * words are both read; a numeric date is day-first for pt-BR and month-first
+ * for en-US.
+ */
+export const extractExplicitDueDateFromText = (
+  text: string,
+  locale: Locale = DEFAULT_LOCALE,
+): string | null => {
   const normalizedText = normalizeToken(text);
   if (!normalizedText.trim()) return null;
 
@@ -295,16 +424,19 @@ export const extractExplicitDueDateFromText = (text: string): string | null => {
 
   for (let index = segments.length - 1; index >= 0; index -= 1) {
     const segment = segments[index];
-    if (!isInstructionLikeText(segment)) continue;
+    if (!isInstructionLikeText(segment, locale)) continue;
 
-    const dueDate = extractDueDateFromNormalizedText(segment);
+    const dueDate = extractDueDateFromNormalizedText(segment, locale);
     if (dueDate) return dueDate;
   }
 
   return null;
 };
 
-const normalizeExtractedTask = (input: Record<string, unknown>): ExtractedTask => {
+const normalizeExtractedTask = (
+  input: Record<string, unknown>,
+  locale: Locale = DEFAULT_LOCALE,
+): ExtractedTask => {
   const rawTitle = typeof input.title === 'string' ? input.title.trim() : '';
   const rawDescription = typeof input.description === 'string' ? input.description.trim() : null;
   const rawCategory = typeof input.category === 'string' ? input.category.trim() : null;
@@ -318,7 +450,7 @@ const normalizeExtractedTask = (input: Record<string, unknown>): ExtractedTask =
       ? rawPriority
       : null;
 
-  const due_date = normalizeDueDate(rawDueDate);
+  const due_date = normalizeDueDate(rawDueDate, locale);
   const time = rawTime && /^\d{2}:\d{2}$/.test(rawTime) ? rawTime : null;
   const title = rawTitle || '';
   const is_task = rawIsTask && title.length > 0;
@@ -364,10 +496,15 @@ export interface TranscribeAudioOptions {
    * that returns per-segment probabilities (verbose_json).
    */
   dropNoSpeech?: boolean;
-  /** ISO-639-1 language of the speech. Defaults to Portuguese. */
+  /** ISO-639-1 language of the speech; wins over `locale`. */
   language?: string;
   /** PostHog span for the call. Defaults to the Notas one. */
   span?: OpenAiSpan;
+  /**
+   * The speaker's language (the user's locale). Whisper is told the language
+   * so short clips are not misread as another one; pt-BR by default.
+   */
+  locale?: Locale;
 }
 
 /** Whisper segments at or above this no_speech_prob are treated as silence. */
@@ -386,7 +523,7 @@ export const transcribeAudio = async (
   const params = {
     file,
     model,
-    language: options.language || 'pt',
+    language: options.language || localeLanguage(options.locale ?? DEFAULT_LOCALE),
     ...(prompt ? { prompt } : {}),
     ...(options.telemetry
       ? buildPosthogParams(options.span ?? 'note_transcription', options.telemetry)
@@ -413,6 +550,8 @@ export const transcribeAudio = async (
 const NOTE_SUMMARY_MAX_COMPLETION_TOKENS = 8000;
 const NOTE_SUMMARY_CONCISE_RETRY =
   '\n\nSua resposta anterior passou do limite de tamanho. Seja mais conciso: no máximo 8 itens por seção.';
+const NOTE_SUMMARY_CONCISE_RETRY_EN =
+  '\n\nYour previous answer went over the size limit. Be more concise: at most 8 items per section.';
 
 /**
  * Notas: one JSON-mode completion for the note summary. The prompt and the
@@ -424,9 +563,11 @@ const NOTE_SUMMARY_CONCISE_RETRY =
 export const createNoteSummaryCompletion = async (
   messages: { system: string; user: string },
   telemetry?: AiTelemetryOptions,
+  locale?: Locale,
 ): Promise<Record<string, unknown>> => {
   const openai = getOpenAIClient();
   const model = getNoteSummaryModel();
+  const conciseRetry = promptFor(locale, NOTE_SUMMARY_CONCISE_RETRY, NOTE_SUMMARY_CONCISE_RETRY_EN);
 
   let finishReason: string | undefined;
   for (const concise of [false, true]) {
@@ -436,7 +577,7 @@ export const createNoteSummaryCompletion = async (
       messages: [
         {
           role: 'system',
-          content: concise ? `${messages.system}${NOTE_SUMMARY_CONCISE_RETRY}` : messages.system,
+          content: concise ? `${messages.system}${conciseRetry}` : messages.system,
         },
         { role: 'user', content: messages.user },
       ],
@@ -576,10 +717,38 @@ export const createWatchVoiceTaskCompletion = async (
 export interface ExtractionOptions {
   memoryContext?: string;
   timezone?: string;
+  /** Output language; without it, the user's stored locale when `userId` is known, else pt-BR. */
+  locale?: Locale;
 }
 
-const buildDateTimeString = (timezone?: string): string => {
+/**
+ * "Now" for the prompts. pt-BR keeps its historical "dd/mm/aaaa, HH:MM"; en-US
+ * gets an unambiguous "YYYY-MM-DD HH:MM (Weekday)" so the model never reads a
+ * day-first date as month-first.
+ */
+const buildDateTimeString = (timezone?: string, locale: Locale = DEFAULT_LOCALE): string => {
   const tz = timezone || 'America/Sao_Paulo';
+  if (locale === 'en-US') {
+    try {
+      const parts = Object.fromEntries(
+        new Intl.DateTimeFormat('en-US', {
+          timeZone: tz,
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          weekday: 'long',
+          hourCycle: 'h23',
+        })
+          .formatToParts(new Date())
+          .map((part) => [part.type, part.value]),
+      );
+      return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute} (${parts.weekday})`;
+    } catch {
+      return new Date().toISOString();
+    }
+  }
   try {
     return new Date().toLocaleString('pt-BR', {
       timeZone: tz,
@@ -595,27 +764,42 @@ const buildDateTimeString = (timezone?: string): string => {
   }
 };
 
+const memorySectionFor = (memoryContext: string | undefined, locale: Locale): string =>
+  memoryContext
+    ? promptFor(
+        locale,
+        `\nContexto sobre o usuário (use para enriquecer título e descrição):\n${memoryContext}`,
+        `\nContext about the user (use it to enrich the title and description):\n${memoryContext}`,
+      )
+    : '';
+
+const taskSystemPrompt = (memorySection: string, now: string, locale: Locale): string =>
+  promptFor(
+    locale,
+    `${TASK_SYSTEM_PROMPT}${memorySection}\nData/hora atual: ${now}`,
+    `${TASK_SYSTEM_PROMPT_EN}${memorySection}\nCurrent date/time: ${now}`,
+  );
+
 export const extractTaskFromText = async (
   text: string,
   options?: ExtractionOptions,
 ): Promise<ExtractedTask> => {
   const openai = getOpenAIClient();
-  const now = buildDateTimeString(options?.timezone);
-  const memorySection = options?.memoryContext
-    ? `\nContexto sobre o usuário (use para enriquecer título e descrição):\n${options.memoryContext}`
-    : '';
+  const locale = options?.locale ?? DEFAULT_LOCALE;
+  const now = buildDateTimeString(options?.timezone, locale);
+  const memorySection = memorySectionFor(options?.memoryContext, locale);
 
   const response = await openai.chat.completions.create({
     model: 'gpt-4o-mini',
     response_format: { type: 'json_object' },
     messages: [
-      { role: 'system', content: `${TASK_SYSTEM_PROMPT}${memorySection}\nData/hora atual: ${now}` },
+      { role: 'system', content: taskSystemPrompt(memorySection, now, locale) },
       { role: 'user', content: text },
     ],
     ...buildPosthogParams('task_extraction_text'),
   });
 
-  return normalizeExtractedTask(safeJsonParse(response.choices[0]?.message?.content));
+  return normalizeExtractedTask(safeJsonParse(response.choices[0]?.message?.content), locale);
 };
 
 export const extractTaskFromImage = async (
@@ -624,21 +808,23 @@ export const extractTaskFromImage = async (
   options?: ExtractionOptions,
 ): Promise<ExtractedTask> => {
   const openai = getOpenAIClient();
-  const now = buildDateTimeString(options?.timezone);
+  const locale = options?.locale ?? DEFAULT_LOCALE;
+  const now = buildDateTimeString(options?.timezone, locale);
   const base64Image = imageBuffer.toString('base64');
-  const memorySection = options?.memoryContext
-    ? `\nContexto sobre o usuário (use para enriquecer título e descrição):\n${options.memoryContext}`
-    : '';
+  const memorySection = memorySectionFor(options?.memoryContext, locale);
 
   const response = await openai.chat.completions.create({
     model: 'gpt-4o-mini',
     response_format: { type: 'json_object' },
     messages: [
-      { role: 'system', content: `${TASK_SYSTEM_PROMPT}${memorySection}\nData/hora atual: ${now}` },
+      { role: 'system', content: taskSystemPrompt(memorySection, now, locale) },
       {
         role: 'user',
         content: [
-          { type: 'text', text: 'Extraia uma tarefa a partir desta imagem.' },
+          {
+            type: 'text',
+            text: promptFor(locale, 'Extraia uma tarefa a partir desta imagem.', 'Extract a task from this image.'),
+          },
           {
             type: 'image_url',
             image_url: {
@@ -651,12 +837,20 @@ export const extractTaskFromImage = async (
     ...buildPosthogParams('task_extraction_image'),
   });
 
-  return normalizeExtractedTask(safeJsonParse(response.choices[0]?.message?.content));
+  return normalizeExtractedTask(safeJsonParse(response.choices[0]?.message?.content), locale);
 };
 
+const IMAGE_DESCRIPTION_PROMPT =
+  'Descreva o conteúdo desta imagem em português, de forma concisa (máximo 4 linhas). Transcreva TEXTUALMENTE qualquer texto identificável visível (nomes de música/produto/empresa, títulos, datas, valores, nomes de pessoas) — esses identificadores são essenciais para nomear a tarefa. Em seguida, aponte qualquer tarefa, compromisso, lembrete ou ação que o usuário possa querer registrar.';
+
+const IMAGE_DESCRIPTION_PROMPT_EN =
+  "Describe what's in this image in US English, concisely (4 lines max). Transcribe VERBATIM any readable text you can see (song/product/company names, titles, dates, amounts, people's names) — these identifiers are essential to name the task. Then point out any task, appointment, reminder or action the user may want to record.";
+
+/** A short description of an image for the agent, in the user's language (`locale`, pt-BR by default). */
 export const analyzeImageForChat = async (
   imageBuffer: Buffer,
   mimeType: string,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<string> => {
   const openai = getOpenAIClient();
   const base64Image = imageBuffer.toString('base64');
@@ -669,7 +863,7 @@ export const analyzeImageForChat = async (
         content: [
           {
             type: 'text',
-            text: 'Descreva o conteúdo desta imagem em português, de forma concisa (máximo 4 linhas). Transcreva TEXTUALMENTE qualquer texto identificável visível (nomes de música/produto/empresa, títulos, datas, valores, nomes de pessoas) — esses identificadores são essenciais para nomear a tarefa. Em seguida, aponte qualquer tarefa, compromisso, lembrete ou ação que o usuário possa querer registrar.',
+            text: promptFor(locale, IMAGE_DESCRIPTION_PROMPT, IMAGE_DESCRIPTION_PROMPT_EN),
           },
           {
             type: 'image_url',
@@ -682,22 +876,20 @@ export const analyzeImageForChat = async (
     ...buildPosthogParams('image_description'),
   });
 
-  return (
-    response.choices[0]?.message?.content?.trim() ||
-    'Imagem recebida (conteúdo não identificado).'
-  );
+  return response.choices[0]?.message?.content?.trim() || t(locale, 'ai.image.unidentified');
 };
 
 export const updateMemoryFromWhatsappText = async (
   messageText: string,
   existingMemory: string,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<string | null> => {
   if (!messageText.trim()) return null;
 
   const openai = getOpenAIClient();
 
   const userContent = JSON.stringify({
-    existing_memory: existingMemory || '(sem memória ainda)',
+    existing_memory: existingMemory || promptFor(locale, '(sem memória ainda)', '(no memory yet)'),
     whatsapp_message: messageText,
   });
 
@@ -705,7 +897,7 @@ export const updateMemoryFromWhatsappText = async (
     model: 'gpt-4o-mini',
     response_format: { type: 'json_object' },
     messages: [
-      { role: 'system', content: MEMORY_UPDATE_SYSTEM_PROMPT },
+      { role: 'system', content: promptFor(locale, MEMORY_UPDATE_SYSTEM_PROMPT, MEMORY_UPDATE_SYSTEM_PROMPT_EN) },
       { role: 'user', content: userContent },
     ],
     ...buildPosthogParams('memory_whatsapp'),
@@ -738,18 +930,37 @@ Regras:
 - Ignore saudações e texto que não for tarefa
 - Nunca inclua markdown nem texto fora do JSON`;
 
+const ONBOARDING_TASKS_PROMPT_EN = `You extract a new user's first tasks and write them in US English.
+Return valid JSON:
+{ "tasks": [ { "title": "string", "due_date": "YYYY-MM-DD | null", "time": "HH:MM | null" } ] }
+
+Rules:
+- Extract at most 16 concrete tasks (things the person needs to do)
+- title short and to the point, starting with a capital letter
+- due_date ONLY if the person wrote an explicit deadline (today, tomorrow, Friday, the 23rd, 8/23). Otherwise null.
+- time ONLY if they mentioned a time. Otherwise null. Use 24-hour HH:MM (3pm = 15:00).
+- NEVER make up a date, a time, "tomorrow" or 08:00. Booking/scheduling an appointment with no stated deadline = due_date and time null.
+- Ignore greetings and text that isn't a task
+- Never include markdown or text outside the JSON`;
+
 const HAS_EXPLICIT_WHEN =
   /\b(hoje|amanh[ãa]|depois de amanh[ãa]|segunda|ter[cç]a|quarta|quinta|sexta|s[áa]bado|domingo|semana que vem|pr[óo]xima semana|essa semana|este m[eê]s|fim do m[eê]s|dia\s+\d{1,2}|\d{1,2}\/\d{1,2}|\d{4}-\d{2}-\d{2}|às\s*\d|\d{1,2}h|\d{1,2}:\d{2})\b/i;
+
+/** English counterpart of HAS_EXPLICIT_WHEN (checked for en-US users only). */
+const HAS_EXPLICIT_WHEN_EN =
+  /\b(today|tonight|tomorrow|day after tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun|next week|this week|this month|end of (?:the )?month|this weekend|next month|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}|\d{1,2}(?:st|nd|rd|th)|\d{1,2}\/\d{1,2}|\d{4}-\d{2}-\d{2}|at\s+\d|\d{1,2}\s*(?:a\.?m\.?|p\.?m\.?)|\d{1,2}:\d{2}|noon|midnight)\b/i;
 
 const withoutInventedSchedule = (
   tasks: OnboardingExtractedTask[],
   sourceText: string,
+  locale: Locale = DEFAULT_LOCALE,
 ): OnboardingExtractedTask[] => {
   if (HAS_EXPLICIT_WHEN.test(sourceText)) return tasks;
+  if (locale === 'en-US' && HAS_EXPLICIT_WHEN_EN.test(sourceText)) return tasks;
   return tasks.map((task) => ({ ...task, due_date: null, time: null }));
 };
 
-const fallbackTasksFromText = (text: string): OnboardingExtractedTask[] => {
+const fallbackTasksFromText = (text: string, locale: Locale = DEFAULT_LOCALE): OnboardingExtractedTask[] => {
   const lines = text
     .split(/[\n;•\-\u2013]+/)
     .map((line) => line.replace(/^\d+[\.)]\s*/, '').trim())
@@ -757,7 +968,7 @@ const fallbackTasksFromText = (text: string): OnboardingExtractedTask[] => {
     .slice(0, 16);
 
   return lines.map((title) => ({
-    title: capitalizeTaskTitle(title.slice(0, 200)),
+    title: capitalizeTaskTitle(title.slice(0, 200), locale),
     due_date: null,
     time: null,
   }));
@@ -769,15 +980,23 @@ export const extractOnboardingTasks = async (
 ): Promise<OnboardingExtractedTask[]> => {
   const trimmed = text.trim();
   if (!trimmed) return [];
+  const locale = await resolveCallLocale(options?.locale, options?.userId);
 
   try {
     const openai = getOpenAIClient();
-    const now = buildDateTimeString(options?.timezone);
+    const now = buildDateTimeString(options?.timezone, locale);
     const response = await openai.chat.completions.create({
       model: 'gpt-4o-mini',
       response_format: { type: 'json_object' },
       messages: [
-        { role: 'system', content: `${ONBOARDING_TASKS_PROMPT}\nData/hora atual: ${now}` },
+        {
+          role: 'system',
+          content: promptFor(
+            locale,
+            `${ONBOARDING_TASKS_PROMPT}\nData/hora atual: ${now}`,
+            `${ONBOARDING_TASKS_PROMPT_EN}\nCurrent date/time: ${now}`,
+          ),
+        },
         { role: 'user', content: trimmed },
       ],
       ...buildPosthogParams('onboarding_task_extraction', options, {
@@ -792,23 +1011,23 @@ export const extractOnboardingTasks = async (
     for (const item of rawTasks) {
       if (!item || typeof item !== 'object') continue;
       const row = item as Record<string, unknown>;
-      const title = typeof row.title === 'string' ? capitalizeTaskTitle(row.title.trim()) : '';
+      const title = typeof row.title === 'string' ? capitalizeTaskTitle(row.title.trim(), locale) : '';
       if (!title) continue;
       const dueRaw = typeof row.due_date === 'string' ? row.due_date : null;
       const timeRaw = typeof row.time === 'string' ? row.time.trim() : '';
       tasks.push({
         title: title.slice(0, 200),
-        due_date: normalizeDueDate(dueRaw),
+        due_date: normalizeDueDate(dueRaw, locale),
         time: timeRaw.length >= 4 ? timeRaw.slice(0, 5) : null,
       });
       if (tasks.length >= 16) break;
     }
 
-    const resolved = tasks.length > 0 ? tasks : fallbackTasksFromText(trimmed);
-    return withoutInventedSchedule(resolved, trimmed);
+    const resolved = tasks.length > 0 ? tasks : fallbackTasksFromText(trimmed, locale);
+    return withoutInventedSchedule(resolved, trimmed, locale);
   } catch (error) {
     console.error('extractOnboardingTasks failed, using line fallback:', error);
-    return fallbackTasksFromText(trimmed);
+    return fallbackTasksFromText(trimmed, locale);
   }
 };
 
@@ -824,7 +1043,8 @@ export type OnboardingFollowUp = {
   settled?: boolean;
 };
 
-const READY_ACK = 'Tudo pronto, criei suas primeiras tarefas.';
+/** "Tudo pronto, criei suas primeiras tarefas." in the user's language. */
+const readyAck = (locale: Locale): string => t(locale, 'ai.onboarding.readyAck');
 
 type OnboardingTask = { id?: string; title: string; dueDate?: string | null; time?: string | null };
 
@@ -895,6 +1115,7 @@ const buildFollowUpForTask = (
   tasks: OnboardingTask[],
   startIndex: number,
   policy: TriadPolicy,
+  locale: Locale,
 ): OnboardingFollowUp => {
   for (let offset = 0; offset < tasks.length; offset++) {
     const task = tasks[(startIndex + offset) % tasks.length];
@@ -907,11 +1128,12 @@ const buildFollowUpForTask = (
         remindersCount: 0,
         skips: [],
       },
-      policy,
+      // The question and its chips in the user's language.
+      { ...policy, locale: policy.locale ?? locale },
     );
     if (question) {
       return {
-        ack: READY_ACK,
+        ack: readyAck(locale),
         question: question.text,
         choices: question.choices,
         taskTitle: task.title,
@@ -920,7 +1142,7 @@ const buildFollowUpForTask = (
       };
     }
   }
-  return { ack: READY_ACK, question: '', choices: [], settled: true };
+  return { ack: readyAck(locale), question: '', choices: [], settled: true };
 };
 
 /**
@@ -931,15 +1153,16 @@ const buildFollowUpForTask = (
 export const composeOnboardingFollowUp = async (
   tasks: OnboardingTask[],
   rawText: string,
-  options?: AiTelemetryOptions,
+  options?: AiTelemetryOptions & { locale?: Locale },
   policy: TriadPolicy = { canRemind: false },
 ): Promise<OnboardingFollowUp> => {
+  const locale = await resolveCallLocale(options?.locale, options?.userId);
   if (tasks.length === 0) {
-    return { ack: READY_ACK, question: '', choices: [], settled: true };
+    return { ack: readyAck(locale), question: '', choices: [], settled: true };
   }
 
   const startIndex = tasks.length === 1 ? 0 : await pickStartingTaskIndex(tasks, rawText, options);
-  return buildFollowUpForTask(tasks, startIndex, policy);
+  return buildFollowUpForTask(tasks, startIndex, policy, locale);
 };
 
 // `updateTaskFromFollowUp` was removed as part of the unified agent

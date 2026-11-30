@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Trans, useTranslation } from 'react-i18next';
 import { Button, Loading } from '../../components/ui';
 import { useAuth } from '../../contexts/AuthContext';
 import styles from './OAuthConsent.module.css';
@@ -9,6 +10,7 @@ const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
 export function OAuthConsentPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
+  const { t } = useTranslation('auth');
   const { token, user, isLoading } = useAuth();
   const [pending, setPending] = useState<'allow' | 'deny' | null>(null);
   const [error, setError] = useState('');
@@ -59,7 +61,7 @@ export function OAuthConsentPage() {
 
   const missing = !clientId || !redirectUri || !payload.code_challenge || clientError;
   if (isLoading || !token || !user || (!missing && !client)) return <Loading centered size="lg" />;
-  const clientName = client?.name ?? 'Um aplicativo';
+  const clientName = client?.name ?? t('oauthConsent.unknownClient');
 
   const finish = async (decision: 'allow' | 'deny') => {
     setError('');
@@ -75,12 +77,12 @@ export function OAuthConsentPage() {
       });
       const data = (await response.json()) as { redirectTo?: string; error_description?: string };
       if (!response.ok || !data.redirectTo) {
-        setError(data.error_description || 'Não foi possível concluir a conexão.');
+        setError(data.error_description || t('oauthConsent.failed'));
         return;
       }
       window.location.assign(data.redirectTo);
     } catch {
-      setError('Não foi possível concluir a conexão.');
+      setError(t('oauthConsent.failed'));
     } finally {
       setPending(null);
     }
@@ -89,20 +91,24 @@ export function OAuthConsentPage() {
   return (
     <main className={styles.page}>
       <section className={styles.card}>
-        <h1 className={styles.title}>Conectar {clientName}</h1>
+        <h1 className={styles.title}>{t('oauthConsent.title', { clientName })}</h1>
         {missing ? (
-          <p className={styles.body}>Este pedido de conexão está incompleto. Volte ao aplicativo e tente de novo.</p>
+          <p className={styles.body}>{t('oauthConsent.incomplete')}</p>
         ) : (
           <>
             <p className={styles.body}>
-              {clientName} quer ler e alterar as tarefas de {user.name || user.email}. A conversa continua no aplicativo deles.
+              {t('oauthConsent.access', { clientName, account: user.name || user.email })}
             </p>
             <p className={styles.body}>
-              Ao permitir, o acesso será enviado para <strong>{client?.redirectHost}</strong>. Só continue se
-              você reconhece esse endereço.
+              <Trans
+                t={t}
+                i18nKey="oauthConsent.destination"
+                values={{ host: client?.redirectHost ?? '' }}
+                components={{ strong: <strong /> }}
+              />
             </p>
             <p className={styles.body}>
-              A conexão não envia WhatsApp, não faz ligação e não usa o modelo da Jarvi.
+              {t('oauthConsent.limits')}
             </p>
             <div className={styles.actions}>
               <Button
@@ -110,14 +116,14 @@ export function OAuthConsentPage() {
                 onClick={() => void finish('deny')}
                 disabled={pending !== null}
               >
-                Recusar
+                {t('oauthConsent.deny')}
               </Button>
               <Button
                 variant="primary"
                 onClick={() => void finish('allow')}
                 disabled={pending !== null}
               >
-                {pending === 'allow' ? 'Conectando' : 'Permitir'}
+                {pending === 'allow' ? t('oauthConsent.connecting') : t('oauthConsent.allow')}
               </Button>
             </div>
           </>

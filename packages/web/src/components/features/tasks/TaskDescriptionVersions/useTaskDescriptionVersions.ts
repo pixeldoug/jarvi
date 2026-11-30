@@ -13,6 +13,7 @@ import {
   taskDescriptionVersionsQueryKey,
 } from '../../../../lib/taskDescriptionVersionsApi';
 import { toast } from '../../../ui/Sonner';
+import { i18n } from '../../../../i18n';
 
 export function useTaskDescriptionVersions(
   taskId: string | undefined,
@@ -47,16 +48,19 @@ export function useTaskDescriptionVersions(
         onRestoredRef.current(taskId, task.description ?? '');
         void queryClient.invalidateQueries({ queryKey: taskDescriptionVersionsQueryKey(taskId) });
         if (options.undoable === false || !replaced_version_id) {
-          toast.success('Descrição restaurada');
+          toast.success(i18n.t('taskDetails:descriptionVersions.restored'));
         } else {
-          toast.success('Descrição restaurada', {
-            action: { label: 'Desfazer', onClick: () => void restore(replaced_version_id, { undoable: false }) },
+          toast.success(i18n.t('taskDetails:descriptionVersions.restored'), {
+            action: {
+              label: i18n.t('taskDetails:descriptionVersions.undo'),
+              onClick: () => void restore(replaced_version_id, { undoable: false }),
+            },
           });
         }
         return true;
       } catch (error) {
         console.error('Failed to restore the task description:', error);
-        toast.error('Não foi possível restaurar esta versão');
+        toast.error(i18n.t('taskDetails:descriptionVersions.restoreFailed'));
         return false;
       } finally {
         setRestoringId(null);

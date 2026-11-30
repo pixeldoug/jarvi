@@ -25,6 +25,8 @@
  */
 
 import { getDatabase, getPool, isPostgreSQL } from '../../../database';
+import { t } from '../../../i18n';
+import { agentLocale, type Locale } from './locale';
 import { listRemindersForTask } from '../../reminderService';
 import { taskRef } from './confirmations';
 import { decideNextQuestion, triadStateOf, type TriadPolicy } from './nextQuestion';
@@ -45,8 +47,12 @@ export const ONBOARDING_JOURNEY_TASK_CAP = 5;
  */
 const FIRST_TASKS_SLACK_MS = 120_000;
 
-/** The resume action the nudge offers. */
+/** The resume action the nudge offers (pt-BR; see `journeyResumeLabel`). */
 export const JOURNEY_RESUME_LABEL = 'Continuar';
+
+export function journeyResumeLabel(locale: Locale = 'pt-BR'): string {
+  return t(locale, 'agent.journey.resumeLabel');
+}
 
 const hasTimestamp = (value: unknown): boolean => value != null && String(value).trim() !== '';
 
@@ -165,25 +171,29 @@ export type OnboardingJourneyStep =
   /** Nothing to do (journey not pending, or no tasks). */
   | { kind: 'none' };
 
-export function taskMention(task: { id: string; title: string }, surface: ChannelProfile['outputFormat'] = 'markdown'): string {
-  return taskRef({ type: 'task', id: task.id, title: task.title }, surface);
+export function taskMention(
+  task: { id: string; title: string },
+  surface: ChannelProfile['outputFormat'] = 'markdown',
+  locale: Locale = 'pt-BR',
+): string {
+  return taskRef({ type: 'task', id: task.id, title: task.title }, surface, locale);
 }
 
-function lowercaseFirst(text: string): string {
-  return text ? text.charAt(0).toLocaleLowerCase('pt-BR') + text.slice(1) : text;
+function lowercaseFirst(text: string, locale: Locale): string {
+  return text ? text.charAt(0).toLocaleLowerCase(locale) + text.slice(1) : text;
 }
 
 /** The question as the tail of a sentence about a named task. */
-function questionClause(question: AgentPendingQuestion): string {
+function questionClause(question: AgentPendingQuestion, locale: Locale): string {
   switch (question.field) {
     case 'due_date':
-      return 'quando você pretende fazer?';
+      return t(locale, 'agent.journey.clauseDueDate');
     case 'time':
-      return 'qual horário você prefere?';
+      return t(locale, 'agent.journey.clauseTime');
     case 'reminders':
-      return 'quer que eu te lembre no WhatsApp?';
+      return t(locale, 'agent.journey.clauseReminder');
     default:
-      return lowercaseFirst(question.text);
+      return lowercaseFirst(question.text, locale);
   }
 }
 
@@ -197,23 +207,22 @@ export function journeyQuestionIntro(
   question: AgentPendingQuestion,
   mode: 'advance' | 'resume',
   surface: ChannelProfile['outputFormat'] = 'markdown',
+  locale: Locale = 'pt-BR',
 ): string {
-  const mention = taskMention(task, surface);
-  const clause = questionClause(question);
-  return mode === 'resume' ? `Vamos lá. Sobre ${mention}, ${clause}` : `E sobre ${mention}, ${clause}`;
+  const vars = { task: taskMention(task, surface, locale), clause: questionClause(question, locale) };
+  return mode === 'resume'
+    ? t(locale, 'agent.journey.introResume', vars)
+    : t(locale, 'agent.journey.introAdvance', vars);
 }
 
-export function journeyNudge(remaining: number): AgentJourneyNudge {
-  const text =
-    remaining === 1
-      ? 'Você ainda tem 1 tarefa para organizar.'
-      : `Você ainda tem ${remaining} tarefas para organizar.`;
-  return { text, remaining, resumeLabel: JOURNEY_RESUME_LABEL };
+export function journeyNudge(remaining: number, locale: Locale = 'pt-BR'): AgentJourneyNudge {
+  const text = t(locale, 'agent.journey.nudge', { count: remaining });
+  return { text, remaining, resumeLabel: journeyResumeLabel(locale) };
 }
 
 /** The nudge as a single line for channels without a resume action. */
-export function journeyNudgeText(nudge: AgentJourneyNudge): string {
-  return `${nudge.text} Quer continuar?`;
+export function journeyNudgeText(nudge: AgentJourneyNudge, locale: Locale = 'pt-BR'): string {
+  return t(locale, 'agent.journey.nudgeQuestion', { nudge: nudge.text });
 }
 
 export interface OnboardingStepOptions {
@@ -240,6 +249,7 @@ export async function nextOnboardingStep(
   options: OnboardingStepOptions,
 ): Promise<OnboardingJourneyStep> {
   if (!ctx.onboardingJourneyPending) return { kind: 'none' };
+  const locale = agentLocale(ctx);
   const tasks = await fetchOnboardingJourneyTasks(ctx.userId);
   if (tasks.length === 0) return { kind: 'none' };
 
@@ -261,14 +271,14 @@ export async function nextOnboardingStep(
     if (question) unsettled.push({ task, question });
   }
   if (unsettled.length === 0) return { kind: 'complete' };
-  if (!options.active) return { kind: 'suspended', nudge: journeyNudge(unsettled.length) };
+  if (!options.active) return { kind: 'suspended', nudge: journeyNudge(unsettled.length, locale) };
 
   const next = unsettled[0];
   return {
     kind: 'advance',
     question: {
       ...next.question,
-      intro: journeyQuestionIntro(next.task, next.question, options.mode ?? 'advance', options.surface),
+      intro: journeyQuestionIntro(next.task, next.question, options.mode ?? 'advance', options.surface, locale),
     },
   };
 }
@@ -277,23 +287,29 @@ export async function nextOnboardingStep(
 const RESUME_RE =
   /^(?:continuar|continua|vamos(?:\s+continuar)?|bora|sim|pode(?:\s+ser)?|ok(?:ay)?|claro|vamos\s+l[áa])[.!\s]*$/i;
 
-/** True when the message is the person taking the nudge's "Continuar". */
+// "Continue" (en-US label) or an English yes to it.
+const RESUME_RE_EN =
+  /^(?:continue|keep\s+going|go\s+on|let['’]?s\s+(?:go|continue|keep\s+going|do\s+it)|yes|yeah|yep|sure|ok(?:ay)?|alright)[.!\s]*$/i;
+
+/** True when the message is the person taking the nudge's "Continuar" / "Continue". */
 export function isJourneyResumeReply(message: string | undefined | null): boolean {
-  return Boolean(message) && RESUME_RE.test(message!.trim());
+  if (!message) return false;
+  const text = message.trim();
+  return RESUME_RE.test(text) || RESUME_RE_EN.test(text);
 }
 
 /** The closing message of the journey — fixed copy, in Jarvi's voice. */
 export function onboardingClosingText(
-  ctx: Pick<AgentContext, 'preferredName' | 'whatsappVerified'>,
+  ctx: Pick<AgentContext, 'preferredName' | 'whatsappVerified' | 'locale'>,
 ): string {
+  const locale = agentLocale(ctx);
   const name = ctx.preferredName?.trim();
   const opening = name
-    ? `Suas primeiras tarefas estão organizadas, ${name}!`
-    : 'Suas primeiras tarefas estão organizadas!';
-  const panel =
-    'No painel à esquerda você vê todas elas — clique em uma para ajustar prazo, lembrete e o resto.';
+    ? t(locale, 'agent.journey.closingOpeningName', { name })
+    : t(locale, 'agent.journey.closingOpening');
+  const panel = t(locale, 'agent.journey.closingPanel');
   const whatsapp = ctx.whatsappVerified
-    ? 'Eu também estou no WhatsApp: me manda uma mensagem a qualquer hora para registrar uma tarefa nova ou lembrar de algo.'
-    : 'Se quiser falar comigo pelo WhatsApp também, dá para conectar em Apps.';
+    ? t(locale, 'agent.journey.closingWhatsapp')
+    : t(locale, 'agent.journey.closingConnectWhatsapp');
   return `${opening} ${panel}\n\n${whatsapp}`;
 }

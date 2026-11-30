@@ -8,6 +8,7 @@
  */
 
 import { useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { DotsThreeVertical, Plugs } from '@phosphor-icons/react';
 import {
   Button,
@@ -19,7 +20,7 @@ import {
   Loading,
 } from '../../ui';
 import { formatWhatsAppPhone } from '../../../lib/whatsappPhone';
-import { APPS, type AppDefinition, type AppId } from './AppConnectPages';
+import { APPS, appDescription, appName, type AppDefinition, type AppId } from './AppConnectPages';
 import type { AppConnections } from './useAppConnections';
 import styles from './AppsListView.module.css';
 import { useSubscription } from '../../../contexts/SubscriptionContext';
@@ -43,6 +44,7 @@ export function isAppConnected(appId: AppId, connections: AppConnections): boole
 
 /** "…" on a connected app whose description already says it is connected */
 function AppMenu({ app, onManage }: { app: AppDefinition; onManage: () => void }) {
+  const { t } = useTranslation('apps');
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLSpanElement>(null);
   return (
@@ -55,7 +57,7 @@ function AppMenu({ app, onManage }: { app: AppDefinition; onManage: () => void }
           iconPosition="icon-only"
           iconWeight="bold"
           active={open}
-          aria-label={`Mais opções do ${app.name}`}
+          aria-label={t('list.moreOptions', { app: appName(app.id) })}
           aria-haspopup="menu"
           aria-expanded={open}
           onClick={() => setOpen((current) => !current)}
@@ -63,7 +65,7 @@ function AppMenu({ app, onManage }: { app: AppDefinition; onManage: () => void }
       </span>
       <Dropdown isOpen={open} onClose={() => setOpen(false)} anchorRef={anchorRef} align="right" width={220}>
         <ListItem
-          label="Gerenciar"
+          label={t('list.manage')}
           onClick={() => {
             setOpen(false);
             onManage();
@@ -87,6 +89,7 @@ const PRO_APPS: Partial<Record<AppId, ProFeature>> = {
 };
 
 export function AppsListView({ connections, isLoading, onOpenApp: openApp }: AppsListViewProps) {
+  const { t } = useTranslation(['apps', 'common']);
   const { plan } = useSubscription();
 
   // Grátis: connecting WhatsApp or ChatGPT/Claude opens the Pro offer instead.
@@ -109,25 +112,25 @@ export function AppsListView({ connections, isLoading, onOpenApp: openApp }: App
   /** The description when it states the connection ("Conectado em …") */
   const connectionDescription = (app: AppDefinition): string | null =>
     app.id === 'whatsapp' && connections.whatsappLinked && connections.whatsappPhone
-      ? `Conectado em ${formatWhatsAppPhone(connections.whatsappPhone)}.`
+      ? t('list.connectedTo', { phone: formatWhatsAppPhone(connections.whatsappPhone) })
       : null;
 
   const renderAction = (app: AppDefinition, isConnected: boolean) => {
-    if (!app.available) return <span className={styles.comingSoon}>Em breve</span>;
+    if (!app.available) return <span className={styles.comingSoon}>{t('common:status.comingSoon')}</span>;
     if (!isConnected) {
       return (
         <Button
           variant="secondary"
           size="small"
           onClick={() => onOpenApp(app.id)}
-          aria-label={`Conectar ${app.name}`}
+          aria-label={t('list.connectApp', { app: appName(app.id) })}
         >
-          Conectar
+          {t('common:actions.connect')}
         </Button>
       );
     }
     if (connectionDescription(app)) return <AppMenu app={app} onManage={() => onOpenApp(app.id)} />;
-    return <ConnectionChip onClick={() => onOpenApp(app.id)} aria-label={`Gerenciar ${app.name}`} />;
+    return <ConnectionChip onClick={() => onOpenApp(app.id)} aria-label={t('list.manageApp', { app: appName(app.id) })} />;
   };
 
   const renderGroup = (label: string, apps: AppDefinition[], isConnected: boolean) => (
@@ -140,8 +143,8 @@ export function AppsListView({ connections, isLoading, onOpenApp: openApp }: App
             as="li"
             className={styles.row}
             icon={<AppIcon app={app} />}
-            title={app.name}
-            description={connectionDescription(app) ?? app.description}
+            title={appName(app.id)}
+            description={connectionDescription(app) ?? appDescription(app.id)}
             // Same row hover / click as a note; apps not available yet stay static
             onClick={app.available ? () => onOpenApp(app.id) : undefined}
             action={renderAction(app, isConnected)}
@@ -153,8 +156,8 @@ export function AppsListView({ connections, isLoading, onOpenApp: openApp }: App
 
   return (
     <div className={styles.list}>
-      {connected.length > 0 && renderGroup('Conectados', connected, true)}
-      {notConnected.length > 0 && renderGroup('Disponíveis', notConnected, false)}
+      {connected.length > 0 && renderGroup(t('list.connected'), connected, true)}
+      {notConnected.length > 0 && renderGroup(t('list.available'), notConnected, false)}
     </div>
   );
 }

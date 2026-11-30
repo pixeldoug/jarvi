@@ -1,0 +1,197 @@
+{
+  "sidebar": {
+    "title": "My lists",
+    "addList": "Add list",
+    "nav": {
+      "all": "All tasks",
+      "today": "Today",
+      "week": "This week",
+      "later": "Later",
+      "noDate": "No date",
+      "completed": "Completed"
+    }
+  },
+  "filterMenu": {
+    "facets": {
+      "status": "Status",
+      "priority": "Priority",
+      "app": "App",
+      "category": "Category",
+      "note": "Note"
+    },
+    "status": {
+      "overdue": "Overdue",
+      "recurring": "Recurring",
+      "inbox": "No date",
+      "completed": "Completed"
+    },
+    "priority": {
+      "high": "Urgent",
+      "medium": "Medium",
+      "low": "Low",
+      "none": "No priority"
+    },
+    "noCategory": "No category",
+    "noteFallback": "Note",
+    "empty": {
+      "category": "No tasks have a category.",
+      "note": "No tasks came from a note."
+    },
+    "clear": "Clear filters"
+  },
+  "quickCreator": {
+    "placeholder": "Type a task title...",
+    "label": "New task"
+  },
+  "calendar": {
+    "ariaLabel": "Task calendar",
+    "newTask": "New task",
+    "newTaskPlaceholder": "New task...",
+    "markComplete": "Mark as done",
+    "markIncomplete": "Mark as not done",
+    "editTask": "Edit task",
+    "deleteTask": "Delete task",
+    "previousMonth": "Previous month",
+    "nextMonth": "Next month",
+    "moreTasks_one": "+{{count}} more",
+    "moreTasks_other": "+{{count}} more",
+    "inbox": {
+      "dragHint": "Drag a task onto a day in the calendar.",
+      "empty": "No undated tasks."
+    }
+  },
+  "overdueRecap": {
+    "brandName": "Recap",
+    "ariaLabel": "Overdue tasks recap",
+    "doneAriaLabel": "Recap complete",
+    "done": {
+      "title": "All caught up!",
+      "body": "You've gone through every overdue task. Time to move on."
+    },
+    "progress": "{{position}} of {{total}}",
+    "overdue": "Overdue",
+    "overdueSince_one": "{{count}} overdue since {{date}}",
+    "overdueSince_other": "{{count}} overdue since {{date}}",
+    "actions": {
+      "skip": "Skip",
+      "reschedule": "Reschedule",
+      "completeAll_one": "Complete {{count}}",
+      "completeAll_other": "Complete all {{count}}"
+    },
+    "menu": {
+      "ariaLabel": "Reschedule to",
+      "pickDate": "Pick a date"
+    },
+    "recurring": {
+      "single": "Recurring task.",
+      "completesAll_one": "Recurring task: completing it marks {{count}} overdue one as done.",
+      "completesAll_other": "Recurring task: completing it marks all {{count}} overdue ones as done.",
+      "next": "The next one is {{when}}."
+    },
+    "toast": {
+      "completed_one": "Task completed",
+      "completed_other": "{{count}} tasks completed",
+      "completeFailed": "Couldn't complete “{{title}}”.",
+      "rescheduled": "Moved to {{when}}",
+      "rescheduleFailed": "Couldn't reschedule “{{title}}”.",
+      "undoFailed": "Couldn't undo that."
+    },
+    "dueAgo": {
+      "yesterday": "Due yesterday",
+      "days_one": "Due {{count}} day ago",
+      "days_other": "Due {{count}} days ago",
+      "weeks_one": "Due {{count}} week ago",
+      "weeks_other": "Due {{count}} weeks ago",
+      "months_one": "Due {{count}} month ago",
+      "months_other": "Due {{count}} months ago",
+      "years_one": "Due {{count}} year ago",
+      "years_other": "Due {{count}} years ago"
+    }
+  },
+  "page": {
+    "views": {
+      "ariaLabel": "Task view",
+      "list": "List",
+      "week": "Week",
+      "month": "Month"
+    },
+    "listNames": {
+      "all": "Tasks",
+      "important": "Priorities",
+      "today": "Today",
+      "tomorrow": "Tomorrow",
+      "week": "This week",
+      "noDate": "No date",
+      "overdue": "Overdue",
+      "recurring": "Recurring",
+      "completed": "Completed"
+    },
+    "toast": {
+      "deleted": "Task deleted",
+      "restored": "Task restored",
+      "view": "View",
+      "recurrenceNext": "Done! The next one is on {{schedule}}.",
+      "recurrenceCreated": "Done! The next one is scheduled.",
+      "pendingConfirmFailed": "Couldn't confirm the suggested task.",
+      "pendingRejectFailed": "Couldn't dismiss the suggested task.",
+      "pendingUpdated": "Suggestion updated.",
+      "pendingUpdateFailed": "Couldn't update the suggestion."
+    },
+    "header": {
+      "collapseAll": "Collapse all",
+      "expandAll": "Expand all",
+      "filter": "Filter",
+      "filterWithCount": "Filter ({{total}})",
+      "reviewOverdue": "Review overdue tasks",
+      "recap": "Recap"
+    },
+    "dropHere": "✨ Drop here to move",
+    "loading": "Loading tasks...",
+    "empty": {
+      "categoryHint": "Use categories to filter, prioritize, and see what matters at a glance.",
+      "listEmpty": "No tasks in this list.",
+      "filteredTitle": "No tasks found",
+      "filteredDescription": "Adjust or clear the filters to see other tasks.",
+      "firstTask": "Create your first task to start organizing your day."
+    },
+    "integrations": {
+      "title": "Integrations",
+      "titleWithCount": "Integrations ({{total}})",
+      "loading": "Loading suggestions..."
+    },
+    "sections": {
+      "overdue": {
+        "title": "Overdue",
+        "empty": "No overdue tasks"
+      },
+      "today": {
+        "title": "Today",
+        "empty": "Nothing due today"
+      },
+      "tomorrow": {
+        "title": "Tomorrow",
+        "empty": "Nothing due tomorrow"
+      },
+      "thisWeek": {
+        "title": "This week",
+        "empty": "Nothing due this week"
+      },
+      "nextWeek": {
+        "title": "Next week",
+        "empty": "Nothing due next week"
+      },
+      "later": {
+        "title": "Later",
+        "empty": "No upcoming tasks with a date"
+      },
+      "noDate": {
+        "title": "No date",
+        "empty": "No undated tasks"
+      },
+      "completed": {
+        "title": "Completed",
+        "empty": "No completed tasks"
+      }
+    }
+  }
+}

@@ -8,6 +8,7 @@
 
 import { useCallback, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { DotsThreeVertical } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import { Button, Dropdown, ListItem } from '../../ui';
 
 export interface NoteActionsMenuItem {
@@ -30,6 +31,7 @@ export function NoteActionsMenu({
   triggerVariant = 'ghost',
   triggerSize = 'small',
 }: NoteActionsMenuProps) {
+  const { t } = useTranslation();
   const anchorRef = useRef<HTMLDivElement>(null);
   const [isOpen, setIsOpen] = useState(false);
   const close = useCallback(() => setIsOpen(false), []);
@@ -46,7 +48,7 @@ export function NoteActionsMenu({
         size={triggerSize}
         icon={DotsThreeVertical}
         iconPosition="icon-only"
-        aria-label="Mais opções"
+        aria-label={t('actions.moreOptions')}
         aria-haspopup="menu"
         aria-expanded={isOpen}
         active={isOpen}

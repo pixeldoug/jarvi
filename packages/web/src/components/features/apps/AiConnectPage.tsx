@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Plugs } from '@phosphor-icons/react';
 import { Button, Input, ListCard, ListCardGroup } from '../../ui';
 import { useAuth } from '../../../contexts/AuthContext';
+import { useFormat } from '../../../i18n';
 import styles from './AppConnectPages.module.css';
 
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
@@ -35,6 +37,8 @@ async function readJson(response: Response): Promise<Record<string, unknown>> {
 }
 
 export function AiConnectPage() {
+  const { t } = useTranslation(['apps', 'common']);
+  const { formatDate } = useFormat();
   const { token } = useAuth();
   const [status, setStatus] = useState<McpStatus | null>(null);
   const [name, setName] = useState('');
@@ -50,7 +54,7 @@ export function AiConnectPage() {
     });
     const data = await readJson(response);
     if (!response.ok) {
-      setError(typeof data.error_description === 'string' ? data.error_description : 'Não foi possível carregar a conexão.');
+      setError(typeof data.error_description === 'string' ? data.error_description : t('ai.errors.load'));
       return;
     }
     setStatus({
@@ -72,7 +76,7 @@ export function AiConnectPage() {
       setNotice(message);
       setError('');
     } catch {
-      setError('Não foi possível copiar.');
+      setError(t('ai.errors.copy'));
     }
   };
 
@@ -92,14 +96,14 @@ export function AiConnectPage() {
       });
       const data = await readJson(response);
       if (!response.ok || typeof data.token !== 'string') {
-        setError(typeof data.error_description === 'string' ? data.error_description : 'Não foi possível criar a chave.');
+        setError(typeof data.error_description === 'string' ? data.error_description : t('ai.errors.create'));
         return;
       }
       setFreshToken(data.token);
       setName('');
       await load();
     } catch {
-      setError('Não foi possível criar a chave.');
+      setError(t('ai.errors.create'));
     } finally {
       setCreating(false);
     }
@@ -113,7 +117,7 @@ export function AiConnectPage() {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!response.ok) {
-      setError('Não foi possível revogar a chave.');
+      setError(t('ai.errors.revoke'));
       return;
     }
     if (freshToken) setFreshToken('');
@@ -132,7 +136,7 @@ export function AiConnectPage() {
       body: JSON.stringify({ clientId }),
     });
     if (!response.ok) {
-      setError('Não foi possível desconectar.');
+      setError(t('ai.errors.disconnect'));
       return;
     }
     await load();
@@ -146,47 +150,45 @@ export function AiConnectPage() {
         <span className={styles.iconContainer}>
           <Plugs size={24} />
         </span>
-        <h1 className={styles.subPageAppName}>Assistentes de IA</h1>
+        <h1 className={styles.subPageAppName}>{t('ai.title')}</h1>
       </div>
 
-      <p className={styles.note}>
-        Conecte o ChatGPT, o Claude ou outro app compatível para ler e alterar suas tarefas. A conversa fica no app deles.
-      </p>
+      <p className={styles.note}>{t('ai.intro')}</p>
 
       <div className={styles.formSection}>
-        <p className={styles.fieldLabel}>Endereço</p>
+        <p className={styles.fieldLabel}>{t('ai.addressLabel')}</p>
         <div className={`${styles.inputRow} ${styles.urlRow}`}>
-          <p className={styles.tokenValue}>{mcpUrl || 'Carregando endereço'}</p>
+          <p className={styles.tokenValue}>{mcpUrl || t('ai.addressLoading')}</p>
           <Button
             variant="secondary"
             size="small"
             disabled={!mcpUrl}
-            onClick={() => void copy(mcpUrl, 'Endereço copiado.')}
+            onClick={() => void copy(mcpUrl, t('ai.notices.addressCopied'))}
           >
-            Copiar
+            {t('common:actions.copy')}
           </Button>
         </div>
         <ol className={styles.steps}>
-          <li>No ChatGPT, abra Configurações, depois Conectores, e adicione este endereço.</li>
-          <li>No Claude, abra Configurações, depois Conectores, e use o mesmo endereço.</li>
-          <li>Na primeira vez, a Jarvi pede para você entrar e permitir o acesso às tarefas.</li>
+          <li>{t('ai.steps.chatgpt')}</li>
+          <li>{t('ai.steps.claude')}</li>
+          <li>{t('ai.steps.firstTime')}</li>
         </ol>
       </div>
 
       {status && status.clients.length > 0 ? (
         <div className={styles.formSection}>
-          <h2 className={styles.sectionTitle}>Conectados</h2>
+          <h2 className={styles.sectionTitle}>{t('ai.connectedTitle')}</h2>
           <ListCardGroup>
             {status.clients.map((client) => (
               <ListCard
                 key={client.client_id}
                 as="li"
                 icon={<Plugs size={24} />}
-                title={client.client_name || 'Aplicativo'}
-                description="Pode ler e alterar suas tarefas."
+                title={client.client_name || t('ai.clientFallbackName')}
+                description={t('ai.clientDescription')}
                 action={
                   <Button variant="secondary" size="small" onClick={() => void disconnect(client.client_id)}>
-                    Desconectar
+                    {t('common:actions.disconnect')}
                   </Button>
                 }
               />
@@ -196,26 +198,24 @@ export function AiConnectPage() {
       ) : null}
 
       <div className={styles.formSection}>
-        <h2 className={styles.sectionTitle}>Chave para apps sem login</h2>
-        <p className={styles.note}>
-          Use uma chave só se o app pedir um token no lugar do login. Ela aparece uma vez.
-        </p>
+        <h2 className={styles.sectionTitle}>{t('ai.keysTitle')}</h2>
+        <p className={styles.note}>{t('ai.keysIntro')}</p>
         <div className={styles.inputRow}>
           <Input
             id="jarvi-mcp-key-name"
             value={name}
-            placeholder="Nome da chave"
+            placeholder={t('ai.keyNamePlaceholder')}
             onChange={(event) => setName(event.target.value)}
           />
           <Button variant="primary" size="small" disabled={creating} onClick={() => void createToken()}>
-            {creating ? 'Criando' : 'Criar'}
+            {creating ? t('ai.creating') : t('ai.create')}
           </Button>
         </div>
         {freshToken ? (
           <div className={styles.formSection}>
             <p className={styles.tokenValue}>{freshToken}</p>
-            <Button variant="secondary" size="small" onClick={() => void copy(freshToken, 'Chave copiada.')}>
-              Copiar chave
+            <Button variant="secondary" size="small" onClick={() => void copy(freshToken, t('ai.notices.keyCopied'))}>
+              {t('ai.copyKey')}
             </Button>
           </div>
         ) : null}
@@ -227,10 +227,10 @@ export function AiConnectPage() {
                 as="li"
                 icon={<Plugs size={24} />}
                 title={item.name}
-                description={`Criada em ${new Date(item.createdAt).toLocaleDateString('pt-BR')}`}
+                description={t('ai.createdOn', { date: formatDate(item.createdAt, 'numeric') })}
                 action={
                   <Button variant="secondary" size="small" onClick={() => void revokeToken(item.id)}>
-                    Revogar
+                    {t('ai.revoke')}
                   </Button>
                 }
               />

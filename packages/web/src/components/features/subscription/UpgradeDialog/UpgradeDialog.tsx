@@ -9,23 +9,19 @@
  *  - something calls `openUpgrade()`.
  *
  * Closable: on Grátis the app keeps working, so this never blocks it.
- * Prices in reais or dollars (lib/plans), checkout by Stripe Payment Link.
+ * Prices in the account's billing currency (usePlanOptions), checkout by
+ * Stripe Payment Link.
  */
 
 import { useCallback, useEffect, useState } from 'react';
 import { Lightning } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { useSubscription } from '../../../../contexts/SubscriptionContext';
 import { useCheckoutReference } from '../../../../hooks/useCheckoutReference';
-import {
-  PLAN_EVENT,
-  paymentUrl,
-  planOptions,
-  preferredCurrency,
-  upgradeCopy,
-  type Currency,
-  type UpgradeReason,
-} from '../../../../lib/plans';
+import { useFormat } from '../../../../i18n';
+import { PLAN_EVENT, type UpgradeReason } from '../../../../lib/plans';
+import { usePlanOptions } from '../usePlanOptions';
 import { Button, Chip, Dialog } from '../../../ui';
 import styles from './UpgradeDialog.module.css';
 
@@ -40,7 +36,8 @@ export function UpgradeDialog() {
   const [reason, setReason] = useState<UpgradeReason | null>(null);
   // Waits here while another dialog is open, then shows.
   const [pending, setPending] = useState<UpgradeReason | null>(null);
-  const [currency, setCurrency] = useState<Currency>(() => preferredCurrency());
+  const { t } = useTranslation('subscription');
+  const { formatDate } = useFormat();
 
   const {
     reference,
@@ -117,10 +114,40 @@ export function UpgradeDialog() {
 
   const close = useCallback(() => setReason(null), []);
 
+  // The Payment Link, signed for this user (the webhook trusts only that).
+  const signedUrl = (base: string) => {
+    if (!base) return base;
+    const url = new URL(base);
+    if (reference) url.searchParams.set('client_reference_id', reference);
+    if (user?.email) url.searchParams.set('prefilled_email', user.email);
+    return url.toString();
+  };
+
+  const upgradeCopy = (why: UpgradeReason): { title: string; description: string } => {
+    switch (why.type) {
+      case 'limit': {
+        // Months turn over in UTC: read the reset day in UTC.
+        const date = why.resetsAt
+          ? formatDate(why.resetsAt, { day: 'numeric', month: 'long', timeZone: 'UTC' })
+          : null;
+        return {
+          title: t(`upgrade.limit.${why.kind}`, { limit: why.limit ?? 0 }),
+          description: date ? t('upgrade.limitBody', { date }) : t('upgrade.limitBodyNoDate'),
+        };
+      }
+      case 'pro':
+        return { title: t(`upgrade.pro.${why.feature}`), description: t('upgrade.proBody') };
+      case 'trial_ended':
+        return { title: t('upgrade.trialEndedTitle'), description: t('upgrade.trialEndedBody') };
+      case 'manual':
+        return { title: t('upgrade.manualTitle'), description: t('upgrade.manualBody') };
+    }
+  };
+  const plans = usePlanOptions(Boolean(user?.id) && reason !== null);
+
   if (!reason) return null;
 
   const copy = upgradeCopy(reason);
-  const plans = planOptions(currency);
 
   return (
     <Dialog isOpen onClose={close} width="lg">
@@ -141,7 +168,7 @@ export function UpgradeDialog() {
                 <div className={styles.planPriceBlock}>
                   <p className={styles.planPrice}>
                     <span className={styles.planPriceMain}>{plan.price}</span>
-                    <span className={styles.planPriceSuffix}>{plan.suffix}</span>
+                    {plan.suffix && <span className={styles.planPriceSuffix}>{plan.suffix}</span>}
                   </p>
                   <p className={styles.planCardDescription}>{plan.description}</p>
                 </div>
@@ -156,28 +183,15 @@ export function UpgradeDialog() {
                 onClick={() =>
                   checkoutStatus === 'error'
                     ? retry()
-                    : window.open(
-                        paymentUrl(plan.id, { reference, email: user?.email, currency }),
-                        '_blank',
-                        'noopener,noreferrer',
-                      )
+                    : window.open(signedUrl(plan.paymentUrl), '_blank', 'noopener,noreferrer')
                 }
               >
-                {checkoutStatus === 'error' ? 'Tentar de novo' : 'Assinar o Pro'}
+                {checkoutStatus === 'error' ? t('actions.retry', { ns: 'common' }) : t('plans.subscribePro')}
               </Button>
             </div>
           ))}
         </div>
 
-        <div className={styles.footer}>
-          <Button
-            variant="ghost"
-            size="small"
-            onClick={() => setCurrency((current) => (current === 'BRL' ? 'USD' : 'BRL'))}
-          >
-            {currency === 'BRL' ? 'Ver preços em dólar' : 'Ver preços em reais'}
-          </Button>
-        </div>
       </div>
     </Dialog>
   );

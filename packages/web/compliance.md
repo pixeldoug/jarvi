@@ -162,7 +162,46 @@ The app has **one** scrollbar, and the note page is the reference. It lives in `
 .list { overflow-y: auto; }
 ```
 
+## Textos e idiomas
+
+The app speaks **pt-BR** (default, the source) and **en-US**. Contract: [docs/decisions/0005-i18n.md](../../docs/decisions/0005-i18n.md). Setup and usage notes: the header of `src/i18n/index.ts`.
+
+Must:
+
+- Every visible string (text, `placeholder`, `aria-label`, `title`, `alt`, toasts, `Error` messages shown to the user, `document.title`) comes from a catalog: `src/locales/<locale>/<namespace>.json`, through `t()` (`useTranslation('ns')`) or `<Trans>` when the sentence has markup inside (`<strong>`, a link). Outside React (hooks' toasts, `lib/`), call `i18n.t('ns:key')` from `src/i18n` when the text is shown.
+- Add the key to **pt-BR and en-US in the same change**. pt-BR keeps today's Portuguese word for word; en-US is natural US English in Jarvi's voice, not a literal translation. Brazil-only examples (CNH, IPVA, R$, DDD) get US equivalents in en-US only.
+- Variables are `{{name}}` and plurals are `key_one` / `key_other` with `count` (`t('counts.tasks', { count })`). pt-BR counts like the app always did: only 1 is singular (0 → "0 tarefas").
+- Dates, times, numbers, money and lists go through `src/i18n/format.ts` (`useFormat()` in components): `formatDate(d, 'dayMonth')`, `formatTime`, `formatRelativeDay`, `formatRelativeTime`, `formatList`, `formatNumber`, `formatCurrency(cents, currency)`, `weekdayNames`, `monthNames`, `getWeekStartsOn`, `getDateFnsLocale`. The presets print exactly the old pt-BR output.
+- Labels in module-level constants (menus, presets, options) keep only ids or keys in the constant; resolve `t()` in render, so switching the language re-renders them.
+- Translate only the label: ids, routes (`/criar-conta`), query values (`?tab=resumo`), enum values, stored defaults (`Trabalho`, `Pessoal`, the `Você` name sentinel) stay as stored.
+- The language picker is `LanguageSelect` (`components/features/account/LanguageSelect`); changing the language in code is `changeLocale(locale)` from `src/i18n`.
+- Before pushing: `npm run check:locales` (keys, plurals, variables, empty values) and `npx tsc --noEmit` (keys are typed from pt-BR) must pass. `npm run check:format` when touching `format.ts`.
+
+Must not:
+
+- Hard-code visible text in JSX or in constants, even "temporarily".
+- Build a sentence by concatenating pieces (`'Olá ' + name`, `` `${n} tarefas` ``, `` `${label} às ${time}` ``): one key with variables per sentence, so each language orders its own words.
+- Write month or weekday names by hand (`PT_MONTH_NAMES`, `['Dom', 'Seg', …]`) or call `toLocaleDateString('pt-BR')` / `Intl.*('pt-BR')` with a fixed locale.
+- Call `t()` at module load (a constant initialised with `t('…')` never changes language).
+- Translate the language names in the picker: each language is written in itself.
+- Read the language from anywhere but `useLocale()` / `getCurrentLocale()`.
+
+```tsx
+/* ❌ BAD */
+const VIEWS = [{ value: 'week', label: 'Semana' }];
+<span>{count} tarefas · {date.toLocaleDateString('pt-BR')}</span>
+
+/* ✅ GOOD */
+const VIEWS = [{ value: 'week', labelKey: 'views.week' }] as const;
+const { t } = useTranslation(['tasks', 'common']);
+const { formatDate } = useFormat();
+<SegmentedControl items={VIEWS.map((v) => ({ value: v.value, label: t(v.labelKey) }))} … />
+<span>{t('common:counts.tasks', { count })} · {formatDate(date, 'numeric')}</span>
+```
+
 ## Self-check
+
+Hard-coded dates: `grep -rnE "toLocale(Date|Time)?String\('pt-BR'|Intl\.[A-Za-z]+\('pt-BR'" packages/web/src` should be empty.
 
 Scrollbars: `grep -rnE "webkit-scrollbar|scrollbar-(width|color)" packages/web/src --include='*.css'` should only list `globals.css` and hidden strips (`display: none` / `scrollbar-width: none`).
 

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { i18n } from '../../i18n';
 import { clearUrlSecret, readUrlSecret } from '../../lib/urlSecrets';
 import { Button, Logo } from '../../components/ui';
 import { trackRegistrationCompleted } from '../../lib/openaiPixel';
@@ -14,6 +16,7 @@ export const VerifyEmail: React.FC = () => {
   const [message, setMessage] = useState('');
   
   const navigate = useNavigate();
+  const { t } = useTranslation('auth');
   // main.tsx moved the token out of the URL before analytics loaded. Read it
   // once for this visit: it's cleared after use, and re-reading it on the
   // next render would turn the success screen into "token não encontrado".
@@ -28,7 +31,7 @@ export const VerifyEmail: React.FC = () => {
     const verifyEmail = async () => {
       if (!token) {
         setStatus('error');
-        setMessage('Token de verificação não encontrado.');
+        setMessage(i18n.t('auth:verifyEmail.tokenMissing'));
         return;
       }
 
@@ -44,17 +47,17 @@ export const VerifyEmail: React.FC = () => {
         const data = await response.json();
 
         if (!response.ok) {
-          throw new Error(data.error || 'Erro ao verificar email');
+          throw new Error(data.error || i18n.t('auth:verifyEmail.errorFallback'));
         }
 
         trackRegistrationCompleted();
 
         clearUrlSecret('token');
         setStatus('success');
-        setMessage(data.message || 'Email verificado com sucesso!');
+        setMessage(data.message || i18n.t('auth:verifyEmail.successFallback'));
       } catch (err) {
         setStatus('error');
-        setMessage(err instanceof Error ? err.message : 'Erro ao verificar email');
+        setMessage(err instanceof Error ? err.message : i18n.t('auth:verifyEmail.errorFallback'));
       }
     };
 
@@ -78,9 +81,9 @@ export const VerifyEmail: React.FC = () => {
                   <path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
                 </svg>
               </div>
-              <h1 className={styles.title}>Verificando...</h1>
+              <h1 className={styles.title}>{t('verifyEmail.verifyingTitle')}</h1>
               <p className={styles.description}>
-                Aguarde enquanto verificamos seu email.
+                {t('verifyEmail.verifyingBody')}
               </p>
             </>
           )}
@@ -92,7 +95,7 @@ export const VerifyEmail: React.FC = () => {
                   <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>
               </div>
-              <h1 className={styles.title}>Email verificado!</h1>
+              <h1 className={styles.title}>{t('verifyEmail.successTitle')}</h1>
               <p className={styles.description}>{message}</p>
               <div className={styles.actions}>
                 <Button
@@ -101,7 +104,7 @@ export const VerifyEmail: React.FC = () => {
                   fullWidth
                   onClick={handleGoToLogin}
                 >
-                  Ir para o login
+                  {t('actions.goToLogin')}
                 </Button>
               </div>
             </>
@@ -114,7 +117,7 @@ export const VerifyEmail: React.FC = () => {
                   <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
                 </svg>
               </div>
-              <h1 className={styles.title}>Erro na verificação</h1>
+              <h1 className={styles.title}>{t('verifyEmail.errorTitle')}</h1>
               <p className={styles.description}>{message}</p>
               <div className={styles.actions}>
                 <Button
@@ -123,7 +126,7 @@ export const VerifyEmail: React.FC = () => {
                   fullWidth
                   onClick={handleGoToLogin}
                 >
-                  Voltar ao login
+                  {t('actions.backToLogin')}
                 </Button>
               </div>
             </>

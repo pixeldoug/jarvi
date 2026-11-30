@@ -1511,6 +1511,14 @@ const runMigrations = async (): Promise<void> => {
           // Column already exists, ignore
         }
       }
+
+      // Migration: UI/message language (docs/decisions/0005-i18n.md). Existing
+      // rows get 'pt-BR' from the default, which is what they see today.
+      try {
+        await client.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS locale TEXT DEFAULT 'pt-BR'");
+      } catch (e) {
+        // Column already exists, ignore
+      }
     } finally {
       client.release();
     }
@@ -2065,6 +2073,14 @@ const runMigrations = async (): Promise<void> => {
       } catch (e) {
         // Column already exists, ignore
       }
+    }
+
+    // Migration: UI/message language (docs/decisions/0005-i18n.md) for SQLite.
+    // SQLite back-fills existing rows with the default ('pt-BR').
+    try {
+      await db.exec("ALTER TABLE users ADD COLUMN locale TEXT DEFAULT 'pt-BR'");
+    } catch (e) {
+      // Column already exists, ignore
     }
   }
 };

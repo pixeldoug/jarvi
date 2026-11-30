@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
 import { v4 as uuidv4 } from 'uuid';
+import { sendError } from '../i18n/http';
 
 function safeParseCategoryNames(raw: unknown): string[] {
   if (Array.isArray(raw) && raw.every((x) => typeof x === 'string')) {
@@ -24,7 +25,7 @@ export const getLists = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = req.user?.id;
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -46,7 +47,7 @@ export const getLists = async (req: Request, res: Response): Promise<void> => {
     res.json(normalized);
   } catch (error) {
     console.error('Error fetching lists:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -74,13 +75,13 @@ export const createList = async (req: Request, res: Response): Promise<void> => 
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     const trimmedName = name?.trim();
     if (!trimmedName) {
-      res.status(400).json({ error: 'Name is required' });
+      sendError(res, req, 400, 'NAME_REQUIRED', 'errors.lists.nameRequired');
       return;
     }
 
@@ -93,7 +94,7 @@ export const createList = async (req: Request, res: Response): Promise<void> => 
     const hasConnectedApp = !!connectedApp;
     const hasFilterNoCategory = !!filterNoCategory;
     if (cleanedCategoryNames.length === 0 && !hasPriority && !hasConnectedApp && !hasFilterNoCategory) {
-      res.status(400).json({ error: 'At least one filter criterion (category, priority, connected app, or no-category) is required' });
+      sendError(res, req, 400, 'LIST_FILTER_REQUIRED', 'errors.lists.filterRequired');
       return;
     }
 
@@ -132,11 +133,11 @@ export const createList = async (req: Request, res: Response): Promise<void> => 
   } catch (error: any) {
     // Handle unique constraint violation
     if (error.code === '23505' || error.message?.includes('UNIQUE constraint')) {
-      res.status(409).json({ error: 'List with this name already exists' });
+      sendError(res, req, 409, 'LIST_EXISTS', 'errors.lists.exists');
       return;
     }
     console.error('Error creating list:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -156,7 +157,7 @@ export const updateList = async (req: Request, res: Response): Promise<void> => 
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -182,7 +183,7 @@ export const updateList = async (req: Request, res: Response): Promise<void> => 
         );
 
         if (existingResult.rows.length === 0) {
-          res.status(404).json({ error: 'List not found' });
+          sendError(res, req, 404, 'LIST_NOT_FOUND', 'errors.lists.notFound');
           return;
         }
 
@@ -223,7 +224,7 @@ export const updateList = async (req: Request, res: Response): Promise<void> => 
       const existing = await db.get('SELECT * FROM lists WHERE id = ? AND user_id = ?', [id, userId]);
 
       if (!existing) {
-        res.status(404).json({ error: 'List not found' });
+        sendError(res, req, 404, 'LIST_NOT_FOUND', 'errors.lists.notFound');
         return;
       }
 
@@ -259,11 +260,11 @@ export const updateList = async (req: Request, res: Response): Promise<void> => 
   } catch (error: any) {
     // Handle unique constraint violation
     if (error.code === '23505' || error.message?.includes('UNIQUE constraint')) {
-      res.status(409).json({ error: 'List with this name already exists' });
+      sendError(res, req, 409, 'LIST_EXISTS', 'errors.lists.exists');
       return;
     }
     console.error('Error updating list:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -274,7 +275,7 @@ export const deleteList = async (req: Request, res: Response): Promise<void> => 
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -288,7 +289,7 @@ export const deleteList = async (req: Request, res: Response): Promise<void> => 
         );
 
         if (existingResult.rows.length === 0) {
-          res.status(404).json({ error: 'List not found' });
+          sendError(res, req, 404, 'LIST_NOT_FOUND', 'errors.lists.notFound');
           return;
         }
 
@@ -300,7 +301,7 @@ export const deleteList = async (req: Request, res: Response): Promise<void> => 
       const db = getDatabase();
       const existing = await db.get('SELECT id FROM lists WHERE id = ? AND user_id = ?', [id, userId]);
       if (!existing) {
-        res.status(404).json({ error: 'List not found' });
+        sendError(res, req, 404, 'LIST_NOT_FOUND', 'errors.lists.notFound');
         return;
       }
 
@@ -310,7 +311,7 @@ export const deleteList = async (req: Request, res: Response): Promise<void> => 
     res.status(204).send();
   } catch (error) {
     console.error('Error deleting list:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 

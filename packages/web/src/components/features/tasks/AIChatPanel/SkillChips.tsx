@@ -1,35 +1,35 @@
+import { useTranslation } from 'react-i18next';
 import { Chip } from '../../../ui';
 import type { ChatMode } from '../../../../hooks/useChatStream';
 import styles from './AIChatPanel.module.css';
 
-const TASK_SKILLS = [
-  'Detalhar tarefa',
-  'Dividir em subtarefas',
-  'Melhorar descrição',
-  'Revisar ortografia',
-  'Sugerir categoria',
-];
-
-const GENERAL_SKILLS = [
-  'Planejar meu dia',
-  'O que fazer agora?',
-  'Capturar ideia',
-  'Estou atrasado?',
-  'Resumir minha semana',
-];
-
-const NOTE_SKILLS = [
-  'Criar tarefas dos próximos passos',
-  'Quais foram as decisões?',
-  'Resumir em 3 tópicos',
-  'O que ficou em aberto?',
-];
-
-const SKILLS_BY_MODE: Record<ChatMode, string[]> = {
-  task: TASK_SKILLS,
-  general: GENERAL_SKILLS,
-  note: NOTE_SKILLS,
-};
+/**
+ * Suggestion chips per mode. Only catalog keys live here: the label is
+ * resolved in render and is also the text sent to the chat, so the AI gets
+ * it in the user's language.
+ */
+const SKILLS_BY_MODE = {
+  task: [
+    'skills.task.detail',
+    'skills.task.subtasks',
+    'skills.task.improveDescription',
+    'skills.task.spelling',
+    'skills.task.suggestCategory',
+  ],
+  general: [
+    'skills.general.planDay',
+    'skills.general.whatNow',
+    'skills.general.captureIdea',
+    'skills.general.amILate',
+    'skills.general.summarizeWeek',
+  ],
+  note: [
+    'skills.note.nextStepTasks',
+    'skills.note.decisions',
+    'skills.note.summarize',
+    'skills.note.openItems',
+  ],
+} as const satisfies Record<ChatMode, readonly string[]>;
 
 interface SkillChipsProps {
   mode: ChatMode;
@@ -37,7 +37,8 @@ interface SkillChipsProps {
 }
 
 export function SkillChips({ mode, onSelect }: SkillChipsProps) {
-  const skills = SKILLS_BY_MODE[mode];
+  const { t } = useTranslation('chat');
+  const skills = SKILLS_BY_MODE[mode].map((key) => t(key));
 
   return (
     <div className={styles.skillChips}>

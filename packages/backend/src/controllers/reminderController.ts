@@ -6,6 +6,8 @@ import {
   parseReminderInput,
   replaceRemindersForTask,
 } from '../services/reminderService';
+import { sendError } from '../i18n/http';
+import { t } from '../i18n';
 
 export const getReminders = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -13,7 +15,7 @@ export const getReminders = async (req: Request, res: Response): Promise<void> =
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -21,7 +23,7 @@ export const getReminders = async (req: Request, res: Response): Promise<void> =
     res.json(reminders);
   } catch (error) {
     console.error('Error fetching reminders:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -31,30 +33,30 @@ export const createReminder = async (req: Request, res: Response): Promise<void>
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     const input = parseReminderInput(req.body);
     if (!input) {
-      res.status(400).json({ error: 'Invalid reminder payload' });
+      sendError(res, req, 400, 'INVALID_REMINDER', 'errors.tasks.invalidReminder');
       return;
     }
 
     const [created] = await createRemindersForTask(taskId, userId, [input]);
     if (!created) {
-      res.status(404).json({ error: 'Task not found' });
+      sendError(res, req, 404, 'TASK_NOT_FOUND', 'errors.tasks.notFound');
       return;
     }
 
     res.status(201).json(created);
   } catch (error) {
     if (error instanceof Error && error.message === 'Task not found') {
-      res.status(404).json({ error: 'Task not found' });
+      sendError(res, req, 404, 'TASK_NOT_FOUND', 'errors.tasks.notFound');
       return;
     }
     console.error('Error creating reminder:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -65,12 +67,12 @@ export const replaceReminders = async (req: Request, res: Response): Promise<voi
     const { reminders } = req.body as { reminders?: unknown };
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     if (!Array.isArray(reminders)) {
-      res.status(400).json({ error: 'reminders must be an array' });
+      sendError(res, req, 400, 'INVALID_REMINDERS', 'errors.tasks.remindersMustBeArray');
       return;
     }
 
@@ -79,7 +81,7 @@ export const replaceReminders = async (req: Request, res: Response): Promise<voi
       .filter((item): item is NonNullable<typeof item> => item !== null);
 
     if (inputs.length !== reminders.length) {
-      res.status(400).json({ error: 'One or more reminders are invalid' });
+      sendError(res, req, 400, 'INVALID_REMINDERS', 'errors.tasks.remindersInvalid');
       return;
     }
 
@@ -87,11 +89,11 @@ export const replaceReminders = async (req: Request, res: Response): Promise<voi
     res.json(updated);
   } catch (error) {
     if (error instanceof Error && error.message === 'Task not found') {
-      res.status(404).json({ error: 'Task not found' });
+      sendError(res, req, 404, 'TASK_NOT_FOUND', 'errors.tasks.notFound');
       return;
     }
     console.error('Error replacing reminders:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -101,19 +103,19 @@ export const deleteReminderHandler = async (req: Request, res: Response): Promis
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     const deleted = await deleteReminder(taskId, id, userId);
     if (!deleted) {
-      res.status(404).json({ error: 'Reminder not found' });
+      sendError(res, req, 404, 'REMINDER_NOT_FOUND', 'errors.tasks.reminderNotFound');
       return;
     }
 
-    res.json({ message: 'Reminder deleted successfully' });
+    res.json({ message: t(req.locale, 'common.messages.tasks.reminderDeleted') });
   } catch (error) {
     console.error('Error deleting reminder:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };

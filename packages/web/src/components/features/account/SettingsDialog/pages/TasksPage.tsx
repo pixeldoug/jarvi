@@ -13,16 +13,15 @@
 
 import { useState } from 'react';
 import { CardsThree } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import { ListCard, ListCardGroup, Switch, toast } from '../../../../ui';
 import { useAuth } from '../../../../../contexts/AuthContext';
 import shared from '../SettingsDialog.module.css';
 
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
 
-const RECAP_NAME = 'Recap de tarefas vencidas';
-const SAVE_ERROR = 'Erro ao salvar o Recap de tarefas vencidas';
-
 export function TasksPage() {
+  const { t } = useTranslation('settings');
   const { user, token, updateUser } = useAuth();
   const enabled = user?.overdueRecapEnabled === true;
   const [saving, setSaving] = useState(false);
@@ -37,11 +36,11 @@ export function TasksPage() {
         body: JSON.stringify({ enabled: next }),
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || SAVE_ERROR);
-      toast.success(next ? `${RECAP_NAME} ativado.` : `${RECAP_NAME} desativado.`);
+      if (!response.ok) throw new Error(data.error || t('tasks.recap.saveError'));
+      toast.success(next ? t('tasks.recap.enabled') : t('tasks.recap.disabled'));
     } catch (error) {
       updateUser({ overdueRecapEnabled: !next });
-      toast.error(error instanceof Error ? error.message : SAVE_ERROR);
+      toast.error(error instanceof Error ? error.message : t('tasks.recap.saveError'));
     } finally {
       setSaving(false);
     }
@@ -53,14 +52,14 @@ export function TasksPage() {
         <ListCard
           as="li"
           icon={<CardsThree size={24} weight="regular" />}
-          title={RECAP_NAME}
-          description="Uma vez por dia, ao abrir Tarefas, revise uma a uma as que passaram do prazo."
+          title={t('tasks.recap.name')}
+          description={t('tasks.recap.description')}
           action={
             <Switch
               checked={enabled}
               onChange={(checked) => void save(checked)}
               disabled={saving}
-              aria-label="Ativar Recap de tarefas vencidas"
+              aria-label={t('tasks.recap.switchAria')}
             />
           }
         />

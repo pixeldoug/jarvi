@@ -1,5 +1,6 @@
 import Stripe from 'stripe';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
+import { DEFAULT_LOCALE, localeCurrency, matchLocale, type Locale } from '../i18n/locale';
 
 if (!process.env.STRIPE_SECRET_KEY) {
   console.warn('⚠️ STRIPE_SECRET_KEY not set - Stripe features will not work');
@@ -24,6 +25,183 @@ interface SubscriptionResult {
   clientSecret?: string | null;
 }
 
+
+// ============================================================================
+// PRICES BY CURRENCY (docs/decisions/0005-i18n.md, docs/STRIPE_SETUP.md)
+// ============================================================================
+
+export type BillingPlan = 'monthly' | 'annual' | 'lifetime';
+export type BillingCurrency = 'BRL' | 'USD';
+
+/**
+ * Env var holding each plan's Stripe price id per currency. BRL is the
+ * original set; USD ones are optional. Without them, en-US users keep paying
+ * in BRL.
+ */
+const PRICE_ID_ENV: Record<BillingPlan, Record<BillingCurrency, string>> = {
+  monthly: { BRL: 'STRIPE_PRICE_ID', USD: 'STRIPE_PRICE_ID_USD' },
+  annual: { BRL: 'STRIPE_PRICE_ID_ANNUAL', USD: 'STRIPE_PRICE_ID_ANNUAL_USD' },
+  lifetime: { BRL: 'STRIPE_PRICE_ID_LIFETIME', USD: 'STRIPE_PRICE_ID_LIFETIME_USD' },
+};
+
+const BILLING_PLANS: BillingPlan[] = ['monthly', 'annual', 'lifetime'];
+
+/**
+ * Price ids in a plan's env var. It may list several, separated by commas:
+ * the current price first, then older ones whose subscribers must still be
+ * recognized (e.g. R$ 24,90 before R$ 34,90). A price with both BRL and USD
+ * (Stripe currency options) can sit in both the BRL and the USD variable.
+ */
+const envPriceIds = (plan: BillingPlan, currency: BillingCurrency): string[] =>
+  (process.env[PRICE_ID_ENV[plan][currency]] ?? '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter(Boolean);
+
+/** The price new purchases use: the first id of the env var. */
+const envPriceId = (plan: BillingPlan, currency: BillingCurrency): string | undefined =>
+  envPriceIds(plan, currency)[0];
+
+const toLocale = (locale: string | null | undefined): Locale => matchLocale(locale) ?? DEFAULT_LOCALE;
+
+/**
+ * Currency a user is billed in: USD for en-US when the USD monthly price is
+ * configured, else BRL. Use the user's stored locale (users.locale), not the
+ * request header: currency is a market decision, not a UI language.
+ */
+export function billingCurrencyFor(locale: string | null | undefined): BillingCurrency {
+  return localeCurrency(toLocale(locale)) === 'USD' && envPriceId('monthly', 'USD') ? 'USD' : 'BRL';
+}
+
+/** Price id for `plan` in the user's billing currency (BRL fallback per plan). */
+export function resolvePriceId(
+  plan: BillingPlan,
+  locale: string | null | undefined,
+): { priceId: string | undefined; currency: BillingCurrency } {
+  const currency = billingCurrencyFor(locale);
+  if (currency === 'USD') {
+    const usd = envPriceId(plan, 'USD');
+    if (usd) return { priceId: usd, currency: 'USD' };
+  }
+  return { priceId: envPriceId(plan, 'BRL'), currency: 'BRL' };
+}
+
+/** Stripe-hosted pages (Checkout, Billing Portal) language. */
+export function stripeLocaleFor(locale: string | null | undefined): 'pt-BR' | 'en' {
+  return toLocale(locale) === 'pt-BR' ? 'pt-BR' : 'en';
+}
+
+export interface PublicPrice {
+  plan: BillingPlan;
+  /** Minor units (cents), as Stripe stores it. */
+  amount: number;
+  /** ISO 4217, upper case (`BRL`, `USD`). */
+  currency: string;
+  /** `month` / `year` for subscriptions, null for one-time (lifetime). */
+  interval: Stripe.Price.Recurring.Interval | null;
+}
+
+const PRICE_CACHE_TTL_MS = 10 * 60 * 1000;
+const priceCache = new Map<string, { price: Stripe.Price; expiresAt: number }>();
+
+async function retrievePriceCached(priceId: string): Promise<Stripe.Price | null> {
+  if (!stripe) return null;
+  const cached = priceCache.get(priceId);
+  if (cached && cached.expiresAt > Date.now()) return cached.price;
+  const price = await stripe.prices.retrieve(priceId, { expand: ['currency_options'] });
+  priceCache.set(priceId, { price, expiresAt: Date.now() + PRICE_CACHE_TTL_MS });
+  return price;
+}
+
+/**
+ * Prices to show a user, read from Stripe (amount and currency are the real
+ * `price` values, never hard-coded). Cached 10 minutes per price id. Empty
+ * `prices` when Stripe is not configured; a plan whose price id is missing or
+ * fails to load is left out.
+ */
+export async function getPublicPrices(
+  locale: string | null | undefined,
+): Promise<{ currency: BillingCurrency; prices: PublicPrice[] }> {
+  const currency = billingCurrencyFor(locale);
+  if (!stripe) return { currency, prices: [] };
+
+  const prices: PublicPrice[] = [];
+  for (const plan of BILLING_PLANS) {
+    const { priceId, currency: planCurrency } = resolvePriceId(plan, locale);
+    if (!priceId) continue;
+    try {
+      const price = await retrievePriceCached(priceId);
+      if (!price || price.unit_amount == null || price.active === false) continue;
+      // A multi-currency price: the amount in the user's currency when it has one.
+      const option = price.currency_options?.[planCurrency.toLowerCase()];
+      const inOption = option?.unit_amount != null && price.currency.toUpperCase() !== planCurrency;
+      prices.push({
+        plan,
+        amount: inOption ? (option.unit_amount as number) : price.unit_amount,
+        currency: inOption ? planCurrency : price.currency.toUpperCase(),
+        interval: price.recurring?.interval ?? null,
+      });
+    } catch (error) {
+      console.error(`[stripe] Failed to load price for ${plan}:`, {
+        priceId,
+        message: error instanceof Error ? error.message : 'Unknown error',
+      });
+    }
+  }
+  return { currency, prices };
+}
+
+/**
+ * Stripe Checkout (subscription mode) for a monthly or annual plan, in the
+ * user's billing currency and language. `client_reference_id` is the same
+ * signed reference the Payment Links use, so checkout.session.completed links
+ * it to the user exactly like a Payment Link purchase.
+ */
+export async function createCheckoutSession(params: {
+  userId: string;
+  plan: Exclude<BillingPlan, 'lifetime'>;
+  clientReferenceId: string;
+  customerEmail?: string;
+  /** UI language of the request (Stripe page language). */
+  uiLocale: string | null | undefined;
+  successUrl: string;
+  cancelUrl: string;
+}): Promise<{ url: string; currency: BillingCurrency }> {
+  if (!stripe) {
+    throw new Error('Stripe is not configured');
+  }
+
+  const user = await getUserById(params.userId);
+  const { priceId, currency } = resolvePriceId(params.plan, user?.locale);
+  if (!priceId) {
+    throw new Error(`No Stripe price configured for plan "${params.plan}"`);
+  }
+
+  const session = await stripe.checkout.sessions.create({
+    mode: 'subscription',
+    line_items: [{ price: priceId, quantity: 1 }],
+    // Explicit, so a multi-currency price bills in the user's currency
+    // whatever country Stripe sees.
+    currency: currency.toLowerCase(),
+    client_reference_id: params.clientReferenceId,
+    locale: stripeLocaleFor(params.uiLocale),
+    success_url: params.successUrl,
+    cancel_url: params.cancelUrl,
+    ...(user?.stripe_customer_id
+      ? { customer: user.stripe_customer_id }
+      : params.customerEmail
+        ? { customer_email: params.customerEmail }
+        : {}),
+    subscription_data: { metadata: { userId: params.userId } },
+    metadata: { userId: params.userId },
+  });
+
+  if (!session.url) {
+    throw new Error('Stripe did not return a checkout URL');
+  }
+  return { url: session.url, currency };
+}
+
 /**
  * Create a Stripe customer and subscription.
  *
@@ -38,12 +216,12 @@ export async function createCustomerWithSubscription(
     throw new Error('Stripe is not configured');
   }
 
-  const priceId = priceIds(process.env.STRIPE_PRICE_ID)[0];
+  const existingUser = await getUserById(params.userId);
+  // USD for en-US users when STRIPE_PRICE_ID_USD is set, else the BRL price.
+  const { priceId, currency } = resolvePriceId('monthly', existingUser?.locale);
   if (!priceId) {
     throw new Error('STRIPE_PRICE_ID not configured');
   }
-
-  const existingUser = await getUserById(params.userId);
   const internalTrialEndsAt =
     existingUser?.subscription_status === 'trialing' && existingUser.trial_ends_at
       ? new Date(existingUser.trial_ends_at)
@@ -65,12 +243,16 @@ export async function createCustomerWithSubscription(
     metadata: {
       userId: params.userId,
     },
+    // Language of Stripe e-mails/receipts for this customer.
+    preferred_locales: [stripeLocaleFor(existingUser?.locale)],
   });
 
   // 2. Create Subscription (mirror internal trial end if applicable)
   const subscriptionParams: Stripe.SubscriptionCreateParams = {
     customer: customer.id,
     items: [{ price: priceId }],
+    // The price may carry several currencies: bill in the user's.
+    currency: currency.toLowerCase(),
     payment_settings: {
       save_default_payment_method: 'on_subscription',
     },
@@ -158,21 +340,12 @@ export async function cancelSubscriptionForDeletion(userId: string): Promise<voi
 
 type PlanType = 'monthly' | 'annual' | 'lifetime' | null;
 
-/** Price ids from an env var: one id, or several separated by commas (old and new prices). */
-function priceIds(value: string | undefined): string[] {
-  return (value ?? '').split(',').map((id) => id.trim()).filter(Boolean);
-}
-
-/**
- * Monthly / annual / lifetime from the Stripe price. Each env var may list
- * old and new prices (e.g. the R$ 24,90 one and the R$ 34,90 / $6 one); a
- * multi-currency price (BRL + USD) is a single id.
- */
+/** Plan of a Stripe price id, in any configured currency (BRL or USD), old or new price. */
 function detectPlanType(priceId: string | undefined | null): PlanType {
   if (!priceId) return null;
-  if (priceIds(process.env.STRIPE_PRICE_ID).includes(priceId)) return 'monthly';
-  if (priceIds(process.env.STRIPE_PRICE_ID_ANNUAL).includes(priceId)) return 'annual';
-  if (priceIds(process.env.STRIPE_PRICE_ID_LIFETIME).includes(priceId)) return 'lifetime';
+  for (const plan of BILLING_PLANS) {
+    if (envPriceIds(plan, 'BRL').includes(priceId) || envPriceIds(plan, 'USD').includes(priceId)) return plan;
+  }
   return null;
 }
 
@@ -318,7 +491,9 @@ export async function syncSubscriptionFromStripe(
  */
 export async function createPortalSession(
   userId: string,
-  returnUrl: string
+  returnUrl: string,
+  /** UI language of the request; the portal opens in it ('pt-BR' or 'en'). */
+  uiLocale?: string | null
 ): Promise<{ url: string }> {
   if (!stripe) {
     throw new Error('Stripe is not configured');
@@ -332,6 +507,7 @@ export async function createPortalSession(
   const session = await stripe.billingPortal.sessions.create({
     customer: user.stripe_customer_id,
     return_url: returnUrl,
+    locale: stripeLocaleFor(uiLocale ?? user.locale),
   });
 
   return { url: session.url };
@@ -423,6 +599,7 @@ interface UserWithStripeInfo {
   subscription_status: string;
   trial_ends_at: string | null;
   trial_extended: boolean | number | null;
+  locale?: string | null;
 }
 
 /**
@@ -434,7 +611,7 @@ export async function getUserById(userId: string): Promise<UserWithStripeInfo | 
     const client = await pool.connect();
     try {
       const result = await client.query(
-        'SELECT id, email, stripe_customer_id, stripe_subscription_id, subscription_status, trial_ends_at, trial_extended FROM users WHERE id = $1',
+        'SELECT id, email, stripe_customer_id, stripe_subscription_id, subscription_status, trial_ends_at, trial_extended, locale FROM users WHERE id = $1',
         [userId]
       );
       return result.rows[0] || null;
@@ -444,7 +621,7 @@ export async function getUserById(userId: string): Promise<UserWithStripeInfo | 
   } else {
     const db = getDatabase();
     const result = await db.get<UserWithStripeInfo>(
-      'SELECT id, email, stripe_customer_id, stripe_subscription_id, subscription_status, trial_ends_at, trial_extended FROM users WHERE id = ?',
+      'SELECT id, email, stripe_customer_id, stripe_subscription_id, subscription_status, trial_ends_at, trial_extended, locale FROM users WHERE id = ?',
       [userId]
     );
     return result ?? null;

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { io, Socket } from 'socket.io-client';
 import { useAuth } from '../contexts/AuthContext';
 import { toast } from '../components/ui/Sonner';
+import { i18n } from '../i18n';
 
 export interface PendingTask {
   id: string;
@@ -49,9 +51,12 @@ const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
 
 export const usePendingTasks = (): UsePendingTasksResult => {
   const { token } = useAuth();
+  // Re-renders the host when the language changes, so `error` follows it
+  const { t } = useTranslation('taskDetails');
   const [pendingTasks, setPendingTasks] = useState<PendingTask[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const error = loadFailed ? t('pending.errors.load') : null;
 
   const refresh = useCallback(async () => {
     if (!token) {
@@ -61,7 +66,7 @@ export const usePendingTasks = (): UsePendingTasksResult => {
 
     try {
       setIsLoading(true);
-      setError(null);
+      setLoadFailed(false);
 
       const response = await fetch(`${API_BASE_URL}/api/pending-tasks`, {
         headers: {
@@ -78,7 +83,7 @@ export const usePendingTasks = (): UsePendingTasksResult => {
       setPendingTasks(data);
     } catch (fetchError) {
       console.error('Error loading pending tasks:', fetchError);
-      setError('Não foi possível carregar as tarefas pendentes.');
+      setLoadFailed(true);
     } finally {
       setIsLoading(false);
     }
@@ -101,7 +106,7 @@ export const usePendingTasks = (): UsePendingTasksResult => {
       }
 
       setPendingTasks((prev) => prev.filter((task) => task.id !== id));
-      toast.success('Tarefa confirmada e criada com sucesso.');
+      toast.success(i18n.t('taskDetails:pending.toast.confirmed'));
     },
     [token]
   );
@@ -123,7 +128,7 @@ export const usePendingTasks = (): UsePendingTasksResult => {
       }
 
       setPendingTasks((prev) => prev.filter((task) => task.id !== id));
-      toast.success('Sugestão rejeitada.');
+      toast.success(i18n.t('taskDetails:pending.toast.rejected'));
     },
     [token]
   );
@@ -175,7 +180,7 @@ export const usePendingTasks = (): UsePendingTasksResult => {
 
     socket.on('pending-task:created', (payload: { id: string; source?: string }) => {
       const sourceLabel = payload.source === 'gmail' ? 'Gmail' : 'WhatsApp';
-      toast.success(`Nova tarefa sugerida via ${sourceLabel}.`);
+      toast.success(i18n.t('taskDetails:pending.toast.suggested', { source: sourceLabel }));
       void refresh();
     });
 

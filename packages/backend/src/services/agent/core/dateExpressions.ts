@@ -22,6 +22,8 @@
  * result can't contradict what the user said.
  */
 
+import { t } from '../../../i18n';
+import { isEnglish, type Locale } from './locale';
 import { addDaysToIsoDate } from './tasks';
 import { getDateTimeForTimezone } from './time';
 
@@ -61,6 +63,12 @@ export interface DateExpression {
   weekday?: number;
   /** "que vem" / "próxima" qualifier on a weekday. */
   nextWeekQualifier?: boolean;
+  /**
+   * English "next <weekday>" whose plain occurrence is still this week
+   * ("next Wednesday" said on a Tuesday): US speakers often mean the one in
+   * next week, so a quick-answer path must let the model decide.
+   */
+  ambiguousNext?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -99,6 +107,43 @@ const MONTH_INDEX: Record<string, number> = {
 
 const MONTH_WORDS =
   'janeiro|fevereiro|mar[çc]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro';
+
+// English (recognised for every user: the gate must not depend on which
+// language the person happened to type in). Outside en-US only the full
+// names are read: the abbreviations are Portuguese words or common in
+// Portuguese text ("ao mar 2 vezes", "Dec 5 Ltda", "mon amour").
+const EN_WEEKDAY_INDEX: Record<string, number> = {
+  sunday: 0,
+  monday: 1,
+  mon: 1,
+  tuesday: 2,
+  tue: 2,
+  tues: 2,
+  wednesday: 3,
+  thursday: 4,
+  thu: 4,
+  thur: 4,
+  thurs: 4,
+  friday: 5,
+  fri: 5,
+  saturday: 6,
+};
+
+// "sun", "sat" and "wed" are left out on purpose: they are ordinary words
+// ("I sat down", "the sun"), never safe as dates without more context.
+const EN_WEEKDAY_WORDS =
+  'sunday|monday|tuesday|wednesday|thursday|friday|saturday|mon|tues?|thu(?:rs?)?|fri';
+const EN_WEEKDAY_LONG_WORDS = 'sunday|monday|tuesday|wednesday|thursday|friday|saturday';
+
+const EN_MONTH_INDEX: Record<string, number> = {
+  january: 1, jan: 1, february: 2, feb: 2, march: 3, mar: 3, april: 4, apr: 4, may: 5,
+  june: 6, jun: 6, july: 7, jul: 7, august: 8, aug: 8, september: 9, sep: 9, sept: 9,
+  october: 10, oct: 10, november: 11, nov: 11, december: 12, dec: 12,
+};
+
+const EN_MONTH_LONG_WORDS =
+  'january|february|march|april|may|june|july|august|september|october|november|december';
+const EN_MONTH_WORDS = `${EN_MONTH_LONG_WORDS}|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec`;
 
 // Web attachments are appended to the user's turn under this header; their
 // contents (PDF text, image descriptions) are not the user's own words and
@@ -155,10 +200,148 @@ function resolveExplicitDate(
 interface Matcher {
   kind: DateExpressionKind;
   regex: RegExp;
-  build: (m: RegExpExecArray, todayIso: string) => Partial<DateExpression> | null;
+  build: (m: RegExpExecArray, todayIso: string, locale: Locale) => Partial<DateExpression> | null;
 }
 
-const MATCHERS: Matcher[] = [
+function englishMonthDay(
+  monthWord: string,
+  day: number,
+  year: string | undefined,
+  today: string,
+): Partial<DateExpression> | null {
+  const month = EN_MONTH_INDEX[monthWord.toLowerCase().replace('.', '')];
+  if (!month || day < 1 || day > 31) return null;
+  const resolved = resolveExplicitDate(day, month, year !== undefined ? Number(year) : undefined, today);
+  return resolved ? { resolved } : null;
+}
+
+/**
+ * English expressions, same kinds and semantics as the Portuguese ones.
+ * `abbreviations` adds "Mon", "Fri", "Dec 5"... (en-US only, see above).
+ */
+function ENGLISH_MATCHERS(abbreviations: boolean): Matcher[] {
+  const weekdayWords = abbreviations ? EN_WEEKDAY_WORDS : EN_WEEKDAY_LONG_WORDS;
+  const monthWords = abbreviations ? EN_MONTH_WORDS : EN_MONTH_LONG_WORDS;
+  return [
+    {
+      kind: 'day_after_tomorrow',
+      regex: /\b(?:the\s+)?day\s+after\s+tomorrow\b/gi,
+      build: (_m, today) => ({ resolved: addDaysToIsoDate(today, 2) }),
+    },
+    {
+      kind: 'tomorrow',
+      regex: /(?<!day\s+after\s)\b(?:tomorrow|tmrw|tmr)\b/gi,
+      build: (_m, today) => ({ resolved: addDaysToIsoDate(today, 1) }),
+    },
+    {
+      kind: 'today',
+      regex: /\b(?:today|tonight)\b/gi,
+      build: (_m, today) => ({ resolved: today }),
+    },
+    {
+      kind: 'yesterday',
+      regex: /\b(the\s+day\s+before\s+)?yesterday\b/gi,
+      build: (m, today) => ({ resolved: addDaysToIsoDate(today, m[1] ? -2 : -1) }),
+    },
+    {
+      kind: 'period_next_week',
+      regex: /(?<!before\s)\b(?:next\s+week|the\s+following\s+week|the\s+week\s+after)\b/gi,
+      build: () => ({}),
+    },
+    {
+      kind: 'period_this_week',
+      regex: /(?<!before\s)\b(?:this|later\s+this)\s+week\b/gi,
+      build: () => ({}),
+    },
+    {
+      kind: 'period_this_month',
+      regex:
+        /(?<!before\s)\b(?:this\s+month|(?:by\s+|at\s+|before\s+)?(?:the\s+)?end\s+of\s+(?:the|this)\s+month)\b/gi,
+      build: () => ({}),
+    },
+    {
+      kind: 'period_coming_days',
+      regex: /\b(?:in|over|within)\s+the\s+(?:next|coming)\s+(?:few\s+)?days\b/gi,
+      build: () => ({}),
+    },
+    {
+      kind: 'weekday',
+      // "last Friday" is narrative about the past, not a date.
+      regex: new RegExp(
+        `(?:\\b(next|this|on)\\s+)?(?<!last\\s)\\b(${weekdayWords})\\b\\.?(\\s+(?:next\\s+week|of\\s+next\\s+week|after\\s+next))?`,
+        'gi',
+      ),
+      build: (m, today) => {
+        const weekday = EN_WEEKDAY_INDEX[m[2].toLowerCase()];
+        if (weekday === undefined) return null;
+        const prefixNext = (m[1] ?? '').toLowerCase() === 'next';
+        const suffix = (m[3] ?? '').trim().toLowerCase();
+        const qualifier = prefixNext || Boolean(suffix);
+        let resolved = nextOccurrenceOfWeekday(today, weekday);
+        if (qualifier && resolved === today) resolved = addDaysToIsoDate(resolved, 7);
+        // Monday that starts next week (a Sunday counts as the end of its week).
+        const nextMonday = addDaysToIsoDate(today, 7 - ((weekdayOf(today) + 6) % 7));
+        let ambiguousNext = false;
+        if (suffix) {
+          // "Friday next week": that day inside next week (Monday to Sunday);
+          // "Thursday after next": one week later still.
+          if (resolved < nextMonday) resolved = addDaysToIsoDate(resolved, 7);
+          if (suffix.startsWith('after')) resolved = addDaysToIsoDate(resolved, 7);
+        } else if (prefixNext && resolved < nextMonday) {
+          ambiguousNext = true;
+        }
+        return {
+          resolved,
+          weekday,
+          nextWeekQualifier: qualifier,
+          ...(ambiguousNext ? { ambiguousNext } : {}),
+        };
+      },
+    },
+    {
+      kind: 'in_days',
+      regex: /\b(?:in|within|in\s+the\s+next)\s+(\d{1,3})\s+days?\b|\b(\d{1,3})\s+days?\s+from\s+now\b/gi,
+      build: (m, today) => {
+        const n = Number(m[1] ?? m[2]);
+        if (!Number.isFinite(n) || n < 0 || n > 366) return null;
+        return { resolved: addDaysToIsoDate(today, n) };
+      },
+    },
+    {
+      // "Nov 4", "November 4th", "November 4, 2026".
+      kind: 'explicit_day',
+      regex: new RegExp(
+        `\\b(${monthWords})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(\\d{4})\\b)?`,
+        'gi',
+      ),
+      build: (m, today) => englishMonthDay(m[1], Number(m[2]), m[3], today),
+    },
+    {
+      // "4th of November", "the 4th of Nov 2026".
+      kind: 'explicit_day',
+      regex: new RegExp(
+        `\\b(\\d{1,2})(?:st|nd|rd|th)\\s+(?:of\\s+)?(${monthWords})\\b\\.?(?:,?\\s+(\\d{4})\\b)?`,
+        'gi',
+      ),
+      build: (m, today) => englishMonthDay(m[2], Number(m[1]), m[3], today),
+    },
+    {
+      // "on the 24th", "the 24th" (no month): next such day of the month.
+      kind: 'explicit_day',
+      regex: new RegExp(
+        `\\b(?:on\\s+)?the\\s+(\\d{1,2})(?:st|nd|rd|th)\\b(?!\\s+(?:of\\s+)?(?:${EN_MONTH_WORDS})\\b)`,
+        'gi',
+      ),
+      build: (m, today) => {
+        const day = Number(m[1]);
+        if (day < 1 || day > 31) return null;
+        return { resolved: nextOccurrenceOfMonthDay(today, day) };
+      },
+    },
+  ];
+}
+
+const PORTUGUESE_MATCHERS: Matcher[] = [
   // JS `\b` is ASCII-only: `amanh[ãa]\b` never matched the accented spelling
   // ("ã" is not a word char, so there is no boundary before the end of the
   // string). These two use a Unicode-aware lookahead instead.
@@ -251,11 +434,13 @@ const MATCHERS: Matcher[] = [
   },
   {
     kind: 'explicit_date',
+    // DD/MM for pt-BR, MM/DD for en-US (the user's own convention).
     regex: /\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?\b/g,
-    build: (m, today) => {
+    build: (m, today, locale) => {
+      const [dd, mm] = isEnglish(locale) ? [Number(m[2]), Number(m[1])] : [Number(m[1]), Number(m[2])];
       const resolved = resolveExplicitDate(
-        Number(m[1]),
-        Number(m[2]),
+        dd,
+        mm,
         m[3] !== undefined ? Number(m[3]) : undefined,
         today,
       );
@@ -289,12 +474,24 @@ const MATCHERS: Matcher[] = [
   },
 ];
 
+const MATCHERS_BY_LOCALE: Record<Locale, Matcher[]> = {
+  'pt-BR': [...PORTUGUESE_MATCHERS, ...ENGLISH_MATCHERS(false)],
+  'en-US': [...PORTUGUESE_MATCHERS, ...ENGLISH_MATCHERS(true)],
+};
+
 export interface DetectDateOptions {
   /**
    * YYYY-MM-DD the relative expressions resolve against, instead of today in
    * `timezone` (e.g. a note's day: "amanhã" said in that meeting).
    */
   todayIso?: string;
+  /**
+   * The user's language. Changes how an ambiguous numeric date is read
+   * ("04/11" = 4 Nov in pt-BR, Apr 11 in en-US) and whether English
+   * abbreviations ("Fri", "Dec 5") count (en-US only); full words are
+   * recognised in both languages regardless. Defaults to pt-BR.
+   */
+  locale?: Locale;
 }
 
 /**
@@ -313,12 +510,13 @@ export function detectDateExpressions(
       ? options.todayIso
       : getDateTimeForTimezone(timezone).isoDate;
 
+  const locale: Locale = options.locale ?? 'pt-BR';
   const found: DateExpression[] = [];
-  for (const matcher of MATCHERS) {
+  for (const matcher of MATCHERS_BY_LOCALE[locale] ?? MATCHERS_BY_LOCALE['pt-BR']) {
     matcher.regex.lastIndex = 0;
     let m: RegExpExecArray | null;
     while ((m = matcher.regex.exec(text)) !== null) {
-      const extra = matcher.build(m, today);
+      const extra = matcher.build(m, today, locale);
       if (!extra) continue;
       found.push({ kind: matcher.kind, text: m[0], index: m.index, ...extra });
       if (m[0].length === 0) matcher.regex.lastIndex++;
@@ -375,20 +573,20 @@ export interface DueDateDecision {
   pendingQuestion?: { expression: DateExpression; text: string };
 }
 
-export function questionForPeriod(expression: DateExpression): string {
+export function questionForPeriod(expression: DateExpression, locale: Locale = 'pt-BR'): string {
   const lowered = expression.text.toLowerCase();
   switch (expression.kind) {
     case 'period_this_week':
-      return 'Qual dia dessa semana?';
+      return t(locale, 'agent.questions.periodThisWeek');
     case 'period_this_month':
-      return 'Qual dia do mês?';
+      return t(locale, 'agent.questions.periodThisMonth');
     case 'period_coming_days':
-      return 'Qual dia fica melhor?';
+      return t(locale, 'agent.questions.periodComingDays');
     default:
       if (/pr[óo]xima\s+semana|semana\s+pr[óo]xima|seguinte/.test(lowered)) {
-        return 'Qual dia da próxima semana?';
+        return t(locale, 'agent.questions.periodFollowingWeek');
       }
-      return 'Qual dia da semana que vem?';
+      return t(locale, 'agent.questions.periodNextWeek');
   }
 }
 
@@ -417,6 +615,9 @@ function allowedDatesFor(expr: DateExpression, todayIso: string): Set<string> | 
       // Any matching weekday in the next two weeks (the model may know from
       // history whether "sexta" is this week or next), plus its eve.
       if (expr.weekday === undefined) return null;
+      // "Thursday after next" can land past the two-week window.
+      allowed.add(expr.resolved);
+      allowed.add(addDaysToIsoDate(expr.resolved, -1));
       for (let i = 0; i <= 14; i++) {
         const iso = addDaysToIsoDate(todayIso, i);
         if (weekdayOf(iso) === expr.weekday) {
@@ -455,8 +656,9 @@ export function reconcileDueDate(
   proposed: string | undefined,
   userMessage: string | undefined | null,
   timezone: string,
+  locale: Locale = 'pt-BR',
 ): DueDateDecision {
-  const expressions = detectDateExpressions(userMessage, timezone);
+  const expressions = detectDateExpressions(userMessage, timezone, { locale });
   if (expressions.length === 0) {
     // 0. A day in the past the user never mentioned is not a deadline — it is
     //    the model copying an official date it just looked up ("prazo do IRPF
@@ -479,7 +681,7 @@ export function reconcileDueDate(
   //    even when the model (correctly) left due_date empty.
   const period = periodNeedingDay(expressions);
   if (period) {
-    const pendingQuestion = { expression: period, text: questionForPeriod(period) };
+    const pendingQuestion = { expression: period, text: questionForPeriod(period, locale) };
     if (proposed === undefined) return { action: 'keep_model_value', pendingQuestion };
     return {
       action: 'hold',

@@ -8,6 +8,8 @@
  * Web = SSE stream).
  */
 
+import type { Locale } from '../../../i18n/locale';
+
 // ---------------------------------------------------------------------------
 // Domain rows
 // ---------------------------------------------------------------------------
@@ -175,8 +177,16 @@ export interface AgentPendingQuestion {
   expression?: string;
   /** Ready-to-send question text in Jarvi's voice. */
   text: string;
-  /** 2–5 short quick replies. The web renders them as buttons. */
+  /** 2–5 short quick replies, in the user's language. The web renders them as buttons. */
   choices: string[];
+  /**
+   * Stable, language-independent id per choice (same order as `choices`):
+   * `today`, `tomorrow`, `this_week`, `skip`, `time:14:00`, `date:2026-11-04`,
+   * `at_time`, `1h_before`, `1d_before`, `day_of`, `eve`. A client may send
+   * the id back as the answer instead of the label; `pendingAnswer.ts`
+   * resolves both (and old Portuguese labels).
+   */
+  choiceIds?: string[];
   /** Task the question is about, when known. */
   taskId?: string;
   /** Title of that task, so the UI can label the artifact without guessing. */
@@ -293,6 +303,12 @@ export interface ChannelProfile {
 
 export interface AgentContext {
   userId: string;
+  /**
+   * Language of everything the person reads this run (replies, confirmations,
+   * quick replies, status lines) and of the prompt. Loaded once per run by the
+   * adapter. Missing = pt-BR (see core/locale.ts).
+   */
+  locale?: Locale;
   /** PostHog distinct_id — the user's email. Optional so tests can omit it. */
   email?: string;
   /** User's display name for personalization (first name only). */

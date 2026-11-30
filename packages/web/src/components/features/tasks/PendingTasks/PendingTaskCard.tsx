@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { X, Check } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import { PendingTask } from '../../../../hooks/usePendingTasks';
+import { useFormat } from '../../../../i18n';
+import { getCategoryLabel } from '../CategoryPicker/categoryLabels';
 import styles from './PendingTaskCard.module.css';
 import whatsappIcon from '../../../../assets/icons/whatsapp.svg';
 import gmailIcon from '../../../../assets/icons/gmail.svg';
@@ -13,15 +16,6 @@ interface PendingTaskCardProps {
   onClick?: (task: PendingTask) => void;
   isActive?: boolean;
 }
-
-const formatDateShort = (value: string | null): string | null => {
-  if (!value) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' })
-    .replace('.', '')
-    .replace(' de ', ' ');
-};
 
 const getAppSource = (source: string): { name: string; icon: string } | null => {
   if (source === 'gmail') return { name: 'Gmail', icon: gmailIcon };
@@ -36,9 +30,12 @@ export const PendingTaskCard: React.FC<PendingTaskCardProps> = ({
   onClick,
   isActive = false,
 }) => {
+  const { t } = useTranslation('taskDetails');
+  const { formatDate } = useFormat();
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const dateLabel = formatDateShort(task.suggested_due_date);
+  // pt "3 nov" / en "Nov 3"; empty when there is no (valid) date
+  const dateLabel = task.suggested_due_date ? formatDate(task.suggested_due_date, 'dayMonthLower') : '';
   const appSource = getAppSource(task.source);
 
   const handleConfirm = async () => {
@@ -86,7 +83,7 @@ export const PendingTaskCard: React.FC<PendingTaskCardProps> = ({
           )}
 
           {task.suggested_category && (
-            <span className={styles.categoryChip}>{task.suggested_category}</span>
+            <span className={styles.categoryChip}>{getCategoryLabel(task.suggested_category)}</span>
           )}
         </div>
       </div>
@@ -97,8 +94,8 @@ export const PendingTaskCard: React.FC<PendingTaskCardProps> = ({
           className={styles.actionBtn}
           onClick={handleReject}
           disabled={isSubmitting}
-          aria-label="Rejeitar tarefa"
-          title="Rejeitar"
+          aria-label={t('pending.rejectTask')}
+          title={t('pending.reject')}
           type="button"
         >
           <X size={20} weight="regular" />
@@ -108,8 +105,8 @@ export const PendingTaskCard: React.FC<PendingTaskCardProps> = ({
           className={`${styles.actionBtn} ${styles.actionBtnConfirm}`}
           onClick={handleConfirm}
           disabled={isSubmitting}
-          aria-label="Confirmar tarefa"
-          title="Confirmar"
+          aria-label={t('pending.confirmTask')}
+          title={t('actions.confirm', { ns: 'common' })}
           type="button"
         >
           <Check size={20} weight="regular" />

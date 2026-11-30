@@ -11,6 +11,7 @@ import {
   setTaskCompleted,
   updateTask,
 } from './tasks';
+import { DEFAULT_LOCALE, normalizeLocale, t, type Locale } from '../../i18n';
 
 const hits = new Map<string, { reset: number; count: number }>();
 
@@ -29,10 +30,11 @@ function textResult(data: unknown) {
   return { content: [{ type: 'text' as const, text: JSON.stringify(data) }] };
 }
 
-function errorResult(error: unknown) {
+/** Tool error in the person's language (`locale` from the request, see mcpRoutes). */
+function errorResult(error: unknown, locale: Locale) {
   const message = error instanceof McpTaskError
-    ? error.message
-    : 'Não foi possível concluir a ação.';
+    ? error.describe(locale)
+    : t(locale, 'errors.mcp.actionFailed');
   if (!(error instanceof McpTaskError)) console.error('MCP tool failed', error);
   return { content: [{ type: 'text' as const, text: message }], isError: true as const };
 }
@@ -41,7 +43,7 @@ const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: fa
 const additive = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 const destructive = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
 
-function jarviServer(userId: string): McpServer {
+function jarviServer(userId: string, locale: Locale): McpServer {
   const server = new McpServer({ name: 'jarvi', version: '1.0.0' });
 
   server.registerTool(
@@ -73,7 +75,7 @@ function jarviServer(userId: string): McpServer {
           limit: args.limit,
         }));
       } catch (error) {
-        return errorResult(error);
+        return errorResult(error, locale);
       }
     },
   );
@@ -90,7 +92,7 @@ function jarviServer(userId: string): McpServer {
       try {
         return textResult(await readTask(userId, task_id));
       } catch (error) {
-        return errorResult(error);
+        return errorResult(error, locale);
       }
     },
   );
@@ -107,7 +109,7 @@ function jarviServer(userId: string): McpServer {
       try {
         return textResult(await listCategories(userId));
       } catch (error) {
-        return errorResult(error);
+        return errorResult(error, locale);
       }
     },
   );
@@ -139,7 +141,7 @@ function jarviServer(userId: string): McpServer {
           category: args.category,
         }));
       } catch (error) {
-        return errorResult(error);
+        return errorResult(error, locale);
       }
     },
   );
@@ -172,7 +174,7 @@ function jarviServer(userId: string): McpServer {
           category: args.category,
         }));
       } catch (error) {
-        return errorResult(error);
+        return errorResult(error, locale);
       }
     },
   );
@@ -189,7 +191,7 @@ function jarviServer(userId: string): McpServer {
       try {
         return textResult(await setTaskCompleted(userId, task_id, true));
       } catch (error) {
-        return errorResult(error);
+        return errorResult(error, locale);
       }
     },
   );
@@ -206,7 +208,7 @@ function jarviServer(userId: string): McpServer {
       try {
         return textResult(await setTaskCompleted(userId, task_id, false));
       } catch (error) {
-        return errorResult(error);
+        return errorResult(error, locale);
       }
     },
   );
@@ -223,7 +225,7 @@ function jarviServer(userId: string): McpServer {
       try {
         return textResult(await removeTask(userId, task_id));
       } catch (error) {
-        return errorResult(error);
+        return errorResult(error, locale);
       }
     },
   );
@@ -236,7 +238,9 @@ const mcpHandler = createMcpHandler((ctx) => {
   if (typeof userId !== 'string' || !userId) {
     throw new Error('MCP request missing principal');
   }
-  return jarviServer(userId);
+  // Set by mcpRoutes from X-Jarvi-Locale / users.locale / Accept-Language.
+  const locale = normalizeLocale(ctx.authInfo?.extra?.locale) ?? DEFAULT_LOCALE;
+  return jarviServer(userId, locale);
 });
 
 export const handleMcpRequest = toNodeHandler(mcpHandler, {

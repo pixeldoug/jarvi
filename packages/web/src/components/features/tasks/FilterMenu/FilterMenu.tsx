@@ -19,6 +19,8 @@ import {
   Tray,
   X,
 } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
+import { getCategoryLabel } from '../CategoryPicker/categoryLabels';
 import { Divider, Dropdown, ListItem, NoteIcon } from '../../../ui';
 import { TaskCheckbox } from '../TaskCheckbox';
 import { useMediaQuery } from '../../../../hooks/useMediaQuery';
@@ -59,43 +61,62 @@ interface FilterOption {
   icon?: ReactNode;
 }
 
+/** A fixed option: the label is a `tasks` key resolved at render time */
+interface StaticFilterOption {
+  value: string;
+  labelKey?: FilterLabelKey;
+  /** Brand names are not translated */
+  label?: string;
+  icon?: ReactNode;
+}
+
+type FilterLabelKey =
+  | 'filterMenu.status.overdue'
+  | 'filterMenu.status.recurring'
+  | 'filterMenu.status.inbox'
+  | 'filterMenu.status.completed'
+  | 'filterMenu.priority.high'
+  | 'filterMenu.priority.medium'
+  | 'filterMenu.priority.low'
+  | 'filterMenu.priority.none';
+
 // ============================================================================
 // CONSTANTS
 // ============================================================================
 
-const FACETS: Array<{ id: TaskFilterFacet; label: string }> = [
-  { id: 'status', label: 'Status' },
-  { id: 'priority', label: 'Prioridade' },
-  { id: 'app', label: 'App' },
-  { id: 'category', label: 'Categoria' },
-  { id: 'note', label: 'Nota' },
-];
+const FACETS = [
+  { id: 'status', labelKey: 'filterMenu.facets.status' },
+  { id: 'priority', labelKey: 'filterMenu.facets.priority' },
+  { id: 'app', labelKey: 'filterMenu.facets.app' },
+  { id: 'category', labelKey: 'filterMenu.facets.category' },
+  { id: 'note', labelKey: 'filterMenu.facets.note' },
+] as const satisfies ReadonlyArray<{ id: TaskFilterFacet; labelKey: string }>;
 
-const STATUS_OPTIONS: FilterOption[] = [
-  { value: 'overdue', label: 'Vencidas', icon: <HourglassLow size={16} /> },
-  { value: 'recurring', label: 'Recorrentes', icon: <Repeat size={16} /> },
-  { value: 'inbox', label: 'Sem data', icon: <Tray size={16} /> },
-  { value: 'completed', label: 'Concluídas', icon: <CheckCircle size={16} /> },
+const STATUS_OPTIONS: StaticFilterOption[] = [
+  { value: 'overdue', labelKey: 'filterMenu.status.overdue', icon: <HourglassLow size={16} /> },
+  { value: 'recurring', labelKey: 'filterMenu.status.recurring', icon: <Repeat size={16} /> },
+  { value: 'inbox', labelKey: 'filterMenu.status.inbox', icon: <Tray size={16} /> },
+  { value: 'completed', labelKey: 'filterMenu.status.completed', icon: <CheckCircle size={16} /> },
 ];
 
 // Same labels and colors as PriorityPicker
-const PRIORITY_OPTIONS: FilterOption[] = [
-  { value: 'high', label: 'Urgente', icon: <Fire size={16} weight="fill" color="#F87171" /> },
-  { value: 'medium', label: 'Média', icon: <Fire size={16} weight="fill" color="#FCD34D" /> },
-  { value: 'low', label: 'Baixa', icon: <Fire size={16} weight="fill" color="#60A5FA" /> },
-  { value: 'none', label: 'Sem prioridade' },
+const PRIORITY_OPTIONS: StaticFilterOption[] = [
+  { value: 'high', labelKey: 'filterMenu.priority.high', icon: <Fire size={16} weight="fill" color="#F87171" /> },
+  { value: 'medium', labelKey: 'filterMenu.priority.medium', icon: <Fire size={16} weight="fill" color="#FCD34D" /> },
+  { value: 'low', labelKey: 'filterMenu.priority.low', icon: <Fire size={16} weight="fill" color="#60A5FA" /> },
+  { value: 'none', labelKey: 'filterMenu.priority.none' },
 ];
 
-const APP_OPTIONS: FilterOption[] = [
+const APP_OPTIONS: StaticFilterOption[] = [
   { value: 'whatsapp', label: 'WhatsApp', icon: <img src={whatsappIcon} alt="" /> },
   { value: 'gmail', label: 'Gmail', icon: <img src={gmailIcon} alt="" /> },
 ];
 
 /** Shown when a facet built from the tasks has no option */
-const EMPTY_MESSAGES: Partial<Record<TaskFilterFacet, string>> = {
-  category: 'Nenhuma tarefa com categoria.',
-  note: 'Nenhuma tarefa veio de uma nota.',
-};
+const EMPTY_MESSAGE_KEYS = {
+  category: 'filterMenu.empty.category',
+  note: 'filterMenu.empty.note',
+} as const satisfies Partial<Record<TaskFilterFacet, string>>;
 
 // Lets a diagonal move toward the open submenu cross other rows without swapping it
 const HOVER_SWITCH_DELAY_MS = 150;
@@ -113,6 +134,7 @@ export function FilterMenu({
   onFiltersChange,
   categories,
 }: FilterMenuProps) {
+  const { t } = useTranslation(['tasks', 'common']);
   const isMobile = useMediaQuery(MOBILE_BREAKPOINT);
   const { data: notes } = useNotesList();
   const [activeFacet, setActiveFacet] = useState<TaskFilterFacet | null>(null);
@@ -158,6 +180,13 @@ export function FilterMenu({
     onFiltersChange({ ...filters, [facet]: next } as TaskFilters);
   };
 
+  const resolveStatic = (options: StaticFilterOption[]): FilterOption[] =>
+    options.map(({ value, labelKey, label, icon }) => ({
+      value,
+      label: labelKey ? t(labelKey) : (label ?? value),
+      icon,
+    }));
+
   const optionsFor = (facet: TaskFilterFacet): FilterOption[] => {
     const selected: string[] = filters[facet];
     // Built from the tasks: only what they hold (or is already picked)
@@ -165,11 +194,11 @@ export function FilterMenu({
 
     switch (facet) {
       case 'status':
-        return STATUS_OPTIONS;
+        return resolveStatic(STATUS_OPTIONS);
       case 'priority':
-        return PRIORITY_OPTIONS;
+        return resolveStatic(PRIORITY_OPTIONS);
       case 'app':
-        return APP_OPTIONS;
+        return resolveStatic(APP_OPTIONS);
       case 'category': {
         const names = [...categories];
         for (const value of [...counts.keys(), ...selected]) {
@@ -177,18 +206,18 @@ export function FilterMenu({
         }
         const options: FilterOption[] = names
           .filter(present)
-          .map((name) => ({ value: name, label: name, icon: <Hash size={16} /> }));
-        if (present(NO_CATEGORY)) options.push({ value: NO_CATEGORY, label: 'Sem categoria' });
+          .map((name) => ({ value: name, label: getCategoryLabel(name), icon: <Hash size={16} /> }));
+        if (present(NO_CATEGORY)) options.push({ value: NO_CATEGORY, label: t('filterMenu.noCategory') });
         return options;
       }
       case 'note': {
         // Notes list order (last updated first); a note missing from it goes last
         const ids = [...new Set([...counts.keys(), ...selected])];
         const order = new Map((notes ?? []).map((note, index) => [note.id, index]));
-        const titles = new Map((notes ?? []).map((note) => [note.id, note.title.trim() || 'Nova nota']));
+        const titles = new Map((notes ?? []).map((note) => [note.id, note.title.trim() || t('common:actions.newNote')]));
         return ids
           .sort((a, b) => (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity))
-          .map((id) => ({ value: id, label: titles.get(id) ?? 'Nota', icon: <NoteIcon size={16} /> }));
+          .map((id) => ({ value: id, label: titles.get(id) ?? t('filterMenu.noteFallback'), icon: <NoteIcon size={16} /> }));
       }
     }
   };
@@ -196,7 +225,8 @@ export function FilterMenu({
   const renderOptions = (facet: TaskFilterFacet) => {
     const options = optionsFor(facet);
     if (options.length === 0) {
-      return <p className={styles.empty}>{EMPTY_MESSAGES[facet]}</p>;
+      const emptyKey = facet === 'category' || facet === 'note' ? EMPTY_MESSAGE_KEYS[facet] : null;
+      return <p className={styles.empty}>{emptyKey ? t(emptyKey) : null}</p>;
     }
     const selected: string[] = filters[facet];
     return (
@@ -235,7 +265,7 @@ export function FilterMenu({
           onMouseLeave={() => window.clearTimeout(hoverTimer.current)}
         >
           <ListItem
-            label={facet.label}
+            label={t(facet.labelKey)}
             counter={filters[facet.id].length}
             counterVariant="chip"
             active={activeFacet === facet.id}
@@ -248,13 +278,14 @@ export function FilterMenu({
       {countActiveFilters(filters) > 0 && (
         <>
           <Divider className={styles.divider} />
-          <ListItem label="Limpar filtros" icon={X} onClick={() => onFiltersChange(EMPTY_TASK_FILTERS)} />
+          <ListItem label={t('filterMenu.clear')} icon={X} onClick={() => onFiltersChange(EMPTY_TASK_FILTERS)} />
         </>
       )}
     </>
   );
 
-  const activeFacetLabel = FACETS.find((facet) => facet.id === activeFacet)?.label ?? '';
+  const activeFacetKey = FACETS.find((facet) => facet.id === activeFacet)?.labelKey;
+  const activeFacetLabel = activeFacetKey ? t(activeFacetKey) : '';
 
   return (
     <>

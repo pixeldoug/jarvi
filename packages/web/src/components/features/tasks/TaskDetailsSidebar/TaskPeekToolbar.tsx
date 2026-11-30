@@ -19,15 +19,17 @@ import {
   SidebarSimple,
   type Icon,
 } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import { Button, Dropdown, ListItem, Tooltip } from '../../../ui';
 import styles from './TaskPeekToolbar.module.css';
 
 /** How a task opens from the list */
 export type TaskPeekMode = 'side' | 'full';
 
-const PEEK_MODES: Array<{ mode: TaskPeekMode; label: string; icon: Icon }> = [
-  { mode: 'side', label: 'Painel lateral', icon: SidebarSimple },
-  { mode: 'full', label: 'Página inteira', icon: Rectangle },
+/** Labels: taskDetails:peek.modes.<mode>, resolved at render time */
+const PEEK_MODES: Array<{ mode: TaskPeekMode; icon: Icon }> = [
+  { mode: 'side', icon: SidebarSimple },
+  { mode: 'full', icon: Rectangle },
 ];
 
 export interface TaskPeekToolbarProps {
@@ -84,6 +86,7 @@ export function TaskPeekToolbar({
   onNext,
   showNavigation = false,
 }: TaskPeekToolbarProps) {
+  const { t } = useTranslation('taskDetails');
   const [isModeMenuOpen, setIsModeMenuOpen] = useState(false);
   const modeButtonRef = useRef<HTMLSpanElement>(null);
   const current = PEEK_MODES.find((option) => option.mode === peekMode) ?? PEEK_MODES[0];
@@ -91,11 +94,11 @@ export function TaskPeekToolbar({
 
   return (
     <div className={styles.toolbar}>
-      {onClose && <ToolbarButton icon={CaretDoubleRight} label="Fechar (Esc)" onClick={onClose} />}
+      {onClose && <ToolbarButton icon={CaretDoubleRight} label={t('peek.close')} onClick={onClose} />}
       {onToggleSize && (
         <ToolbarButton
           icon={variant === 'side' ? ArrowsOutSimple : ArrowsInSimple}
-          label={variant === 'side' ? 'Abrir em página inteira' : 'Abrir no painel lateral'}
+          label={variant === 'side' ? t('peek.openFullPage') : t('peek.openSidePanel')}
           onClick={onToggleSize}
         />
       )}
@@ -107,7 +110,7 @@ export function TaskPeekToolbar({
               <span className={styles.divider} aria-hidden="true" />
               <span ref={modeButtonRef} className={styles.anchor}>
                 <Tooltip
-                  label="Abrir tarefas em…"
+                  label={t('peek.openTasksIn')}
                   position="bottom"
                   showDelay={300}
                   disabled={isModeMenuOpen}
@@ -118,7 +121,7 @@ export function TaskPeekToolbar({
                     icon={current.icon}
                     iconPosition="icon-only"
                     active={isModeMenuOpen}
-                    aria-label={`Abrir tarefas em: ${current.label}`}
+                    aria-label={t('peek.openTasksInMode', { mode: t(`peek.modes.${current.mode}`) })}
                     aria-haspopup="menu"
                     aria-expanded={isModeMenuOpen}
                     onClick={() => setIsModeMenuOpen((open) => !open)}
@@ -136,7 +139,7 @@ export function TaskPeekToolbar({
                 {PEEK_MODES.map((option) => (
                   <ListItem
                     key={option.mode}
-                    label={option.label}
+                    label={t(`peek.modes.${option.mode}`)}
                     icon={option.icon}
                     className={option.mode === 'side' ? styles.mirroredIcon : undefined}
                     trailing={option.mode === peekMode ? <Check size={16} weight="bold" /> : undefined}
@@ -153,8 +156,8 @@ export function TaskPeekToolbar({
           {showNavigation && (
             <>
               <span className={styles.divider} aria-hidden="true" />
-              <ToolbarButton icon={CaretUp} label="Tarefa anterior" onClick={onPrevious} disabled={!onPrevious} />
-              <ToolbarButton icon={CaretDown} label="Próxima tarefa" onClick={onNext} disabled={!onNext} />
+              <ToolbarButton icon={CaretUp} label={t('peek.previous')} onClick={onPrevious} disabled={!onPrevious} />
+              <ToolbarButton icon={CaretDown} label={t('peek.next')} onClick={onNext} disabled={!onNext} />
             </>
           )}
         </div>

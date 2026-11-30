@@ -2,6 +2,7 @@
  * NoteNotesTab — the user's own notes (rich text with slash commands).
  */
 
+import { useTranslation } from 'react-i18next';
 import { RichTextEditor } from '../../ui/RichTextEditor/RichTextEditor';
 
 export interface NoteNotesTabProps {
@@ -15,6 +16,7 @@ export interface NoteNotesTabProps {
 }
 
 export function NoteNotesTab({ noteId, content, readOnly, autoFocus, onChange, onBlur }: NoteNotesTabProps) {
+  const { t } = useTranslation('notes');
   return (
     <RichTextEditor
       key={noteId}
@@ -22,9 +24,9 @@ export function NoteNotesTab({ noteId, content, readOnly, autoFocus, onChange, o
       onChange={onChange}
       onBlur={onBlur}
       readOnly={readOnly}
-      placeholder="Escreva suas notas… Digite / para ver os comandos"
+      placeholder={t('notesTab.placeholder')}
       variant="document"
-      ariaLabel="Notas"
+      ariaLabel={t('tabs.notes')}
       autoFocus={autoFocus && !readOnly}
     />
   );

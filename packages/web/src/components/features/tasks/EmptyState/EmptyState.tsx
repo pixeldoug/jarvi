@@ -6,6 +6,7 @@
  */
 
 import { Ghost } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import styles from './EmptyState.module.css';
 
 export interface TaskEmptyStateProps {
@@ -15,10 +16,11 @@ export interface TaskEmptyStateProps {
 }
 
 export function TaskEmptyState({
-  title = 'Nada por aqui ainda',
+  title,
   description,
   className,
 }: TaskEmptyStateProps) {
+  const { t } = useTranslation('common');
   return (
     <div className={[styles.container, className].filter(Boolean).join(' ')}>
       <div className={styles.illustration}>
@@ -27,7 +29,7 @@ export function TaskEmptyState({
         <Ghost size={32} className={styles.iconDim} weight="regular" aria-hidden="true" />
       </div>
       <div className={styles.header}>
-        <p className={styles.title}>{title}</p>
+        <p className={styles.title}>{title ?? t('status.emptyYet')}</p>
         {description && <p className={styles.description}>{description}</p>}
       </div>
     </div>

@@ -7,68 +7,55 @@ export type FeedbackKind = 'report' | 'ideas';
 
 export interface FeedbackSurveyQuestion {
   id: string;
+  /**
+   * The question as defined in the PostHog survey. Sent with the answers so
+   * PostHog groups them; kept in pt-BR on purpose (analytics data, not UI).
+   * The visible label lives in the `layout` catalog (`feedback.<kind>.*`).
+   */
   question: string;
 }
 
+/**
+ * A PostHog survey behind the feedback dialog. Only ids and analytics names
+ * live here; every visible text (title, subtitle, labels, placeholders,
+ * toast) comes from the `layout` catalog, key `feedback.<kind>`.
+ */
 export interface FeedbackSurveyConfig {
   kind: FeedbackKind;
   surveyId: string;
-  title: string;
-  subtitle: string;
-  submitLabel: string;
-  successToast: string;
-  questions: [
-    FeedbackSurveyQuestion & { label: string; placeholder: string; optional: false },
-    FeedbackSurveyQuestion & { label: string; placeholder: string; optional: true },
-  ];
+  /** `$survey_name` in analytics (pt-BR, stable across UI languages) */
+  surveyName: string;
+  questions: [FeedbackSurveyQuestion, FeedbackSurveyQuestion];
 }
 
 export const FEEDBACK_SURVEYS: Record<FeedbackKind, FeedbackSurveyConfig> = {
   report: {
     kind: 'report',
     surveyId: POSTHOG_SURVEY_REPORT_PROBLEM,
-    title: 'Reportar problema',
-    subtitle: 'Conte o que aconteceu. Vamos analisar com o contexto da sua sessão.',
-    submitLabel: 'Enviar',
-    successToast: 'Problema enviado. Obrigado!',
+    surveyName: 'Reportar problema',
     questions: [
       {
         id: 'e5caaf5b-331f-4a79-bd7a-ada7141ad215',
         question: 'O que deu errado?',
-        label: 'O que deu errado?',
-        placeholder: 'Descreva o que aconteceu...',
-        optional: false,
       },
       {
         id: '7d6a736b-f78c-41b3-9caf-84cbc957a450',
         question: 'Em qual tela ou ação isso aconteceu?',
-        label: 'Em qual tela ou ação isso aconteceu?',
-        placeholder: 'Ex: lista de tarefas, calendário, ao criar uma nota',
-        optional: true,
       },
     ],
   },
   ideas: {
     kind: 'ideas',
     surveyId: POSTHOG_SURVEY_SUGGEST_IDEAS,
-    title: 'Sugerir ideias',
-    subtitle: 'Pode ser um recurso novo ou uma melhoria em algo que já existe.',
-    submitLabel: 'Enviar',
-    successToast: 'Ideia enviada. Obrigado!',
+    surveyName: 'Sugerir ideias',
     questions: [
       {
         id: '2abecab1-19b1-4090-9cbe-6ecaf83017b3',
         question: 'Qual ideia você gostaria de ver no Jarvi?',
-        label: 'Qual ideia você gostaria de ver no Jarvi?',
-        placeholder: 'Conte a ideia...',
-        optional: false,
       },
       {
         id: 'a9d8844b-c373-4e95-86b6-cc626f3fd5e6',
         question: 'Por que isso seria útil pra você?',
-        label: 'Por que isso seria útil pra você?',
-        placeholder: 'Opcional — ajuda a priorizar',
-        optional: true,
       },
     ],
   },
@@ -84,7 +71,7 @@ function newSubmissionId(): string {
 export function captureFeedbackShown(posthog: PostHog | undefined, config: FeedbackSurveyConfig): void {
   posthog?.capture('survey shown', {
     $survey_id: config.surveyId,
-    $survey_name: config.title,
+    $survey_name: config.surveyName,
   });
 }
 
@@ -94,7 +81,7 @@ export function captureFeedbackDismissed(
 ): void {
   posthog?.capture('survey dismissed', {
     $survey_id: config.surveyId,
-    $survey_name: config.title,
+    $survey_name: config.surveyName,
   });
 }
 
@@ -106,7 +93,7 @@ export function captureFeedbackSent(
   const [primary, secondary] = answers;
   const properties: Record<string, unknown> = {
     $survey_id: config.surveyId,
-    $survey_name: config.title,
+    $survey_name: config.surveyName,
     $survey_completed: true,
     $survey_submission_id: newSubmissionId(),
     $survey_questions: config.questions.map(({ id, question }) => ({ id, question })),

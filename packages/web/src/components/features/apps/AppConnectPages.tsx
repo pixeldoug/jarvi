@@ -7,10 +7,12 @@
  */
 
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Button, ConnectionChip, Input } from '../../ui';
 import { useAuth } from '../../../contexts/AuthContext';
 import { formatWhatsAppPhone } from '../../../lib/whatsappPhone';
 import { consumeUrlSecret } from '../../../lib/urlSecrets';
+import { i18n } from '../../../i18n';
 import styles from './AppConnectPages.module.css';
 
 // ============================================================================
@@ -63,65 +65,36 @@ export type AppId =
   | 'alexa'
   | 'siri';
 
+/**
+ * An app of the Apps page. Its name and description are not stored here:
+ * they live in the `apps` catalog (`catalog.<id>.name` / `.description`),
+ * resolved at render time with `appName` / `appDescription`.
+ */
 export interface AppDefinition {
   id: AppId;
-  name: string;
-  description: string;
   icon: string;
   available: boolean;
 }
 
 export const APPS: AppDefinition[] = [
-  {
-    id: 'whatsapp',
-    name: 'Whatsapp',
-    description: 'Interaja com a Jarvi no seu whatsapp.',
-    icon: '/icons/apps/whatsapp.svg',
-    available: true,
-  },
-  {
-    id: 'ai',
-    name: 'Assistentes de IA',
-    description: 'Use suas tarefas no ChatGPT, Claude e outros.',
-    icon: '',
-    available: true,
-  },
-  {
-    id: 'gmail',
-    name: 'Gmail',
-    description: 'Deixe a Jarvi te ajudar com seus emails do Google.',
-    icon: '/icons/apps/gmail.svg',
-    available: false,
-  },
-  {
-    id: 'outlook-mail',
-    name: 'Outlook Mail',
-    description: 'Deixe a Jarvi te ajudar com seus emails do Outlook.',
-    icon: '/icons/apps/outlook.svg',
-    available: false,
-  },
-  {
-    id: 'google-calendar',
-    name: 'Google Calendar',
-    description: 'Compartilhe sua agenda do Google com a Jarvi.',
-    icon: '/icons/apps/google-calendar.svg',
-    available: false,
-  },
-  {
-    id: 'alexa',
-    name: 'Alexa',
-    description: 'Use a Alexa para conversar com a Jarvi.',
-    icon: '/icons/apps/alexa.svg',
-    available: false,
-  },
-  {
-    id: 'siri',
-    name: 'Siri',
-    description: 'Use a Siri para conversar com a Jarvi.',
-    icon: '/icons/apps/siri.png',
-    available: false,
-  },
+  { id: 'whatsapp', icon: '/icons/apps/whatsapp.svg', available: true },
+  { id: 'ai', icon: '', available: true },
+  { id: 'gmail', icon: '/icons/apps/gmail.svg', available: false },
+  { id: 'outlook-mail', icon: '/icons/apps/outlook.svg', available: false },
+  { id: 'google-calendar', icon: '/icons/apps/google-calendar.svg', available: false },
+  { id: 'alexa', icon: '/icons/apps/alexa.svg', available: false },
+  { id: 'siri', icon: '/icons/apps/siri.png', available: false },
 ];
+
+/** The app's display name in the current language (call it in render). */
+export function appName(appId: AppId): string {
+  return i18n.t(`apps:catalog.${appId}.name`);
+}
+
+/** The app's one-line description in the current language (call it in render). */
+export function appDescription(appId: AppId): string {
+  return i18n.t(`apps:catalog.${appId}.description`);
+}
 
 // ============================================================================
 // HELPERS
@@ -148,6 +121,7 @@ export const parseApiPayload = async (response: Response): Promise<Record<string
 type WhatsAppState = 'initial' | 'awaitingCode' | 'connected';
 
 export function WhatsAppConnectPage() {
+  const { t } = useTranslation(['apps', 'common']);
   const { token, user, unlinkWhatsApp } = useAuth();
   const canUnlinkWhatsapp = Boolean(user?.email && user?.emailVerified);
 
@@ -221,13 +195,13 @@ export function WhatsAppConnectPage() {
         body: JSON.stringify({ phone }),
       });
       const data = await parseApiPayload(res);
-      if (!res.ok) throw new Error(String(data.error || 'Erro ao enviar código de verificação'));
+      if (!res.ok) throw new Error(String(data.error || t('whatsapp.errors.sendCode')));
 
-      setSuccessMsg(String(data.message || 'Código enviado com sucesso.'));
+      setSuccessMsg(String(data.message || t('whatsapp.success.codeSent')));
       setLinkedPhone(typeof data.phone === 'string' ? data.phone : phone);
       setWhatsappState('awaitingCode');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao enviar código');
+      setError(err instanceof Error ? err.message : t('whatsapp.errors.sendCodeShort'));
     } finally {
       setRequestLoading(false);
     }
@@ -247,10 +221,10 @@ export function WhatsAppConnectPage() {
         body: JSON.stringify({ phone }),
       });
       const data = await parseApiPayload(res);
-      if (!res.ok) throw new Error(String(data.error || 'Erro ao reenviar código'));
-      setSuccessMsg(String(data.message || 'Código reenviado com sucesso.'));
+      if (!res.ok) throw new Error(String(data.error || t('whatsapp.errors.resendCode')));
+      setSuccessMsg(String(data.message || t('whatsapp.success.codeResent')));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao reenviar código');
+      setError(err instanceof Error ? err.message : t('whatsapp.errors.resendCode'));
     } finally {
       setRequestLoading(false);
     }
@@ -271,9 +245,9 @@ export function WhatsAppConnectPage() {
         body: JSON.stringify({ code: verificationCode }),
       });
       const data = await parseApiPayload(res);
-      if (!res.ok) throw new Error(String(data.error || 'Erro ao validar código'));
+      if (!res.ok) throw new Error(String(data.error || t('whatsapp.errors.verifyCode')));
 
-      setSuccessMsg(String(data.message || 'WhatsApp vinculado com sucesso.'));
+      setSuccessMsg(String(data.message || t('whatsapp.success.linked')));
       setLinkedPhone(typeof data.phone === 'string' ? data.phone : linkedPhone);
       setVerificationCode('');
       setWhatsappState('connected');
@@ -281,7 +255,7 @@ export function WhatsAppConnectPage() {
         new CustomEvent('jarvi:whatsapp-link-changed', { detail: { linked: true } })
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao validar código');
+      setError(err instanceof Error ? err.message : t('whatsapp.errors.verifyCode'));
     } finally {
       setVerifyLoading(false);
     }
@@ -293,13 +267,13 @@ export function WhatsAppConnectPage() {
     setUnlinkLoading(true);
     try {
       await unlinkWhatsApp();
-      setSuccessMsg('WhatsApp desvinculado com sucesso.');
+      setSuccessMsg(t('whatsapp.success.unlinked'));
       setLinkedPhone(null);
       setPhone('');
       setVerificationCode('');
       setWhatsappState('initial');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao desvincular WhatsApp');
+      setError(err instanceof Error ? err.message : t('whatsapp.errors.unlink'));
     } finally {
       setUnlinkLoading(false);
     }
@@ -312,18 +286,18 @@ export function WhatsAppConnectPage() {
         <div className={styles.iconContainer}>
           <img
             src="/icons/apps/whatsapp.svg"
-            alt="WhatsApp"
+            alt={t('whatsapp.iconAlt')}
             className={styles.appIcon}
             draggable={false}
           />
         </div>
-        <h1 className={styles.subPageAppName}>Whatsapp</h1>
+        <h1 className={styles.subPageAppName}>{t('whatsapp.title')}</h1>
       </div>
 
-      <p className={styles.pageSubtitle}>Interaja com a Jarvi no seu WhatsApp.</p>
+      <p className={styles.pageSubtitle}>{t('whatsapp.subtitle')}</p>
 
       {/* Feedback */}
-      {statusLoading && <p className={styles.pageSubtitle}>Carregando...</p>}
+      {statusLoading && <p className={styles.pageSubtitle}>{t('common:status.loading')}</p>}
       {error && <p className={styles.feedbackError}>{error}</p>}
       {successMsg && <p className={styles.feedbackSuccess}>{successMsg}</p>}
 
@@ -332,14 +306,14 @@ export function WhatsAppConnectPage() {
         <form className={styles.formSection} onSubmit={handleRequestCode}>
           <div>
             <label className={styles.fieldLabel} htmlFor="wa-phone-initial">
-              Número do WhatsApp
+              {t('whatsapp.phoneLabel')}
             </label>
             <div className={styles.inputRow}>
               <Input
                 id="wa-phone-initial"
                 name="phone"
                 type="tel"
-                placeholder="+551199999999"
+                placeholder={t('whatsapp.phonePlaceholder')}
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 showLabel={false}
@@ -351,10 +325,10 @@ export function WhatsAppConnectPage() {
                 loading={requestLoading}
                 disabled={requestLoading}
               >
-                Enviar Código
+                {t('whatsapp.sendCode')}
               </Button>
             </div>
-            <p className={styles.helperText}>Use DDI + DDD + número</p>
+            <p className={styles.helperText}>{t('whatsapp.phoneHelper')}</p>
           </div>
         </form>
       )}
@@ -364,14 +338,14 @@ export function WhatsAppConnectPage() {
         <form className={styles.formSection} onSubmit={handleVerifyCode}>
           <div>
             <label className={styles.fieldLabel} htmlFor="wa-phone-await">
-              Número do WhatsApp
+              {t('whatsapp.phoneLabel')}
             </label>
             <div className={styles.inputRow}>
               <Input
                 id="wa-phone-await"
                 name="phone"
                 type="tel"
-                placeholder="+551199999999"
+                placeholder={t('whatsapp.phonePlaceholder')}
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 showLabel={false}
@@ -383,21 +357,21 @@ export function WhatsAppConnectPage() {
                 disabled={requestLoading}
                 onClick={handleResendCode}
               >
-                Renviar Código
+                {t('whatsapp.resendCode')}
               </Button>
             </div>
           </div>
 
           <div>
             <label className={styles.fieldLabel} htmlFor="wa-code">
-              Código de verificação
+              {t('whatsapp.codeLabel')}
             </label>
             <div className={styles.inputRow}>
               <Input
                 id="wa-code"
                 name="code"
                 type="text"
-                placeholder="Digite o código de 6 dígitos"
+                placeholder={t('whatsapp.codePlaceholder')}
                 value={verificationCode}
                 onChange={(e) => setVerificationCode(e.target.value)}
                 showLabel={false}
@@ -409,10 +383,10 @@ export function WhatsAppConnectPage() {
                 loading={verifyLoading}
                 disabled={verifyLoading}
               >
-                Confirmar
+                {t('common:actions.confirm')}
               </Button>
             </div>
-            <p className={styles.helperText}>Use DDI + DDD + número</p>
+            <p className={styles.helperText}>{t('whatsapp.phoneHelper')}</p>
           </div>
         </form>
       )}
@@ -433,14 +407,14 @@ export function WhatsAppConnectPage() {
                   disabled={unlinkLoading}
                   onClick={handleUnlink}
                 >
-                  Desconectar
+                  {t('common:actions.disconnect')}
                 </Button>
               </div>
             )}
           </div>
           {!canUnlinkWhatsapp && (
             <p className={styles.helperText}>
-              Adicione um email em Meu perfil para poder desconectar o WhatsApp.
+              {t('whatsapp.addEmailToUnlink')}
             </p>
           )}
         </div>
@@ -454,6 +428,7 @@ export function WhatsAppConnectPage() {
 // ============================================================================
 
 export function GmailConnectPage() {
+  const { t } = useTranslation(['apps', 'common']);
   const { token } = useAuth();
 
   const [connected, setConnected] = useState(false);
@@ -491,7 +466,7 @@ export function GmailConnectPage() {
         const params = new URLSearchParams(window.location.search);
         const gmailParam = params.get('gmail');
         if (gmailParam === 'connected') {
-          setSuccessMsg('Gmail conectado com sucesso!');
+          setSuccessMsg(t('gmail.success.connected'));
           setConnected(true);
           // Clean up URL
           const url = new URL(window.location.href);
@@ -499,14 +474,14 @@ export function GmailConnectPage() {
           window.history.replaceState({}, '', url.toString());
         } else if (gmailParam === 'error') {
           const reason = params.get('reason') ?? 'unknown';
-          setError(`Falha ao conectar Gmail: ${reason}`);
+          setError(t('gmail.errors.connectFailed', { reason }));
           const errorUrl = new URL(window.location.href);
           errorUrl.searchParams.delete('gmail');
           errorUrl.searchParams.delete('reason');
           window.history.replaceState({}, '', errorUrl.toString());
         }
       } catch (err) {
-        if (!cancelled) setError('Erro ao verificar status do Gmail');
+        if (!cancelled) setError(t('gmail.errors.status'));
       } finally {
         if (!cancelled) setStatusLoading(false);
       }
@@ -516,6 +491,8 @@ export function GmailConnectPage() {
     return () => {
       cancelled = true;
     };
+    // `t` is read when a message is set, not a reason to re-check the status.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
   const handleConnect = async () => {
@@ -526,11 +503,11 @@ export function GmailConnectPage() {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await parseApiPayload(res);
-      if (!res.ok) throw new Error(String(data.error || 'Erro ao iniciar conexão com Gmail'));
+      if (!res.ok) throw new Error(String(data.error || t('gmail.errors.startConnect')));
       const url = typeof data.url === 'string' ? data.url : '';
       if (url) window.location.href = url;
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao conectar Gmail');
+      setError(err instanceof Error ? err.message : t('gmail.errors.connect'));
     } finally {
       setConnectLoading(false);
     }
@@ -545,14 +522,23 @@ export function GmailConnectPage() {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await parseApiPayload(res);
-      if (!res.ok) throw new Error(String(data.error || 'Erro ao desconectar Gmail'));
+      if (!res.ok) throw new Error(String(data.error || t('gmail.errors.disconnect')));
       setConnected(false);
-      setSuccessMsg('Gmail desconectado com sucesso.');
+      setSuccessMsg(t('gmail.success.disconnected'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao desconectar Gmail');
+      setError(err instanceof Error ? err.message : t('gmail.errors.disconnect'));
     } finally {
       setDisconnectLoading(false);
     }
+  };
+
+  /** "N tarefa(s) sugerida(s)…" from a sync response */
+  const syncResultMessage = (data: Record<string, unknown>): string => {
+    const created = typeof data.created === 'number' ? data.created : 0;
+    const analyzed = typeof data.analyzed === 'number' ? data.analyzed : 0;
+    return created > 0
+      ? t('gmail.syncResultCreated', { created, analyzed })
+      : t('gmail.syncResultNone', { analyzed });
   };
 
   const handleSyncNow = async () => {
@@ -564,16 +550,10 @@ export function GmailConnectPage() {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await parseApiPayload(res);
-      if (!res.ok) throw new Error(String(data.error || 'Erro ao sincronizar emails'));
-      const created = typeof data.created === 'number' ? data.created : 0;
-      const analyzed = typeof data.analyzed === 'number' ? data.analyzed : 0;
-      setSuccessMsg(
-        created > 0
-          ? `${created} tarefa(s) sugerida(s) a partir de ${analyzed} email(s) analisado(s).`
-          : `${analyzed} email(s) analisado(s). Nenhuma ação necessária encontrada.`,
-      );
+      if (!res.ok) throw new Error(String(data.error || t('gmail.errors.sync')));
+      setSuccessMsg(syncResultMessage(data));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao sincronizar emails');
+      setError(err instanceof Error ? err.message : t('gmail.errors.sync'));
     } finally {
       setSyncLoading(false);
     }
@@ -594,16 +574,10 @@ export function GmailConnectPage() {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await parseApiPayload(res);
-      if (!res.ok) throw new Error(String(data.error || 'Erro ao re-sincronizar emails'));
-      const created = typeof data.created === 'number' ? data.created : 0;
-      const analyzed = typeof data.analyzed === 'number' ? data.analyzed : 0;
-      setSuccessMsg(
-        created > 0
-          ? `${created} tarefa(s) sugerida(s) a partir de ${analyzed} email(s) analisado(s).`
-          : `${analyzed} email(s) analisado(s). Nenhuma ação necessária encontrada.`,
-      );
+      if (!res.ok) throw new Error(String(data.error || t('gmail.errors.resync')));
+      setSuccessMsg(syncResultMessage(data));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao re-sincronizar emails');
+      setError(err instanceof Error ? err.message : t('gmail.errors.resync'));
     } finally {
       setResyncLoading(false);
     }
@@ -616,21 +590,18 @@ export function GmailConnectPage() {
         <div className={styles.iconContainer}>
           <img
             src="/icons/apps/gmail.svg"
-            alt="Gmail"
+            alt={t('gmail.title')}
             className={styles.appIcon}
             draggable={false}
           />
         </div>
-        <h1 className={styles.subPageAppName}>Gmail</h1>
+        <h1 className={styles.subPageAppName}>{t('gmail.title')}</h1>
       </div>
 
-      <p className={styles.pageSubtitle}>
-        Conecte seu Gmail para que a Jarvi identifique emails que precisam de ação e os transforme
-        em tarefas automaticamente.
-      </p>
+      <p className={styles.pageSubtitle}>{t('gmail.subtitle')}</p>
 
       {/* Feedback */}
-      {statusLoading && <p className={styles.pageSubtitle}>Carregando...</p>}
+      {statusLoading && <p className={styles.pageSubtitle}>{t('common:status.loading')}</p>}
       {error && <p className={styles.feedbackError}>{error}</p>}
       {successMsg && <p className={styles.feedbackSuccess}>{successMsg}</p>}
 
@@ -643,12 +614,9 @@ export function GmailConnectPage() {
             disabled={connectLoading}
             onClick={handleConnect}
           >
-            Conectar com Google
+            {t('gmail.connectWithGoogle')}
           </Button>
-          <p className={styles.helperText}>
-            Você será redirecionado para autenticação do Google. Jarvi solicitará apenas acesso de
-            leitura aos seus emails.
-          </p>
+          <p className={styles.helperText}>{t('gmail.redirectHelper')}</p>
         </div>
       )}
 
@@ -664,7 +632,7 @@ export function GmailConnectPage() {
                 disabled={syncLoading || resyncLoading || disconnectLoading}
                 onClick={handleSyncNow}
               >
-                Sincronizar novos
+                {t('gmail.syncNew')}
               </Button>
               <Button
                 variant="secondary"
@@ -672,7 +640,7 @@ export function GmailConnectPage() {
                 disabled={resyncLoading || syncLoading || disconnectLoading}
                 onClick={handleResync}
               >
-                Re-analisar tudo
+                {t('gmail.reanalyzeAll')}
               </Button>
               <Button
                 variant="secondary"
@@ -680,13 +648,11 @@ export function GmailConnectPage() {
                 disabled={disconnectLoading || syncLoading || resyncLoading}
                 onClick={handleDisconnect}
               >
-                Desconectar
+                {t('common:actions.disconnect')}
               </Button>
             </div>
           </div>
-          <p className={styles.helperText}>
-            "Sincronizar novos" analisa apenas emails ainda não verificados. "Re-analisar tudo" refaz a análise dos últimos 3 dias completos.
-          </p>
+          <p className={styles.helperText}>{t('gmail.syncHelper')}</p>
         </div>
       )}
     </div>

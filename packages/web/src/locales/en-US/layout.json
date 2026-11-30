@@ -1,0 +1,74 @@
+{
+  "nav": {
+    "tasks": "Tasks",
+    "notes": "Notes",
+    "apps": "Apps",
+    "chats": "Chats",
+    "categories": "Categories"
+  },
+  "userMenu": {
+    "label": "User menu",
+    "account": "My Account"
+  },
+  "settingsPages": {
+    "profile": "My profile",
+    "payments": "Billing",
+    "notifications": "Notifications",
+    "memory": "Memory",
+    "categories": "Categories",
+    "tasks": "Tasks",
+    "appearance": "Appearance"
+  },
+  "plan": {
+    "trialDaysLeft_one": "{{count}} day of free Pro left",
+    "trialDaysLeft_other": "{{count}} days of free Pro left",
+    "pro": "Pro plan",
+    "free": "Free plan"
+  },
+  "toggle": {
+    "close": "Close menu",
+    "collapse": "Collapse menu",
+    "expand": "Expand menu"
+  },
+  "mainLayout": {
+    "openMenu": "Open menu",
+    "openControlBar": "Open control bar"
+  },
+  "theme": {
+    "enableDark": "Turn on dark mode",
+    "enableLight": "Turn on light mode",
+    "lightMode": "Light mode",
+    "darkMode": "Dark mode",
+    "switchToLight": "Switch to light theme",
+    "switchToDark": "Switch to dark theme",
+    "lightTheme": "Light theme",
+    "darkTheme": "Dark theme"
+  },
+  "categoriesEmpty": {
+    "description": "Use categories to filter, prioritize and see what matters at a glance.",
+    "button": "Create category"
+  },
+  "groupHeader": {
+    "addTo": "Add to {{label}}"
+  },
+  "feedback": {
+    "report": {
+      "title": "Report a problem",
+      "subtitle": "Tell us what happened. We'll look into it with the context of your session.",
+      "successToast": "Problem reported. Thank you!",
+      "primaryLabel": "What went wrong?",
+      "primaryPlaceholder": "Describe what happened...",
+      "secondaryLabel": "Which screen or action was it?",
+      "secondaryPlaceholder": "E.g. task list, calendar, while creating a note"
+    },
+    "ideas": {
+      "title": "Suggest an idea",
+      "subtitle": "It can be a new feature or a better take on something that's already here.",
+      "successToast": "Idea sent. Thank you!",
+      "primaryLabel": "What would you like to see in Jarvi?",
+      "primaryPlaceholder": "Tell us your idea...",
+      "secondaryLabel": "Why would it help you?",
+      "secondaryPlaceholder": "Optional — helps us prioritize"
+    }
+  }
+}

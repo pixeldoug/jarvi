@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback, useLayoutEffect, useMemo } from 'react';
 import type { ClipboardEvent, DragEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { X, PaperPlaneRight, NotePencil, Sparkle, Paperclip, FileText, UploadSimple } from '@phosphor-icons/react';
 import { useAuth } from '../../../../contexts/AuthContext';
 import {
@@ -19,14 +20,12 @@ import {
 import { Button } from '../../../ui';
 import { AttachmentViewer } from '../../../ui/AttachmentViewer';
 import { resolveChatChoiceArtifact } from '../../../../lib/chatChoicePrompts';
-import {
-  CHOICE_DEFAULT_PLACEHOLDER,
-  choiceOtherPlaceholder,
-} from '../../../../lib/choiceUiInstrumentation';
+import { choiceOtherPlaceholder } from '../../../../lib/choiceUiInstrumentation';
 import { ChatMessage, TASK_ARTIFACT_TOOLS, relatedTaskFromMessage } from './ChatMessage';
 import { ChoicePrompt } from './ChoicePrompt';
 import { SkillChips } from './SkillChips';
 import jarviLogo from '../../../../assets/logo/symbol.svg';
+import { isPlaceholderName } from '../../../../lib/userName';
 import styles from './AIChatPanel.module.css';
 
 export interface AIChatPanelProps {
@@ -91,6 +90,7 @@ export function AIChatPanel({
   onConversation,
   variant = 'panel',
 }: AIChatPanelProps) {
+  const { t } = useTranslation(['chat', 'common']);
   const { user } = useAuth();
   const { messages, sendMessage, isStreaming, thinkingStatus, reset } = useChatStream(
     mode,
@@ -332,7 +332,8 @@ export function AIChatPanel({
     el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
   };
 
-  const firstName = user?.name?.split(' ')[0] || '';
+  // The WhatsApp placeholder name ('Você') is not a name: greet without one.
+  const firstName = isPlaceholderName(user?.name) ? '' : user?.name?.split(' ')[0] || '';
 
   return (
     <div className={`${styles.panel} ${variant === 'page' ? styles.panelPage : ''}`}>
@@ -341,7 +342,7 @@ export function AIChatPanel({
         <div className={styles.header}>
           <Sparkle weight="fill" size={20} className={styles.headerIcon} />
           <span className={styles.headerTitle}>
-            {hasMessages ? 'Conversa' : 'Nova conversa'}
+            {hasMessages ? t('panel.headerConversation') : t('common:actions.newConversation')}
           </span>
           <div className={styles.headerActions}>
             {hasMessages && (
@@ -349,7 +350,7 @@ export function AIChatPanel({
                 variant="secondary"
                 icon={NotePencil}
                 iconPosition="icon-only"
-                aria-label="Nova conversa"
+                aria-label={t('common:actions.newConversation')}
                 onClick={handleNewConversation}
               />
             )}
@@ -357,7 +358,7 @@ export function AIChatPanel({
               variant="secondary"
               icon={X}
               iconPosition="icon-only"
-              aria-label="Fechar"
+              aria-label={t('common:actions.close')}
               onClick={onClose}
             />
           </div>
@@ -370,14 +371,14 @@ export function AIChatPanel({
           <div className={styles.emptyState}>
             <img src={jarviLogo} alt="" className={styles.emptyLogo} />
             <h3 className={styles.emptyTitle}>
-              Oi{firstName ? `, ${firstName}` : ''}!
+              {firstName ? t('panel.greetingWithName', { name: firstName }) : t('panel.greeting')}
               <br />
-              Como posso te ajudar?
+              {t('panel.greetingQuestion')}
             </h3>
             <p className={styles.emptySubtitle}>
               {mode === 'note'
-                ? 'Pergunte algo sobre esta nota:'
-                : 'Algumas ideias do que posso fazer:'}
+                ? t('panel.subtitleNote')
+                : t('panel.subtitleIdeas')}
             </p>
             <SkillChips mode={mode} onSelect={handleSkillSelect} />
           </div>
@@ -420,7 +421,7 @@ export function AIChatPanel({
                   type="button"
                   className={styles.attachmentChipPreview}
                   onClick={() => setViewingAttachment(a)}
-                  aria-label={`Visualizar ${a.name}`}
+                  aria-label={t('panel.previewAttachment', { name: a.name })}
                 >
                   <FileText size={14} weight="fill" className={styles.attachmentChipIcon} />
                   <span className={styles.attachmentChipName}>{a.name}</span>
@@ -429,7 +430,7 @@ export function AIChatPanel({
                   type="button"
                   className={styles.attachmentRemove}
                   onClick={() => handleRemoveAttachment(a.id)}
-                  aria-label={`Remover ${a.name}`}
+                  aria-label={t('panel.removeAttachment', { name: a.name })}
                 >
                   <X size={12} weight="bold" />
                 </button>
@@ -472,7 +473,7 @@ export function AIChatPanel({
                 className={styles.sendButton}
                 onClick={handleSend}
                 disabled={(!input.trim() && attachments.length === 0) || isStreaming}
-                aria-label="Enviar"
+                aria-label={t('common:actions.send')}
               >
                 <PaperPlaneRight size={20} weight="fill" />
               </button>
@@ -489,7 +490,7 @@ export function AIChatPanel({
             {isDragging && (
               <div className={styles.dropOverlay}>
                 <UploadSimple size={20} weight="bold" />
-                <span>Solte para anexar</span>
+                <span>{t('panel.dropToAttach')}</span>
               </div>
             )}
             <input
@@ -503,7 +504,7 @@ export function AIChatPanel({
               <textarea
                 ref={textareaRef}
                 className={styles.inputField}
-                placeholder={CHOICE_DEFAULT_PLACEHOLDER}
+                placeholder={t('composer.placeholder')}
                 value={input}
                 onChange={handleTextareaInput}
                 onKeyDown={handleKeyDown}
@@ -517,7 +518,7 @@ export function AIChatPanel({
                   className={styles.attachButton}
                   onClick={() => fileInputRef.current?.click()}
                   disabled={isStreaming || attachments.length >= MAX_CHAT_ATTACHMENTS}
-                  aria-label="Anexar arquivo"
+                  aria-label={t('panel.attachFile')}
                 >
                   <Paperclip size={20} />
                 </button>
@@ -525,7 +526,7 @@ export function AIChatPanel({
                   className={styles.sendButton}
                   onClick={handleSend}
                   disabled={(!input.trim() && attachments.length === 0) || isStreaming}
-                  aria-label="Enviar"
+                  aria-label={t('common:actions.send')}
                 >
                   <PaperPlaneRight size={20} weight="fill" />
                 </button>

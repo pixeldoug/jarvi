@@ -13,6 +13,7 @@ import {
   X,
   type IconProps,
 } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import { Button } from '../Button';
 import styles from './WhatsNewCard.module.css';
 
@@ -46,34 +47,13 @@ export interface WhatsNewCardProps {
   closeLabel?: string;
 }
 
-const WELCOME_FEATURES: WhatsNewCardFeature[] = [
-  {
-    icon: CardsThree,
-    label: 'Transformar mensagens em tarefas',
-  },
-  {
-    icon: Bell,
-    label: 'Receber lembretes automaticamente',
-  },
-  {
-    icon: ChatTeardropText,
-    label: 'Se organizar conversando com a Jarvi',
-  },
-];
+type FeatureId = 'tasks' | 'reminders' | 'chat';
 
-const FLOATING_FEATURES: WhatsNewCardFeature[] = [
-  {
-    icon: CardsThree,
-    label: 'Transforme mensagens em tarefas',
-  },
-  {
-    icon: Bell,
-    label: 'Receba lembretes automaticamente',
-  },
-  {
-    icon: ChatTeardropText,
-    label: 'Organize-se conversando com a Jarvi',
-  },
+/** Default features: ids + icons only; labels resolve in render (ui:whatsNewCard.*). */
+const DEFAULT_FEATURES: ReadonlyArray<{ id: FeatureId; icon: PhosphorIcon }> = [
+  { id: 'tasks', icon: CardsThree },
+  { id: 'reminders', icon: Bell },
+  { id: 'chat', icon: ChatTeardropText },
 ];
 
 const WELCOME_MEDIA = (
@@ -107,21 +87,26 @@ export function WhatsNewCard({
   actionLoading = false,
   media,
   onClose,
-  closeLabel = 'Fechar',
+  closeLabel,
 }: WhatsNewCardProps) {
+  const { t } = useTranslation(['ui', 'common']);
   const cardClasses = [styles.card, className].filter(Boolean).join(' ');
   const isWelcome = variant === 'welcome';
-  const resolvedEyebrow = eyebrow ?? (isWelcome ? 'Seja bem-vindo!' : 'Conecte seu Whatsapp');
+  const resolvedEyebrow =
+    eyebrow ?? (isWelcome ? t('whatsNewCard.welcome.eyebrow') : t('whatsNewCard.floating.eyebrow'));
   const resolvedHeading =
-    heading ??
-    (isWelcome
-      ? 'Comece conectando a Jarvi no seu Whatsapp'
-      : 'Sua experiência fica muito melhor com a Jarvi no Whatsapp');
-  const resolvedBodyLabel = bodyLabel ?? (isWelcome ? 'Depois de disso, você poderá' : null);
-  const resolvedFeatures = features ?? (isWelcome ? WELCOME_FEATURES : FLOATING_FEATURES);
-  const resolvedActionLabel = actionLabel ?? 'Conectar';
+    heading ?? (isWelcome ? t('whatsNewCard.welcome.heading') : t('whatsNewCard.floating.heading'));
+  const resolvedBodyLabel = bodyLabel ?? (isWelcome ? t('whatsNewCard.welcome.bodyLabel') : null);
+  const resolvedFeatures: WhatsNewCardFeature[] =
+    features ??
+    DEFAULT_FEATURES.map(({ id, icon }) => ({
+      icon,
+      label: isWelcome ? t(`whatsNewCard.welcome.features.${id}`) : t(`whatsNewCard.floating.features.${id}`),
+    }));
+  const resolvedActionLabel = actionLabel ?? t('common:actions.connect');
   const resolvedSecondaryActionLabel =
-    secondaryActionLabel ?? (isWelcome ? 'Pular por enquanto' : 'Não mostrar mais');
+    secondaryActionLabel ?? (isWelcome ? t('whatsNewCard.welcome.skip') : t('whatsNewCard.floating.dismiss'));
+  const resolvedCloseLabel = closeLabel ?? t('common:actions.close');
   const resolvedMedia = media ?? WELCOME_MEDIA;
 
   return (
@@ -136,7 +121,7 @@ export function WhatsNewCard({
             size="small"
             icon={X}
             iconPosition="icon-only"
-            aria-label={closeLabel}
+            aria-label={resolvedCloseLabel}
             onClick={onClose}
           />
         )}

@@ -27,6 +27,8 @@ import {
   MagnifyingGlass,
 } from '@phosphor-icons/react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
+import { getCategoryLabel } from '../../features/tasks/CategoryPicker/categoryLabels';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useSubscription } from '../../../contexts/SubscriptionContext';
 import { Avatar } from '../../ui/Avatar/Avatar';
@@ -63,6 +65,7 @@ import {
   useCommandPaletteHotkey,
 } from '../../features/search';
 import type { FeedbackKind } from '../../../lib/posthogFeedback';
+import { isPlaceholderName } from '../../../lib/userName';
 import styles from './Sidebar.module.css';
 
 // ── Re-exported task navigation constants ─────────────────────────────────────
@@ -140,21 +143,16 @@ export interface SidebarProps {
 
 // ── Nav items ─────────────────────────────────────────────────────────────────
 
-const NAV_ITEMS: Array<{ id: ListType; label: string; icon: typeof Checks }> = [
+// Labels are `layout` catalog keys, resolved with t() in render.
+const NAV_ITEMS: Array<{ id: ListType; labelKey: 'nav.tasks'; icon: typeof Checks }> = [
   // The calendar is a view of "Tarefas" (Lista / Calendário switch on the page)
-  { id: 'all', label: 'Tarefas', icon: Checks },
+  { id: 'all', labelKey: 'nav.tasks', icon: Checks },
 ];
-
-const NOTES_NAV_LABEL = 'Notas';
 
 const isNotesPath = (pathname: string): boolean =>
   pathname === '/notes' || pathname.startsWith('/notes/');
 
-const APPS_NAV_LABEL = 'Apps';
-
 const isAppsPath = (pathname: string): boolean => pathname === '/apps';
-
-const CHATS_NAV_LABEL = 'Chats';
 
 const isChatsPath = (pathname: string): boolean =>
   pathname === '/chats' || pathname.startsWith('/chats/');
@@ -197,7 +195,7 @@ const getWhatsAppPromoPlacement = (
   })
     .then(async (response) => {
       if (!response.ok) {
-        throw new Error('Não foi possível carregar a promoção do WhatsApp');
+        throw new Error('Could not load the WhatsApp promo placement');
       }
 
       const data = (await response.json()) as { placement?: WhatsAppPromoPlacement };
@@ -224,7 +222,7 @@ const dismissWhatsAppPromo = async (userId: string, token: string): Promise<void
   });
 
   if (!response.ok) {
-    throw new Error('Não foi possível ocultar a promoção do WhatsApp');
+    throw new Error('Could not dismiss the WhatsApp promo');
   }
 
   whatsAppPromoPlacementRequests.set(userId, Promise.resolve('hidden'));
@@ -243,7 +241,18 @@ export function Sidebar({
   openSettingsRef,
   forceCollapsed,
 }: SidebarProps) {
+  const { t } = useTranslation(['layout', 'common']);
   const { isMobile, close: closeMobileSidebar } = useMobileSidebar();
+  const NOTES_NAV_LABEL = t('nav.notes');
+  const APPS_NAV_LABEL = t('nav.apps');
+  const CHATS_NAV_LABEL = t('nav.chats');
+  const SEARCH_LABEL = t('common:actions.search');
+  const CATEGORIES_LABEL = t('nav.categories');
+  const UPGRADE_LABEL = t('common:actions.upgrade');
+  const IDEAS_LABEL = t('feedback.ideas.title');
+  const REPORT_LABEL = t('feedback.report.title');
+  /** Minha Conta page name (labels live in this namespace, by page id) */
+  const settingsPageLabel = (page: SettingsPage): string => t(`settingsPages.${page}`);
 
   // Pages that don't own task state (e.g. Notes) omit these; derive them the
   // same way the Tasks page does so the groups don't show empty states.
@@ -463,14 +472,18 @@ export function Sidebar({
   const isCategorySelected = !isOffTasksRoute && Boolean(selectedCategory);
 
   // ── User info ───────────────────────────────────────────────────────────────
-  const userName = user?.preferred_name || user?.name || 'Usuário';
+  // 'Você' is the stored name of WhatsApp sign-ups (a sentinel, never
+  // translated in the data); only its label follows the language.
+  const rawUserName = user?.preferred_name || user?.name;
+  const userName =
+    isPlaceholderName(rawUserName) ? t('common:user.you') : rawUserName || t('common:user.fallbackName');
   const userAvatar = user?.avatar;
   const planLabel =
     subscription?.status === 'trialing' && daysLeftInTrial !== null && daysLeftInTrial > 0
-      ? `${daysLeftInTrial} ${daysLeftInTrial === 1 ? 'dia' : 'dias'} de Pro grátis`
+      ? t('plan.trialDaysLeft', { count: daysLeftInTrial })
       : subscription?.status === 'active'
-        ? 'Plano Pro'
-        : 'Plano Grátis';
+        ? t('plan.pro')
+        : t('plan.free');
 
   const handleLogout = () => {
     setIsDropdownOpen(false);
@@ -528,10 +541,10 @@ export function Sidebar({
   };
 
   const sidebarToggleLabel = isMobile
-    ? 'Fechar menu'
+    ? t('toggle.close')
     : isSidebarLocked
-      ? 'Recolher menu'
-      : 'Expandir menu';
+      ? t('toggle.collapse')
+      : t('toggle.expand');
 
   const renderSidebarToggleButton = () => (
     <span className={styles.sidebarToggleWrap}>
@@ -561,7 +574,7 @@ export function Sidebar({
           className={styles.collapsedAvatarButton}
           onClick={() => setIsDropdownOpen((v) => !v)}
           type="button"
-          aria-label="Menu do usuário"
+          aria-label={t('userMenu.label')}
         >
           <Avatar src={userAvatar} name={userName} size="medium" />
         </button>
@@ -579,8 +592,8 @@ export function Sidebar({
 
         {/* Pro CTA, as in the expanded header */}
         {showProCta && (
-          <Tooltip label="Fazer upgrade" position="right" showDelay={300}>
-            <UpgradeButton label="Fazer upgrade" size="medium" iconOnly onClick={handleUpgradeClick} />
+          <Tooltip label={UPGRADE_LABEL} position="right" showDelay={300}>
+            <UpgradeButton label={UPGRADE_LABEL} size="medium" iconOnly onClick={handleUpgradeClick} />
           </Tooltip>
         )}
 
@@ -588,8 +601,9 @@ export function Sidebar({
         <div className={styles.collapsedNavList}>
           {NAV_ITEMS.map((item) => {
             const active = isNavItemActive(item.id);
+            const label = t(item.labelKey);
             return (
-              <Tooltip key={item.id} label={item.label} position="right" showDelay={300}>
+              <Tooltip key={item.id} label={label} position="right" showDelay={300}>
                 <Button
                   variant="ghost"
                   size="small"
@@ -598,7 +612,7 @@ export function Sidebar({
                   active={active}
                   className={`${styles.collapsedNavButton} ${active ? styles.collapsedNavButtonActive : ''}`}
                   onClick={() => handleNavClick(item.id)}
-                  aria-label={item.label}
+                  aria-label={label}
                 />
               </Tooltip>
             );
@@ -627,7 +641,7 @@ export function Sidebar({
               aria-label={APPS_NAV_LABEL}
             />
           </Tooltip>
-          <Tooltip label="Buscar" position="right" showDelay={300}>
+          <Tooltip label={SEARCH_LABEL} position="right" showDelay={300}>
             <Button
               variant="ghost"
               size="small"
@@ -635,7 +649,7 @@ export function Sidebar({
               iconPosition="icon-only"
               className={styles.collapsedNavButton}
               onClick={handleSearchClick}
-              aria-label="Buscar"
+              aria-label={SEARCH_LABEL}
             />
           </Tooltip>
         </div>
@@ -643,7 +657,7 @@ export function Sidebar({
         {/* The expanded menu's groups: Categorias (its settings; active while a
             category is open) and Chats */}
         <div className={styles.collapsedNavList}>
-          <Tooltip label="Categorias" position="right" showDelay={300}>
+          <Tooltip label={CATEGORIES_LABEL} position="right" showDelay={300}>
             <Button
               variant="ghost"
               size="small"
@@ -652,7 +666,7 @@ export function Sidebar({
               active={isCategorySelected}
               className={`${styles.collapsedNavButton} ${isCategorySelected ? styles.collapsedNavButtonActive : ''}`}
               onClick={handleAddCategory}
-              aria-label="Categorias"
+              aria-label={CATEGORIES_LABEL}
             />
           </Tooltip>
           <Tooltip label={CHATS_NAV_LABEL} position="right" showDelay={300}>
@@ -673,27 +687,27 @@ export function Sidebar({
         {/* Collapsed footer: the expanded footer top to bottom (ThemeToggle, ideias, problema) */}
         <div className={styles.collapsedFooter}>
           <Tooltip
-            label={isLight ? 'Ativar modo escuro' : 'Ativar modo claro'}
+            label={isLight ? t('theme.enableDark') : t('theme.enableLight')}
             position="right"
             showDelay={300}
           >
             <ThemeToggle compact />
           </Tooltip>
-          <Tooltip label="Sugerir ideias" position="right" showDelay={300}>
+          <Tooltip label={IDEAS_LABEL} position="right" showDelay={300}>
             <button
               type="button"
               className={styles.footerBugButton}
-              aria-label="Sugerir ideias"
+              aria-label={IDEAS_LABEL}
               onClick={() => setFeedbackKind('ideas')}
             >
               <Lightbulb size={20} />
             </button>
           </Tooltip>
-          <Tooltip label="Reportar problema" position="right" showDelay={300}>
+          <Tooltip label={REPORT_LABEL} position="right" showDelay={300}>
             <button
               type="button"
               className={styles.footerBugButton}
-              aria-label="Reportar problema"
+              aria-label={REPORT_LABEL}
               onClick={() => setFeedbackKind('report')}
             >
               <Bug size={20} />
@@ -731,7 +745,7 @@ export function Sidebar({
           {showProCta && (
             <div className={styles.proCta}>
               <UpgradeButton
-                label="Fazer upgrade"
+                label={UPGRADE_LABEL}
                 size="large"
                 fullWidth
                 onClick={handleUpgradeClick}
@@ -748,7 +762,7 @@ export function Sidebar({
               {NAV_ITEMS.map((item) => (
                 <ListItem
                   key={item.id}
-                  label={item.label}
+                  label={t(item.labelKey)}
                   icon={item.icon}
                   active={isNavItemActive(item.id)}
                   onClick={() => handleNavClick(item.id)}
@@ -767,7 +781,7 @@ export function Sidebar({
                 onClick={handleAppsClick}
               />
               <ListItem
-                label="Buscar"
+                label={SEARCH_LABEL}
                 icon={MagnifyingGlass}
                 onClick={handleSearchClick}
               />
@@ -786,7 +800,7 @@ export function Sidebar({
           <div className={`${styles.groupSection} ${styles.groupSectionLast} ${chatsMode === 'expanded' ? styles.groupHidden : ''}`}>
             <div className={styles.groupHeaderWrapper}>
               <SidebarGroupHeader
-                label="Categorias"
+                label={CATEGORIES_LABEL}
                 isExpanded={isCategoriesExpanded}
                 onToggle={() => {
                   categoriesExpandedPreference = !isCategoriesExpanded;
@@ -803,7 +817,7 @@ export function Sidebar({
                   categories.map((category) => (
                     <ListItem
                       key={category.id}
-                      label={category.name}
+                      label={getCategoryLabel(category.name)}
                       icon={Hash}
                       active={isCategoryActive(category.name)}
                       onClick={() => handleCategoryClick(category.name)}
@@ -811,8 +825,8 @@ export function Sidebar({
                   ))
                 ) : (
                   <SidebarEmptyState
-                    description="Use categorias para filtrar, priorizar e visualizar melhor o que importa."
-                    buttonLabel="Criar categoria"
+                    description={t('categoriesEmpty.description')}
+                    buttonLabel={t('categoriesEmpty.button')}
                     onButtonClick={handleAddCategory}
                   />
                 )}
@@ -827,25 +841,25 @@ export function Sidebar({
           <div className={styles.footerLeft}>
             <ThemeToggle />
             <span className={styles.footerThemeLabel}>
-              {isLight ? 'Modo Claro' : 'Modo Escuro'}
+              {isLight ? t('theme.lightMode') : t('theme.darkMode')}
             </span>
           </div>
           <div className={styles.footerActions}>
-            <Tooltip label="Sugerir ideias" position="top" showDelay={300}>
+            <Tooltip label={IDEAS_LABEL} position="top" showDelay={300}>
               <button
                 type="button"
                 className={styles.footerBugButton}
-                aria-label="Sugerir ideias"
+                aria-label={IDEAS_LABEL}
                 onClick={() => setFeedbackKind('ideas')}
               >
                 <Lightbulb size={20} />
               </button>
             </Tooltip>
-            <Tooltip label="Reportar problema" position="top" showDelay={300}>
+            <Tooltip label={REPORT_LABEL} position="top" showDelay={300}>
               <button
                 type="button"
                 className={styles.footerBugButton}
-                aria-label="Reportar problema"
+                aria-label={REPORT_LABEL}
                 onClick={() => setFeedbackKind('report')}
               >
                 <Bug size={20} />
@@ -870,19 +884,19 @@ export function Sidebar({
             {SIDEBAR_ITEMS.map((item) => (
               <ListItem
                 key={item.id}
-                label={item.label}
+                label={settingsPageLabel(item.id)}
                 icon={item.icon}
                 iconWeight={item.iconWeight}
                 onClick={() => handleMobileSettingsSelect(item.id)}
               />
             ))}
             <Divider />
-            <ListItem label="Sair" icon={SignOut} onClick={handleLogout} />
+            <ListItem label={t('common:actions.logout')} icon={SignOut} onClick={handleLogout} />
           </>
         ) : (
           <>
-            <ListItem label="Minha Conta" icon={Gear} onClick={handleSettings} />
-            <ListItem label="Sair" icon={SignOut} onClick={handleLogout} />
+            <ListItem label={t('userMenu.account')} icon={Gear} onClick={handleSettings} />
+            <ListItem label={t('common:actions.logout')} icon={SignOut} onClick={handleLogout} />
           </>
         )}
       </Dropdown>
@@ -960,7 +974,7 @@ export function Sidebar({
       <BottomSheet
         isOpen={mobileSettingsPage !== null && profileOverlay === null}
         onClose={handleCloseMobileSettings}
-        title={SIDEBAR_ITEMS.find((item) => item.id === mobileSettingsPage)?.label}
+        title={mobileSettingsPage ? settingsPageLabel(mobileSettingsPage) : undefined}
       >
         {mobileSettingsPage && (
           <SettingsPageContent

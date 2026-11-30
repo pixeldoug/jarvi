@@ -65,6 +65,8 @@ interface SeedUser {
   timezone?: string;
   enabled?: boolean | null;
   sendTime?: string | null;
+  /** Sent by WhatsApp, which is Pro: accounts are Pro unless 'free'. */
+  plan?: 'free' | 'pro';
   name?: string | null;
   preferredName?: string | null;
 }
@@ -119,8 +121,8 @@ async function main(): Promise<void> {
     await db.run(
       `INSERT OR REPLACE INTO users
          (id, email, name, password, auth_provider, has_password, email_verified, timezone, preferred_name,
-          whatsapp_phone, whatsapp_verified, weekly_planning_enabled, weekly_planning_time, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          whatsapp_phone, whatsapp_verified, weekly_planning_enabled, weekly_planning_time, subscription_status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         u.id,
         `${u.id}@jarvi.test`,
@@ -135,6 +137,7 @@ async function main(): Promise<void> {
         u.verified === false ? 0 : 1,
         u.enabled === undefined ? 1 : u.enabled === null ? null : u.enabled ? 1 : 0,
         u.sendTime === undefined ? DEFAULT_WEEKLY_PLANNING_TIME : u.sendTime,
+        u.plan === 'free' ? 'none' : 'active',
         now,
         now,
       ],
@@ -216,6 +219,15 @@ async function main(): Promise<void> {
     }
     check(sent.length === 0, 'no message during the week', sent);
     check((await deliveriesFor('wp-u3')).length === 0, 'no delivery row claimed during the week');
+  });
+
+  // ── 3a. Grátis plan → nothing (sent by WhatsApp, which is Pro) ────────────
+  await testCase('free plan: no weekly planning', async () => {
+    await reset();
+    await seedUser({ id: 'wp-free', phone: '+5511999990077', plan: 'free' });
+    await processDueWeeklyPlanning(atLocal(SUNDAY, '19:00', SP));
+    check(sent.length === 0, 'Grátis account never receives', sent);
+    check((await deliveriesFor('wp-free')).length === 0, 'Grátis: no delivery row');
   });
 
   // ── 3b. FORCE_NOW (staging smoke) ─────────────────────────────────────────

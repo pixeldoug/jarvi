@@ -6,6 +6,7 @@
  */
 
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { TaskReminderDraft } from '@jarvi/shared';
 import { SecondaryButton, Dropdown } from '../../../ui';
 import {
@@ -39,6 +40,7 @@ export function ReminderPicker({
   anchorRef,
   className = '',
 }: ReminderPickerProps) {
+  const { t } = useTranslation('dates');
   const canUseRelative = taskHasSchedule(taskDueDate, taskDueTime);
   const [draft, setDraft] = useState<TaskReminderDraft>(() => createDefaultReminderDraft());
   const [channelConfirmed, setChannelConfirmed] = useState(false);
@@ -80,13 +82,13 @@ export function ReminderPicker({
       className={className}
       buttonSection={
         <SecondaryButton size="small" fullWidth disabled={!canAdd} onClick={handleAddReminder}>
-          Adicionar lembrete
+          {t('reminders.add')}
         </SecondaryButton>
       }
     >
       <div className={styles.container}>
         <div className={styles.header}>
-          <p className={styles.headerTitle}>Lembretes</p>
+          <p className={styles.headerTitle}>{t('reminders.title')}</p>
         </div>
 
         {configured.length > 0 && (

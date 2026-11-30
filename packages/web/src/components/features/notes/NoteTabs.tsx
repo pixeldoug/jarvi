@@ -4,16 +4,10 @@
  * others are icon-only with a tooltip), with tab semantics over the panels.
  */
 
+import { useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { SegmentedControl, type SegmentedControlItem } from '../../ui';
 import { NOTE_TABS, noteTabId, noteTabPanelId, type NoteTab } from './noteTabConfig';
-
-const ITEMS: ReadonlyArray<SegmentedControlItem<NoteTab>> = NOTE_TABS.map((tab) => ({
-  value: tab.id,
-  label: tab.label,
-  icon: tab.icon,
-  id: noteTabId(tab.id),
-  panelId: noteTabPanelId(tab.id),
-}));
 
 export interface NoteTabsProps {
   value: NoteTab;
@@ -21,12 +15,24 @@ export interface NoteTabsProps {
 }
 
 export function NoteTabs({ value, onChange }: NoteTabsProps) {
+  const { t } = useTranslation('notes');
+  const items = useMemo<ReadonlyArray<SegmentedControlItem<NoteTab>>>(
+    () =>
+      NOTE_TABS.map((tab) => ({
+        value: tab.id,
+        label: t(tab.labelKey),
+        icon: tab.icon,
+        id: noteTabId(tab.id),
+        panelId: noteTabPanelId(tab.id),
+      })),
+    [t],
+  );
   return (
     <SegmentedControl
-      items={ITEMS}
+      items={items}
       value={value}
       onChange={onChange}
-      aria-label="Seções da nota"
+      aria-label={t('tabs.ariaLabel')}
       display="compact"
       semantics="tabs"
     />

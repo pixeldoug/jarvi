@@ -9,6 +9,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../lib/apiClient';
 import { PLAN_EVENT, type UsageKind } from '../lib/plans';
+import { i18n } from '../i18n';
 
 export type PlanType = 'monthly' | 'annual' | 'lifetime' | null;
 export type Plan = 'free' | 'pro';
@@ -88,7 +89,7 @@ export function SubscriptionProvider({ children }: SubscriptionProviderProps) {
 
   const { data: subscription, isLoading, error: queryError } = query;
 
-  const error = queryError ? (queryError instanceof Error ? queryError.message : 'Unknown error') : null;
+  const error = queryError ? (queryError instanceof Error ? queryError.message : i18n.t('subscription:paymentForm.errors.unknown')) : null;
 
   // Refresh when backend returns 403 subscription_required
   useEffect(() => {

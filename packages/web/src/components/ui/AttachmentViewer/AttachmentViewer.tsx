@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import {
   DownloadSimple,
   File,
@@ -60,12 +61,13 @@ export function AttachmentFileIcon({ mimeType }: { mimeType: string }) {
 }
 
 function AttachmentViewerPreview({ attachment }: { attachment: ViewerAttachment }) {
+  const { t } = useTranslation('ui');
   if (!isSafeAttachmentUrl(attachment.previewUrl)) {
     return (
       <div className={styles.viewerGenericPreview}>
         <AttachmentFileIcon mimeType={attachment.mimeType} />
         <span className={styles.viewerGenericLabel}>{fullName(attachment)}</span>
-        <p className={styles.viewerGenericHint}>Prévia não disponível para este tipo de arquivo</p>
+        <p className={styles.viewerGenericHint}>{t('attachmentViewer.noPreview')}</p>
       </div>
     );
   }
@@ -101,7 +103,7 @@ function AttachmentViewerPreview({ attachment }: { attachment: ViewerAttachment 
     <div className={styles.viewerGenericPreview}>
       <AttachmentFileIcon mimeType={attachment.mimeType} />
       <span className={styles.viewerGenericLabel}>{fullName(attachment)}</span>
-      <p className={styles.viewerGenericHint}>Prévia não disponível para este tipo de arquivo</p>
+      <p className={styles.viewerGenericHint}>{t('attachmentViewer.noPreview')}</p>
     </div>
   );
 }
@@ -114,6 +116,7 @@ export interface AttachmentViewerProps {
 }
 
 export function AttachmentViewer({ attachment, onClose, onRemove }: AttachmentViewerProps) {
+  const { t } = useTranslation('ui');
   useEffect(() => {
     const handleKeyDown = (e: globalThis.KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -136,7 +139,7 @@ export function AttachmentViewer({ attachment, onClose, onRemove }: AttachmentVi
   };
 
   return createPortal(
-    <div className={styles.viewerOverlay} role="dialog" aria-modal="true" aria-label={`Visualizar ${fullName(attachment)}`}>
+    <div className={styles.viewerOverlay} role="dialog" aria-modal="true" aria-label={t('attachmentViewer.dialogLabel', { name: fullName(attachment) })}>
       <div className={styles.viewerInner}>
         {/* Actions top-right */}
         <div className={styles.viewerActions}>
@@ -145,7 +148,7 @@ export function AttachmentViewer({ attachment, onClose, onRemove }: AttachmentVi
               type="button"
               className={styles.viewerActionBtn}
               onClick={handleDelete}
-              aria-label="Excluir anexo"
+              aria-label={t('attachmentViewer.delete')}
             >
               <Trash size={16} weight="regular" />
             </button>
@@ -154,7 +157,7 @@ export function AttachmentViewer({ attachment, onClose, onRemove }: AttachmentVi
             type="button"
             className={styles.viewerActionBtn}
             onClick={handleDownload}
-            aria-label="Baixar arquivo"
+            aria-label={t('attachmentViewer.download')}
           >
             <DownloadSimple size={16} weight="regular" />
           </button>
@@ -162,7 +165,7 @@ export function AttachmentViewer({ attachment, onClose, onRemove }: AttachmentVi
             type="button"
             className={`${styles.viewerActionBtn} ${styles.viewerActionBtnClose}`}
             onClick={onClose}
-            aria-label="Fechar visualizador"
+            aria-label={t('attachmentViewer.close')}
           >
             <X size={16} weight="bold" />
           </button>

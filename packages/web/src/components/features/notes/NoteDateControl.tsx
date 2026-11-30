@@ -8,11 +8,13 @@
 
 import { useRef, useState } from 'react';
 import { CalendarDots } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import { Chip } from '../../ui';
 import { toast } from '../../ui/Sonner';
 import { TaskDatePicker } from '../tasks/TaskDatePicker';
 import { useNoteMutations } from '../../../hooks/useNotes';
-import { formatDateChip, noteDay, toNoteDateValue } from './noteText';
+import { useFormat } from '../../../i18n';
+import { noteDay, toNoteDateValue } from './noteText';
 
 export interface NoteDateControlProps {
   note: { id: string; note_date: string | null; date_removed: boolean; created_at: string };
@@ -20,6 +22,8 @@ export interface NoteDateControlProps {
 }
 
 export function NoteDateControl({ note, readOnly }: NoteDateControlProps) {
+  const { t } = useTranslation('notes');
+  const { formatDate } = useFormat();
   const anchorRef = useRef<HTMLDivElement>(null);
   const [isOpen, setIsOpen] = useState(false);
   const { updateNoteMeta } = useNoteMutations();
@@ -35,7 +39,7 @@ export function NoteDateControl({ note, readOnly }: NoteDateControlProps) {
       await updateNoteMeta(note.id, { note_date: value });
     } catch (error) {
       console.error('Failed to update note date:', error);
-      toast.error('Não foi possível alterar a data.');
+      toast.error(t('date.updateFailed'));
     }
   };
 
@@ -44,7 +48,7 @@ export function NoteDateControl({ note, readOnly }: NoteDateControlProps) {
       await updateNoteMeta(note.id, { note_date: null });
     } catch (error) {
       console.error('Failed to remove note date:', error);
-      toast.error('Não foi possível remover a data.');
+      toast.error(t('date.removeFailed'));
     }
   };
 
@@ -52,7 +56,7 @@ export function NoteDateControl({ note, readOnly }: NoteDateControlProps) {
 
   const chip = (
     <Chip
-      label={note.date_removed ? 'Data' : formatDateChip(day)}
+      label={note.date_removed ? t('date.label') : formatDate(day, 'dayMonthAuto')}
       icon={<CalendarDots size={16} weight="regular" />}
       size="medium"
       interactive={!readOnly}
