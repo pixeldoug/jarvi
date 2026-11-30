@@ -1,0 +1,16 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="10.4433" height="49.346" viewBox="0 0 10.4433 49.346" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Hole" filter="url(#filter0_d_0_2543)" style="mix-blend-mode:multiply">
+<path d="M9.0243 46.981C3.31451 46.0201 3.26395 35.0897 3.31945 24.2709C3.37241 13.9493 3.32678 3.72931 8.60247 2.365C8.70182 12.8727 8.87491 31.1799 9.0243 46.981Z" fill="black"/>
+</g>
+<defs>
+<filter id="filter0_d_0_2543" x="-3.41756e-10" y="0" width="10.4433" height="49.346" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dx="-0.946"/>
+<feGaussianBlur stdDeviation="1.1825"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.74 0"/>
+<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_0_2543"/>
+<feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_0_2543" result="shape"/>
+</filter>
+</defs>
+</svg>

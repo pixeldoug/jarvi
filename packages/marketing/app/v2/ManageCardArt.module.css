@@ -1,0 +1,252 @@
+/* Coordinates are the Figma card's (344 × 380). Rotated pieces use their
+   centre point plus translate(-50%, -50%) so the rotation matches Figma. */
+
+.art {
+  position: absolute;
+  inset: 0;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+.art p {
+  margin: 0;
+}
+
+.art img {
+  display: block;
+  flex-shrink: 0;
+}
+
+/* ── Shared pieces ─────────────────────────────────── */
+
+.page {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  background: #fff;
+}
+
+.taskTitle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #18191b;
+  font-size: 13px;
+  line-height: 23px;
+  white-space: nowrap;
+}
+
+.checkbox {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid #18191b;
+  border-radius: 5px;
+}
+
+.popover,
+.channel,
+.grammarPill {
+  position: absolute;
+  border: 1px solid #2b2d31;
+  background: #18191b;
+  box-shadow: 0 0 1px rgba(9, 9, 11, 0.2), 0 16px 36px rgba(9, 9, 11, 0.18);
+  color: #eeeff2;
+  font-size: 11px;
+}
+
+.popover {
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+}
+
+.popoverLabel {
+  padding: 4px 10px 2px;
+  color: #b5bbc4;
+  line-height: 19px;
+}
+
+/* ── Lembretes ─────────────────────────────────────── */
+
+.reminderTask {
+  top: 151px;
+  left: 50%;
+  width: 248px;
+  padding: 12px 16px;
+  transform: translateX(-50%);
+}
+
+.reminderPopover {
+  top: 210px;
+  left: 50%;
+  gap: 8px;
+  width: 232px;
+  padding: 6px 6px 8px;
+  transform: translateX(-50%);
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: #2b2d31;
+  line-height: 19px;
+}
+
+.fieldLabel {
+  flex: 1 0 0;
+  color: #b5bbc4;
+}
+
+.fieldValue {
+  white-space: nowrap;
+}
+
+.channel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 108px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 16px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.channelWhatsapp {
+  top: 297.8px;
+  left: 271.7px;
+  transform: translate(-50%, -50%) rotate(-3deg);
+}
+
+.channelCall {
+  top: 331.75px;
+  left: 242.87px;
+  transform: translate(-50%, -50%) rotate(3deg);
+}
+
+/* ── Recorrência ───────────────────────────────────── */
+
+.recurrenceTask {
+  top: 272.09px;
+  left: 88.13px;
+  gap: 14px;
+  width: 176px;
+  padding: 16px;
+  overflow: hidden;
+  transform: translate(-50%, -50%) rotate(-15deg);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 4px;
+}
+
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px 0 10px;
+  border: 1px solid #d8dbe0;
+  border-radius: 14px;
+  color: #18191b;
+  font-size: 11px;
+  line-height: 19px;
+  white-space: nowrap;
+}
+
+.chipActive {
+  padding-right: 8px;
+  border-color: #ded4fd;
+  background: #eee9fe;
+  color: #6137f3;
+}
+
+.recurrencePopover {
+  top: 149px;
+  left: 113.09px;
+  gap: 4px;
+  width: 194px;
+  padding: 8px 8px 12px;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px 0 12px;
+  border-radius: 10px;
+  line-height: 19px;
+}
+
+.option span {
+  flex: 1 0 0;
+}
+
+.optionSelected {
+  background: #2b2d31;
+}
+
+/* ── Edição com IA ─────────────────────────────────── */
+
+.editPage {
+  gap: 6px;
+  width: 250px;
+  padding: 12px 16px 16px;
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.editBefore {
+  top: 185.3px;
+  left: 173.6px;
+  transform: translate(-50%, -50%) rotate(-2deg);
+}
+
+.editAfter {
+  top: 303.06px;
+  left: 170.5px;
+  transform: translate(-50%, -50%) rotate(2deg);
+}
+
+.editLabel {
+  color: #a0a8b4;
+}
+
+.editLabelAfter {
+  color: #6137f3;
+}
+
+.editStruck {
+  color: #a0a8b4;
+  text-decoration: line-through;
+}
+
+.editHighlight {
+  padding: 1px 3px;
+  border-radius: 3px;
+  background: #eee9fe;
+  color: #18191b;
+}
+
+.grammarPill {
+  top: 224.72px;
+  left: 104.14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px 0 12px;
+  border-radius: 16px;
+  line-height: 18px;
+  white-space: nowrap;
+}

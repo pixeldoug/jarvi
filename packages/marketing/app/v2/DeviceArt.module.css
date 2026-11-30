@@ -1,0 +1,496 @@
+/* Values from Figma node 425:30559 (592 × 600). The art is a fixed
+   composition; small screens scale it down with zoom. */
+
+.frame {
+  position: relative;
+  flex-shrink: 0;
+  width: 592px;
+  height: 600px;
+  overflow: hidden;
+  border-radius: 32px;
+  background: #d4efd9;
+}
+
+.art {
+  position: absolute;
+  inset: 0;
+  color: #18191b;
+}
+
+.icon {
+  display: block;
+  flex-shrink: 0;
+}
+
+.background {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 656px;
+  height: 620px;
+  max-width: none;
+}
+
+/* ── iPhone ─────────────────────────────────────────── */
+
+.phone {
+  position: absolute;
+  top: 37px;
+  left: 46px;
+  width: 324px;
+  height: 683.549px;
+  overflow: hidden;
+  border-radius: 55.862px;
+  background: #141417;
+  box-shadow: 0 30.47px 60.94px rgba(13, 10, 31, 0.28);
+}
+
+.screen {
+  position: absolute;
+  top: 8.89px;
+  left: 8.89px;
+  display: flex;
+  flex-direction: column;
+  width: 306.226px;
+  height: 665.774px;
+  overflow: hidden;
+  border-radius: 48.245px;
+  background: #fff;
+}
+
+.statusBar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  height: 41.135px;
+  padding: 13.712px 24.376px 0 36.564px;
+  font-family: Inter, -apple-system, system-ui, sans-serif;
+  font-size: 12.95px;
+  font-weight: 600;
+}
+
+.indicators {
+  display: flex;
+  align-items: center;
+  gap: 4.571px;
+}
+
+.indicators img {
+  display: block;
+}
+
+.signal {
+  display: flex;
+  align-items: flex-end;
+  gap: 1.524px;
+}
+
+.signal i {
+  width: 2.285px;
+  border-radius: 0.762px;
+  background: #18191b;
+}
+
+.battery {
+  display: flex;
+  align-items: center;
+  gap: 0.762px;
+}
+
+.batteryBody {
+  display: flex;
+  width: 19.044px;
+  height: 9.141px;
+  padding: 1.524px;
+  border: 0.762px solid #a0a8b4;
+  border-radius: 3.047px;
+}
+
+.batteryBody i {
+  width: 14.473px;
+  height: 6.094px;
+  border-radius: 1.524px;
+  background: #18191b;
+}
+
+.batteryCap {
+  width: 1.143px;
+  height: 3.047px;
+  border-radius: 0.762px;
+  background: #a0a8b4;
+}
+
+.header {
+  display: flex;
+  flex-direction: column;
+  padding-top: 9.141px;
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: 9.141px;
+  padding: 0 18.282px;
+}
+
+.titles {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  white-space: nowrap;
+}
+
+.screenTitle {
+  font-size: 18.282px;
+  font-weight: 600;
+  line-height: 23.614px;
+  letter-spacing: -0.3809px;
+}
+
+.date {
+  color: #4b5058;
+  font-size: 9.903px;
+  font-weight: 400;
+  line-height: 13.712px;
+  letter-spacing: 0.1143px;
+}
+
+.newTask {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30.47px;
+  height: 30.47px;
+  border-radius: 15.235px;
+  background: #4f26e4;
+}
+
+.filters {
+  display: flex;
+  gap: 6.094px;
+  padding: 6.094px 18.282px;
+  overflow: hidden;
+}
+
+.chip {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 3.047px;
+  height: 24.376px;
+  padding: 0 9.141px;
+  border-radius: 12.188px;
+  background: #eeeff2;
+  font-size: 9.141px;
+  font-weight: 500;
+  line-height: 12.188px;
+  letter-spacing: -0.0762px;
+  white-space: nowrap;
+}
+
+.chipActive {
+  border: 0.762px solid #6137f3;
+  background: #f3f1fc;
+  color: #6137f3;
+}
+
+.list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.group {
+  display: flex;
+  align-items: center;
+  gap: 6.094px;
+  padding: 12.188px 18.282px 3.047px;
+}
+
+.groupTitle {
+  font-size: 11.426px;
+  font-weight: 500;
+  line-height: 16.759px;
+  letter-spacing: -0.1904px;
+  white-space: nowrap;
+}
+
+.overdue {
+  color: #dc2626;
+}
+
+.count {
+  color: #a0a8b4;
+  font-size: 9.141px;
+  font-weight: 500;
+  line-height: 12.188px;
+  letter-spacing: -0.0762px;
+}
+
+.task {
+  display: flex;
+  align-items: flex-start;
+  gap: 9.141px;
+  padding: 9.141px 18.282px;
+}
+
+.checkbox {
+  flex-shrink: 0;
+  width: 16.759px;
+  height: 16.759px;
+  margin-top: 0.762px;
+  border: 1.143px solid #a0a8b4;
+  border-radius: 8.379px;
+}
+
+.taskBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1.524px;
+  min-width: 0;
+}
+
+.taskTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 3.047px;
+}
+
+.taskTitle {
+  font-size: 11.426px;
+  font-weight: 400;
+  line-height: 15.997px;
+  letter-spacing: 0.1524px;
+}
+
+.taskDetails {
+  display: flex;
+  align-items: center;
+  gap: 9.141px;
+  color: #4b5058;
+  font-size: 9.903px;
+  font-weight: 400;
+  line-height: 13.712px;
+  letter-spacing: 0.1143px;
+  white-space: nowrap;
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  gap: 1.524px;
+}
+
+.tabBar {
+  position: absolute;
+  top: 597.98px;
+  left: 12.95px;
+  display: flex;
+  padding: 3.047px;
+  border: 0.381px solid #d8dbe0;
+  border-radius: 76.176px;
+  background: #fff;
+  filter: drop-shadow(0 6.094px 9.141px rgba(0, 0, 0, 0.08));
+}
+
+.tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.762px;
+  width: 54.846px;
+  height: 41.135px;
+  border-radius: 76.176px;
+  font-family: Inter, -apple-system, system-ui, sans-serif;
+  font-size: 7.618px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.tabActive {
+  background: #eeeff2;
+  color: #6137f3;
+}
+
+.homeIndicator {
+  position: absolute;
+  bottom: 6.094px;
+  left: 50%;
+  width: 105.884px;
+  height: 3.809px;
+  border-radius: 76.176px;
+  background: #18191b;
+  transform: translateX(-50%);
+}
+
+/* ── Apple Watch ────────────────────────────────────── */
+
+.watch {
+  position: absolute;
+  top: 131px;
+  left: 312px;
+  width: 236.5px;
+  height: 443.836px;
+  overflow: hidden;
+  filter: drop-shadow(0 18.919px 17.199px rgba(13, 10, 31, 0.3));
+}
+
+/* The band picture is cropped to the slice that shows. */
+.band {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 236.5px;
+  height: 443.836px;
+  max-width: none;
+}
+
+.watchCase {
+  position: absolute;
+  top: 89.52px;
+  left: 0;
+  width: 225.148px;
+  height: 264.88px;
+}
+
+.watchCase img {
+  position: absolute;
+  display: block;
+  max-width: none;
+}
+
+.watchBody {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.sideButton {
+  right: -0.32px;
+  bottom: 60.14px;
+  width: 2.112px;
+  height: 63.422px;
+}
+
+.crownHole {
+  top: 57.14px;
+  right: -1.28px;
+  width: 10.44px;
+  height: 49.34px;
+  mix-blend-mode: multiply;
+}
+
+.crown {
+  top: 59.35px;
+  right: -9.56px;
+  width: 13.593px;
+  height: 44.838px;
+}
+
+.watchScreen {
+  position: absolute;
+  top: 116.01px;
+  left: 25.54px;
+  display: flex;
+  flex-direction: column;
+  width: 174.064px;
+  height: 211.904px;
+  overflow: hidden;
+  border-radius: 33.11px;
+  background: #000;
+  color: #fff;
+  font-family: Inter, -apple-system, system-ui, sans-serif;
+}
+
+.watchTitleBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10.549px 17.582px 5.275px 14.066px;
+  font-size: 14.945px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.watchTime {
+  font-size: 13.187px;
+}
+
+.watchContent {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 8px;
+}
+
+.watchCenter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8.791px;
+  height: 107.883px;
+}
+
+.voiceButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 84.395px;
+  height: 84.395px;
+  border-radius: 50%;
+  background: #6137f3;
+}
+
+.voiceButton img {
+  display: block;
+}
+
+.voiceLabel {
+  font-size: 13.187px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.watchChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5.275px;
+  padding: 0 0 12.308px 7.033px;
+}
+
+.watchChip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2.637px;
+  width: 80.878px;
+  padding: 6.154px 5.275px;
+  border-radius: 999px;
+  background: #222224;
+  font-size: 11.428px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.watchChip span {
+  color: #9a9aa1;
+}
+
+.watchChipActive {
+  background: #6137f3;
+}
+
+.watchChipActive span {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+@media (max-width: 720px) {
+  .frame {
+    zoom: 0.58;
+  }
+}
