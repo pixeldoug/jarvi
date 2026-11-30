@@ -146,6 +146,98 @@ a.localeOption:focus-visible {
   border-color: rgba(238, 233, 254, 0.2);
 }
 
+/* Phones: a menu button at the end of the bar opens Manifesto, Preço and
+   PT | EN in a panel right under it. */
+.menuButton {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: #f7f8f9;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.menuButton:hover,
+.menuButton[aria-expanded='true'] {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.menuButton:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.6);
+  outline-offset: 1px;
+}
+
+.navMenu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border-radius: 20px;
+  background: rgba(3, 7, 18, 0.94);
+  box-shadow: 0 12px 32px rgba(9, 9, 11, 0.24);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.navMenuLink {
+  display: flex;
+  align-items: center;
+  height: 48px;
+  padding: 0 12px;
+  border-radius: 14px;
+  color: #f7f8f9;
+  font-family: var(--font-poppins), Poppins, sans-serif;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.navMenuLink:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.navMenuLanguage {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+  margin-top: 4px;
+  padding: 4px 4px 0 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  color: rgba(247, 248, 249, 0.7);
+  font-family: var(--font-poppins), Poppins, sans-serif;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.navMenuLanguage .localeToggleMenu {
+  margin: 0;
+}
+
+.navMenu .navMenuLogin {
+  display: none;
+}
+
+/* Below 375px Jarvi, Login, Criar conta and the menu don't fit in one bar. */
+@media (max-width: 374px) {
+  .navLogin {
+    display: none;
+  }
+
+  .navMenu .navMenuLogin {
+    display: flex;
+  }
+}
+
 /* ── Hero ───────────────────────────────────────────── */
 
 .hero {
@@ -1199,15 +1291,15 @@ a.localeOption:focus-visible {
   }
 }
 
-/* Below this the splits stack: text first, then the picture, full width. */
+/* Below this the splits stack, full width, in page order. */
 @media (max-width: 860px) {
   .split {
     flex-direction: column;
     gap: 40px;
   }
 
+  /* Celular: the devices stay on top, the text under them. */
   .split > .deviceArt {
-    order: 1;
     zoom: 1;
   }
 
@@ -1242,6 +1334,10 @@ a.localeOption:focus-visible {
 @media (max-width: 720px) {
   .hideOnMobile {
     display: none;
+  }
+
+  .menuButton {
+    display: inline-flex;
   }
 
   .navLink {
@@ -1350,7 +1446,7 @@ a.localeOption:focus-visible {
   }
 
   .split > .deviceArt {
-    zoom: 0.58;
+    zoom: 1;
   }
 
   .noteFeatures {
@@ -1432,5 +1528,55 @@ a.localeOption:focus-visible {
   .manageCard {
     width: min(344px, 100%);
     zoom: 1;
+  }
+}
+
+/* Phones: the devices (592px wide) fill the width between the 16px
+   margins, in steps (zoom = (screen - 32) / 592 at the bottom of each step). */
+@media (max-width: 623px) {
+  .split > .deviceArt {
+    zoom: 0.932;
+  }
+}
+
+@media (max-width: 583px) {
+  .split > .deviceArt {
+    zoom: 0.865;
+  }
+}
+
+@media (max-width: 543px) {
+  .split > .deviceArt {
+    zoom: 0.797;
+  }
+}
+
+@media (max-width: 503px) {
+  .split > .deviceArt {
+    zoom: 0.73;
+  }
+}
+
+@media (max-width: 463px) {
+  .split > .deviceArt {
+    zoom: 0.662;
+  }
+}
+
+@media (max-width: 423px) {
+  .split > .deviceArt {
+    zoom: 0.595;
+  }
+}
+
+@media (max-width: 383px) {
+  .split > .deviceArt {
+    zoom: 0.579;
+  }
+}
+
+@media (max-width: 374px) {
+  .split > .deviceArt {
+    zoom: 0.486;
   }
 }

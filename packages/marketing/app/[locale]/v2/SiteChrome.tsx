@@ -115,6 +115,25 @@ export function SiteNav({
   showPricing = true,
 }: LinksProps & { loginHref: string; showPricing?: boolean }) {
   const t = useTranslations('v2.nav');
+  // Phones: Manifesto, Preço and PT | EN move into a menu under the bar.
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenuOpen(false);
+    };
+    const onResize = () => {
+      if (window.innerWidth > 720) setMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [menuOpen]);
+
   return (
     <nav className={styles.nav} aria-label={t('ariaLabel')}>
       <Link href="/v2" className={styles.brand}>
@@ -130,7 +149,7 @@ export function SiteNav({
             {t('pricing')}
           </Link>
         ) : null}
-        <a href={loginHref} className={styles.navLink} onClick={(e) => goAttributed(e, 'login')}>
+        <a href={loginHref} className={`${styles.navLink} ${styles.navLogin}`} onClick={(e) => goAttributed(e, 'login')}>
           {t('login')}
         </a>
         <Button
@@ -141,7 +160,47 @@ export function SiteNav({
           {t('signup')}
         </Button>
         <LocaleToggle className={`${styles.hideOnMobile} ${styles.localeToggleEnd}`} />
+        <button
+          type="button"
+          className={styles.menuButton}
+          aria-expanded={menuOpen}
+          aria-controls="v2-nav-menu"
+          aria-label={menuOpen ? t('closeMenu') : t('openMenu')}
+          onClick={() => setMenuOpen((open) => !open)}
+        >
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            {menuOpen ? (
+              <path d="M5 5l10 10M15 5L5 15" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            ) : (
+              <path d="M3.5 6h13M3.5 10h13M3.5 14h13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            )}
+          </svg>
+        </button>
       </div>
+      {menuOpen ? (
+        <div id="v2-nav-menu" className={styles.navMenu}>
+          <Link href="/manifesto" className={styles.navMenuLink} onClick={() => setMenuOpen(false)}>
+            {t('manifesto')}
+          </Link>
+          {showPricing ? (
+            <Link href="/v2/precos" className={styles.navMenuLink} onClick={() => setMenuOpen(false)}>
+              {t('pricing')}
+            </Link>
+          ) : null}
+          {/* Very narrow screens: Login leaves the bar and lives here. */}
+          <a
+            href={loginHref}
+            className={`${styles.navMenuLink} ${styles.navMenuLogin}`}
+            onClick={(e) => goAttributed(e, 'login')}
+          >
+            {t('login')}
+          </a>
+          <div className={styles.navMenuLanguage}>
+            <span>{t('language')}</span>
+            <LocaleToggle className={styles.localeToggleMenu} />
+          </div>
+        </div>
+      ) : null}
     </nav>
   );
 }

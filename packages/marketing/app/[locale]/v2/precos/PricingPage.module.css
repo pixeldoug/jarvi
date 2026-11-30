@@ -449,9 +449,14 @@
 }
 
 .rowLabel {
+  display: inline;
+}
+
+.rowLabelTail {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
 }
 
 .cellCenter {
@@ -678,8 +683,8 @@
     display: none;
   }
 
-  .rowLabel {
-    display: inline;
+  .rowLabelTail {
+    gap: 0;
   }
 
   .infoTip {
@@ -711,5 +716,76 @@
   .faqItem p {
     font-size: 15px;
     line-height: 22px;
+  }
+}
+
+/* Phones: the plan names stay pinned under the navbar while the table
+   scrolls, and the Pro column is a soft lilac band instead of an outline
+   (the outline touched the screen edge). */
+@media (max-width: 720px) {
+  .tableWrap {
+    isolation: isolate;
+  }
+
+  .table {
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+
+  /* The names may wrap; the plan columns keep room for "Sem limite". */
+  .colLabel {
+    width: 40%;
+  }
+
+  .colPlan,
+  .proOutline {
+    width: 30%;
+  }
+
+  .proOutline {
+    z-index: -1;
+    border: 0;
+    border-radius: 16px;
+    background: #f4f0ff;
+  }
+
+  /* Sits just above the band, so the pinned header never covers it. */
+  .proBadge {
+    transform: translate(-50%, calc(-100% - 6px));
+    padding: 4px 8px;
+    font-size: 11px;
+    letter-spacing: 0.3px;
+  }
+
+  .table thead td,
+  .table thead th {
+    position: sticky;
+    top: 84px;
+    z-index: 1;
+    padding: 22px 4px 12px;
+    border-bottom: 0;
+    background: #fff;
+    box-shadow: inset 0 -1px 0 #e5e5ed;
+    font-size: 15px;
+  }
+
+  .table thead th:last-child {
+    border-radius: 16px 16px 0 0;
+    background: #f4f0ff;
+    color: #4f26e3;
+  }
+
+  .table tbody th {
+    padding-right: 8px;
+    line-height: 19px;
+  }
+
+  .table tbody td {
+    padding-right: 4px;
+    padding-left: 4px;
+    line-height: 16px;
+    text-align: center;
+    /* Break between words ("10 conversas/mês"), never inside one. */
+    overflow-wrap: normal;
   }
 }

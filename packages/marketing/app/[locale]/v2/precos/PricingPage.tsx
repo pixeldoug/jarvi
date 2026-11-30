@@ -65,6 +65,25 @@ function CellValue({
   return <span className={styles.cellCenter}>{t(key)}</span>;
 }
 
+/**
+ * A row's name and its (i). On a narrow screen the name may wrap; the icon
+ * stays glued to the last word so it never sits alone on a line.
+ */
+function RowLabel({ label, tooltip }: { label: string; tooltip: string }) {
+  const cut = label.lastIndexOf(' ');
+  const head = cut > 0 ? label.slice(0, cut + 1) : '';
+  const last = cut > 0 ? label.slice(cut + 1) : label;
+  return (
+    <span className={styles.rowLabel}>
+      {head}
+      <span className={styles.rowLabelTail}>
+        {last}
+        <InfoTip label={label} text={tooltip} />
+      </span>
+    </span>
+  );
+}
+
 type PricingPageProps = {
   initialLoginHref?: string;
   initialSignupHref?: string;
@@ -247,13 +266,10 @@ export default function PricingPage({ initialLoginHref, initialSignupHref }: Pri
                   {group.rows.map((row) => (
                     <tr key={row.id}>
                       <th scope="row">
-                        <span className={styles.rowLabel}>
-                          {t(`pricing.rows.${row.id}.label`)}
-                          <InfoTip
-                            label={t(`pricing.rows.${row.id}.label`)}
-                            text={t(`pricing.rows.${row.id}.tooltip`)}
-                          />
-                        </span>
+                        <RowLabel
+                          label={t(`pricing.rows.${row.id}.label`)}
+                          tooltip={t(`pricing.rows.${row.id}.tooltip`)}
+                        />
                       </th>
                       <td>
                         <CellValue value={row.free} rowId={row.id} plan="free" />

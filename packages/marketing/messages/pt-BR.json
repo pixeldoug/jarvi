@@ -108,7 +108,10 @@
       "manifesto": "Manifesto",
       "pricing": "Preço",
       "login": "Login",
-      "signup": "Criar conta"
+      "signup": "Criar conta",
+      "openMenu": "Abrir menu",
+      "closeMenu": "Fechar menu",
+      "language": "Idioma"
     },
     "cta": {
       "title": "Pronto para tirar as listas da sua cabeça?",

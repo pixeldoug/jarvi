@@ -108,7 +108,10 @@
       "manifesto": "Manifesto",
       "pricing": "Pricing",
       "login": "Log in",
-      "signup": "Sign up"
+      "signup": "Sign up",
+      "openMenu": "Open menu",
+      "closeMenu": "Close menu",
+      "language": "Language"
     },
     "cta": {
       "title": "Ready to get the lists out of your head?",
