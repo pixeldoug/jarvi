@@ -8,6 +8,7 @@
  */
 
 import { getDatabase, getPool, isPostgreSQL } from '../../../database';
+import type { Locale } from './locale';
 import { summarizeTaskDescription } from './taskDescription';
 import type { CategoryRow, ListRow, TaskRow } from './types';
 
@@ -401,28 +402,70 @@ export function safeParseCategoryNames(raw: unknown): string[] {
 // Prompt formatters
 // ---------------------------------------------------------------------------
 
-function formatRecurrenceSummary(t: TaskRow): string | null {
+/**
+ * Prompt markers per language. The prompt rules name these exact words
+ * (pt-BR: VENCIDA / HORÁRIO JÁ PASSOU; en-US: OVERDUE / TIME PASSED), so each
+ * prompt module and these lines change together.
+ */
+const LINE_MARKERS = {
+  'pt-BR': {
+    due: 'vence',
+    at: 'às',
+    priority: 'prioridade',
+    overdue: 'VENCIDA',
+    timePassed: 'HORÁRIO JÁ PASSOU',
+    hidden: '[oculta]',
+    monthlyDay: (day: unknown) => `recorrente mensal dia ${day}`,
+    monthly: 'recorrente mensal',
+    recurring: {
+      daily: 'recorrente diária',
+      weekdays: 'recorrente dias úteis',
+      weekly: 'recorrente semanal',
+      hourly: 'recorrente por hora',
+      custom: 'recorrente personalizada',
+    } as Record<string, string>,
+    recurringOther: (type: string) => `recorrente ${type}`,
+  },
+  'en-US': {
+    due: 'due',
+    at: 'at',
+    priority: 'priority',
+    overdue: 'OVERDUE',
+    timePassed: 'TIME PASSED',
+    hidden: '[hidden]',
+    monthlyDay: (day: unknown) => `repeats monthly on day ${day}`,
+    monthly: 'repeats monthly',
+    recurring: {
+      daily: 'repeats daily',
+      weekdays: 'repeats on weekdays',
+      weekly: 'repeats weekly',
+      hourly: 'repeats hourly',
+      custom: 'custom repeat',
+    } as Record<string, string>,
+    recurringOther: (type: string) => `repeats ${type}`,
+  },
+};
+
+function markersFor(locale: Locale | undefined) {
+  return LINE_MARKERS[locale === 'en-US' ? 'en-US' : 'pt-BR'];
+}
+
+function formatRecurrenceSummary(t: TaskRow, locale?: Locale): string | null {
   const type = (t.recurrence_type ?? 'none').toLowerCase();
   if (!type || type === 'none') return null;
+  const mk = markersFor(locale);
 
   if (type === 'monthly') {
     try {
       const config = t.recurrence_config ? JSON.parse(t.recurrence_config) : null;
-      if (config?.monthDay) return `recorrente mensal dia ${config.monthDay}`;
+      if (config?.monthDay) return mk.monthlyDay(config.monthDay);
     } catch {
       // ignore malformed config
     }
-    return 'recorrente mensal';
+    return mk.monthly;
   }
 
-  const labels: Record<string, string> = {
-    daily: 'recorrente diária',
-    weekdays: 'recorrente dias úteis',
-    weekly: 'recorrente semanal',
-    hourly: 'recorrente por hora',
-    custom: 'recorrente personalizada',
-  };
-  return labels[type] ?? `recorrente ${type}`;
+  return mk.recurring[type] ?? mk.recurringOther(type);
 }
 
 /**
@@ -437,6 +480,8 @@ export interface TaskLineOptions {
    * showing the token here is what makes its prose mentions clickable.
    */
   mention?: boolean;
+  /** Marker language (must match the prompt module). pt-BR when omitted. */
+  locale?: Locale;
 }
 
 function taskLabel(t: TaskRow, options: TaskLineOptions): string {
@@ -453,12 +498,13 @@ export function formatTaskLine(
   const dueDateStr = normalizeTaskDueDate(t.due_date);
   const timeStr = normalizeTaskTime(t.time);
 
+  const mk = markersFor(options.locale);
   const parts: string[] = [taskLabel(t, options)];
-  if (dueDateStr) parts.push(`vence ${dueDateStr}`);
-  if (timeStr) parts.push(`às ${timeStr}`);
-  if (t.priority) parts.push(`prioridade ${t.priority}`);
+  if (dueDateStr) parts.push(`${mk.due} ${dueDateStr}`);
+  if (timeStr) parts.push(`${mk.at} ${timeStr}`);
+  if (t.priority) parts.push(`${mk.priority} ${t.priority}`);
   if (t.category) parts.push(`cat: ${t.category}`);
-  const recurrence = formatRecurrenceSummary(t);
+  const recurrence = formatRecurrenceSummary(t, options.locale);
   if (recurrence) parts.push(recurrence);
   if (t.description?.trim()) {
     const descSummary = summarizeTaskDescription(t.description);
@@ -466,9 +512,9 @@ export function formatTaskLine(
   }
 
   if (dueDateStr && dueDateStr < todayIso) {
-    parts.push('VENCIDA');
+    parts.push(mk.overdue);
   } else if (dueDateStr === todayIso && timeStr && timeStr < nowHM) {
-    parts.push('HORÁRIO JÁ PASSOU');
+    parts.push(mk.timePassed);
   }
 
   parts.push(`id: ${t.id}`);
@@ -484,17 +530,18 @@ export function formatTaskIndexLine(t: TaskRow, options: TaskLineOptions = {}): 
   const dueDateStr = normalizeTaskDueDate(t.due_date);
   const timeStr = normalizeTaskTime(t.time);
 
+  const mk = markersFor(options.locale);
   const parts: string[] = [taskLabel(t, options)];
-  if (dueDateStr) parts.push(`vence ${dueDateStr}`);
-  if (timeStr) parts.push(`às ${timeStr}`);
-  if ((t.priority ?? '').toLowerCase() === 'high') parts.push('prioridade high');
+  if (dueDateStr) parts.push(`${mk.due} ${dueDateStr}`);
+  if (timeStr) parts.push(`${mk.at} ${timeStr}`);
+  if ((t.priority ?? '').toLowerCase() === 'high') parts.push(`${mk.priority} high`);
   if (t.category) parts.push(`cat: ${t.category}`);
-  const recurrence = formatRecurrenceSummary(t);
+  const recurrence = formatRecurrenceSummary(t, options.locale);
   if (recurrence) parts.push(recurrence);
   parts.push(`id: ${t.id}`);
   return `  - ${parts.join(' | ')}`;
 }
 
-export function formatCategoryLine(c: CategoryRow): string {
-  return `  - "${c.name}" (id: ${c.id})${c.visible === 0 ? ' [oculta]' : ''}`;
+export function formatCategoryLine(c: CategoryRow, locale?: Locale): string {
+  return `  - "${c.name}" (id: ${c.id})${c.visible === 0 ? ` ${markersFor(locale).hidden}` : ''}`;
 }

@@ -6,7 +6,9 @@
  */
 
 import { useEffect, useState, useRef, useCallback, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../../contexts/AuthContext';
+import { i18n } from '../../../i18n';
 import googleLogo from '../../../assets/google-logo.svg';
 import styles from './GoogleLogin.module.css';
 
@@ -19,6 +21,7 @@ declare global {
 interface GoogleLoginProps {
   onSuccess?: () => void;
   onError?: (error: string) => void;
+  /** Defaults to "Entrar com Google" in the current language. */
   buttonText?: string;
   onClick?: () => void | Promise<void>;
   /** When provided, the raw Google credential is passed here instead of calling loginWithGoogle */
@@ -34,11 +37,12 @@ interface GoogleLoginProps {
 export const GoogleLogin: React.FC<GoogleLoginProps> = ({ 
   onSuccess, 
   onError,
-  buttonText = 'Entrar com Google',
+  buttonText,
   onClick,
   onCredential,
   renderButton,
 }) => {
+  const { t } = useTranslation('auth');
   const { loginWithGoogle } = useAuth();
   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
   const [isReady, setIsReady] = useState(false);
@@ -70,11 +74,11 @@ export const GoogleLogin: React.FC<GoogleLoginProps> = ({
         }
         onSuccessRef.current?.();
       } else {
-        throw new Error('No credential received from Google');
+        throw new Error(i18n.t('auth:google.errors.noCredential'));
       }
     } catch (error) {
       console.error('Google login error:', error);
-      onErrorRef.current?.(error instanceof Error ? error.message : 'Google login failed');
+      onErrorRef.current?.(error instanceof Error ? error.message : i18n.t('auth:google.errors.failed'));
     } finally {
       setIsLoading(false);
     }
@@ -144,7 +148,7 @@ export const GoogleLogin: React.FC<GoogleLoginProps> = ({
         await onClick();
       } catch (error) {
         console.error('Custom onClick error:', error);
-        onError?.(error instanceof Error ? error.message : 'Action failed');
+        onError?.(error instanceof Error ? error.message : t('google.errors.actionFailed'));
       } finally {
         setIsLoading(false);
       }
@@ -164,7 +168,7 @@ export const GoogleLogin: React.FC<GoogleLoginProps> = ({
   if (!clientId) {
     return (
       <div className={styles.error}>
-        ⚠️ Google Client ID não configurado. Verifique o arquivo .env
+        {t('google.missingClientId')}
       </div>
     );
   }
@@ -172,7 +176,7 @@ export const GoogleLogin: React.FC<GoogleLoginProps> = ({
   if (hasError) {
     return (
       <div className={styles.error}>
-        Failed to load Google Sign-In
+        {t('google.loadFailed')}
       </div>
     );
   }
@@ -211,12 +215,12 @@ export const GoogleLogin: React.FC<GoogleLoginProps> = ({
           ) : (
             <img 
               src={googleLogo} 
-              alt="Google logo" 
+              alt={t('google.logoAlt')} 
               className={styles.logo}
             />
           )}
           <div className={styles.text}>
-            <p>{buttonText}</p>
+            <p>{buttonText ?? t('google.button')}</p>
           </div>
         </button>
       )}

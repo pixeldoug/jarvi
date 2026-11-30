@@ -1,0 +1,103 @@
+{
+  "priority": {
+    "pickerTitle": "Set a priority",
+    "labels": {
+      "high": "Urgent",
+      "medium": "Medium",
+      "low": "Low",
+      "urgent": "Urgent"
+    }
+  },
+  "category": {
+    "defaults": {
+      "work": "Work",
+      "personal": "Personal",
+      "shopping": "Shopping"
+    },
+    "picker": {
+      "nameTitle": "Category name",
+      "namePlaceholder": "e.g. Work, Home, Health...",
+      "create": "Create",
+      "emptyDescription": "Use categories to filter, prioritize and see what matters more clearly.",
+      "newCategory": "New category",
+      "listTitle": "Categories",
+      "remove": "Remove category"
+    }
+  },
+  "checkbox": {
+    "markComplete": "Mark as done",
+    "markIncomplete": "Mark as not done",
+    "toggle": "Toggle task completion"
+  },
+  "chips": {
+    "setDate": "Set date",
+    "category": "Category",
+    "priority": "Priority",
+    "recurrence": "Repeat",
+    "dateWithTime": "{{date}}, {{time}}"
+  },
+  "sidebar": {
+    "ariaLabel": "Task details",
+    "titleLabel": "Task title",
+    "editTitle": "Edit task title",
+    "descriptionLabel": "Task description",
+    "descriptionPlaceholder": "Add a description. Type / for quick commands.",
+    "openAssistant": "Open AI assistant",
+    "deleteTask": "Delete task",
+    "remindersSaveError": "Couldn't save your reminders."
+  },
+  "footer": {
+    "createdOn": "Created {{date}}"
+  },
+  "peek": {
+    "close": "Close (Esc)",
+    "openFullPage": "Open as full page",
+    "openSidePanel": "Open in side panel",
+    "openTasksIn": "Open tasks in…",
+    "openTasksInMode": "Open tasks in: {{mode}}",
+    "modes": {
+      "side": "Side panel",
+      "full": "Full page"
+    },
+    "previous": "Previous task",
+    "next": "Next task"
+  },
+  "item": {
+    "menu": {
+      "editTitle": "Edit title",
+      "viewDetails": "View details",
+      "deleteTask": "Delete task"
+    }
+  },
+  "subtasks": {
+    "title": "Subtasks",
+    "delete": "Delete subtask",
+    "placeholder": "Subtask name...",
+    "add": "Add subtask"
+  },
+  "pending": {
+    "reject": "Dismiss",
+    "rejectTask": "Dismiss task",
+    "confirmTask": "Confirm task",
+    "description": "Description",
+    "originalContent": "Original message",
+    "toast": {
+      "confirmed": "Task confirmed and added.",
+      "rejected": "Suggestion dismissed.",
+      "suggested": "New task suggested from {{source}}."
+    },
+    "errors": {
+      "load": "Couldn't load your suggested tasks."
+    }
+  },
+  "source": {
+    "note": "Note"
+  },
+  "toast": {
+    "createdViaWhatsapp": "New task added from WhatsApp."
+  },
+  "errors": {
+    "fetchTasks": "Couldn't load your tasks.",
+    "fetchCategories": "Couldn't load your categories."
+  }
+}

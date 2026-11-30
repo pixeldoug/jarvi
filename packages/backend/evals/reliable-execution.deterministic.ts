@@ -1014,6 +1014,47 @@ async function main(): Promise<void> {
     check(echo.text === '' && echo.dropped === 1, 'bare mention of the persisted title is still an echo', echo);
   });
 
+  await testCase('en-US: "Friday next week" / "after next" / "next <weekday>" e pt-BR sem abreviações inglesas', async () => {
+    const { resolvePendingAnswer } = await import('../src/services/agent/core/pendingAnswer');
+    const { resolveRelativeDatesInText } = await import('../src/services/agent/core/resolveRelativeDatesInText');
+    const tz = 'America/Sao_Paulo';
+    const dueQ = { field: 'due_date' } as never;
+    const dow = new Date(`${TODAY}T12:00:00Z`).getUTCDay();
+    const nextMonday = addDays(TODAY, 7 - ((dow + 6) % 7));
+    const answer = (text: string, locale: 'pt-BR' | 'en-US') => resolvePendingAnswer(text, dueQ, tz, undefined, locale);
+    const value = (r: ReturnType<typeof answer>) => (r && r.kind === 'due_date' ? r.value : null);
+
+    check(value(answer('Friday next week', 'en-US')) === addDays(nextMonday, 4), '"Friday next week" is in next week', answer('Friday next week', 'en-US'));
+    check(value(answer('Friday of next week', 'en-US')) === addDays(nextMonday, 4), '"Friday of next week" is in next week', answer('Friday of next week', 'en-US'));
+    check(value(answer('Wednesday next week', 'en-US')) === addDays(nextMonday, 2), '"Wednesday next week" is in next week', answer('Wednesday next week', 'en-US'));
+    check(value(answer('Thursday after next', 'en-US')) === addDays(nextMonday, 10), '"Thursday after next" is the week after next', answer('Thursday after next', 'en-US'));
+    const after = reconcileDueDate(addDays(nextMonday, 10), 'Thursday after next', tz, 'en-US');
+    check(after.action === 'keep_model_value', 'model date for "Thursday after next" is not "corrected" back', after);
+    // "next <weekday>" whose plain occurrence is still this week: the model decides.
+    const nextDow = (dow + 1) % 7;
+    if (nextDow !== 1) {
+      const names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+      check(answer(`next ${names[nextDow]}`, 'en-US') === null, '"next <tomorrow\'s weekday>" goes to the model', answer(`next ${names[nextDow]}`, 'en-US'));
+    }
+
+    check(answer('kk', 'pt-BR') === null, '"kk" (laughter) is not an ack in pt-BR', answer('kk', 'pt-BR'));
+    check(answer('kk', 'en-US')?.kind === 'ack', '"kk" is an ack in en-US', answer('kk', 'en-US'));
+    check(answer('ok', 'pt-BR')?.kind === 'ack', '"ok" still an ack in pt-BR', answer('ok', 'pt-BR'));
+
+    check(detectDateExpressions('Levar as crianças ao mar 2 vezes por semana', tz, { locale: 'pt-BR' }).length === 0, '"mar 2" is not March 2 in pt-BR', undefined);
+    check(detectDateExpressions('Mandar o mon amour para a Ana', tz, { locale: 'pt-BR' }).length === 0, '"mon" is not Monday in pt-BR', undefined);
+    check(detectDateExpressions('meet on Dec 5', tz, { locale: 'en-US' }).some((e) => e.kind === 'explicit_day'), '"Dec 5" is a date in en-US', undefined);
+
+    const rewritten = resolveRelativeDatesInText("Prep slides for tomorrow's meeting. Send by tomorrow. Today you called Ana.", tz, 'en-US');
+    const [y, m, d] = addDays(TODAY, 1).split('-');
+    const [ty, tm, td] = TODAY.split('-');
+    check(
+      rewritten === `Prep slides for the ${m}/${d}/${y} meeting. Send by ${m}/${d}/${y}. On ${tm}/${td}/${ty} you called Ana.`,
+      'en-US description dates keep prepositions, possessives and capitals',
+      rewritten,
+    );
+  });
+
   __setOpenAIClientForTesting(null);
 
   console.log(`\n[deterministic] ${passed} assertions passed, ${failures} failed`);

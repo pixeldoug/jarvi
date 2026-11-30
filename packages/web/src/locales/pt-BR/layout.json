@@ -1,0 +1,74 @@
+{
+  "nav": {
+    "tasks": "Tarefas",
+    "notes": "Notas",
+    "apps": "Apps",
+    "chats": "Chats",
+    "categories": "Categorias"
+  },
+  "userMenu": {
+    "label": "Menu do usuário",
+    "account": "Minha Conta"
+  },
+  "settingsPages": {
+    "profile": "Meu perfil",
+    "payments": "Pagamentos",
+    "notifications": "Notificações",
+    "memory": "Memória",
+    "categories": "Categorias",
+    "tasks": "Tarefas",
+    "appearance": "Aparência"
+  },
+  "plan": {
+    "trialDaysLeft_one": "{{count}} dia para testar",
+    "trialDaysLeft_other": "{{count}} dias para testar",
+    "pro": "Plano Pro",
+    "free": "Plano Gratuito"
+  },
+  "toggle": {
+    "close": "Fechar menu",
+    "collapse": "Recolher menu",
+    "expand": "Expandir menu"
+  },
+  "mainLayout": {
+    "openMenu": "Abrir menu",
+    "openControlBar": "Abrir barra de controle"
+  },
+  "theme": {
+    "enableDark": "Ativar modo escuro",
+    "enableLight": "Ativar modo claro",
+    "lightMode": "Modo Claro",
+    "darkMode": "Modo Escuro",
+    "switchToLight": "Mudar para tema claro",
+    "switchToDark": "Mudar para tema escuro",
+    "lightTheme": "Tema claro",
+    "darkTheme": "Tema escuro"
+  },
+  "categoriesEmpty": {
+    "description": "Use categorias para filtrar, priorizar e visualizar melhor o que importa.",
+    "button": "Criar categoria"
+  },
+  "groupHeader": {
+    "addTo": "Adicionar em {{label}}"
+  },
+  "feedback": {
+    "report": {
+      "title": "Reportar problema",
+      "subtitle": "Conte o que aconteceu. Vamos analisar com o contexto da sua sessão.",
+      "successToast": "Problema enviado. Obrigado!",
+      "primaryLabel": "O que deu errado?",
+      "primaryPlaceholder": "Descreva o que aconteceu...",
+      "secondaryLabel": "Em qual tela ou ação isso aconteceu?",
+      "secondaryPlaceholder": "Ex: lista de tarefas, calendário, ao criar uma nota"
+    },
+    "ideas": {
+      "title": "Sugerir ideias",
+      "subtitle": "Pode ser um recurso novo ou uma melhoria em algo que já existe.",
+      "successToast": "Ideia enviada. Obrigado!",
+      "primaryLabel": "Qual ideia você gostaria de ver no Jarvi?",
+      "primaryPlaceholder": "Conte a ideia...",
+      "secondaryLabel": "Por que isso seria útil pra você?",
+      "secondaryPlaceholder": "Opcional — ajuda a priorizar"
+    }
+  }
+}

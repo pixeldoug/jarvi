@@ -1,14 +1,17 @@
 import { useNavigate, useLocation } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { Logo } from '../../components/ui';
 import { WhatsAppPhoneAuth } from '../../components/features/auth/WhatsAppPhoneAuth';
 import { useForceTheme } from '../../hooks/useForceTheme';
 import { readOAuthNext } from '../../lib/oauthNext';
+import { LanguageSelect } from '../../components/features/account/LanguageSelect';
 import styles from './Login.module.css';
 
 export const Login: React.FC = () => {
   useForceTheme('light');
   const navigate = useNavigate();
   const location = useLocation();
+  const { t } = useTranslation('auth');
 
   return (
     <div className={styles.container}>
@@ -29,13 +32,13 @@ export const Login: React.FC = () => {
           >
             <div className={styles.footerGroup}>
               <div className={styles.footer}>
-                <span>Não tem uma conta?</span>
+                <span>{t('login.noAccount')}</span>
                 <button
                   type="button"
                   className={styles.footerLink}
                   onClick={() => navigate('/criar-conta')}
                 >
-                  Criar conta
+                  {t('login.createAccount')}
                 </button>
               </div>
               <div className={styles.footer}>
@@ -47,8 +50,11 @@ export const Login: React.FC = () => {
                     navigate(next ? `/login/email?next=${encodeURIComponent(next)}` : '/login/email');
                   }}
                 >
-                  Fazer login com email
+                  {t('login.withEmail')}
                 </button>
+              </div>
+              <div className={styles.footer}>
+                <LanguageSelect variant="menu" dropdownTheme="light" />
               </div>
             </div>
           </WhatsAppPhoneAuth>

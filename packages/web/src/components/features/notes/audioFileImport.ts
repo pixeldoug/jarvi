@@ -11,14 +11,14 @@
 
 import { useSyncExternalStore } from 'react';
 import type { QueryClient } from '@tanstack/react-query';
+import { i18n } from '../../../i18n';
 import { transcriptionQueue } from './transcriptionQueue';
 
 export const AUDIO_IMPORT_ACCEPT =
   'audio/*,video/mp4,video/webm,.mp3,.m4a,.wav,.ogg,.oga,.opus,.webm,.aac,.flac,.mp4';
 export const AUDIO_IMPORT_MAX_BYTES = 200 * 1024 * 1024;
 export const AUDIO_IMPORT_MAX_DURATION_MS = 2 * 60 * 60 * 1000;
-/** Shown next to the CTA */
-export const AUDIO_IMPORT_HINT = 'MP3, M4A, WAV, OGG… até 2 h';
+/* The hint next to the CTA (formats, 2 h limit) is notes:audioImport.hint. */
 
 const SAMPLE_RATE = 16_000;
 const CHUNK_SECONDS = 60;
@@ -108,7 +108,7 @@ async function decode(file: File): Promise<AudioBuffer> {
   try {
     return await context.decodeAudioData(data);
   } catch {
-    throw new AudioImportError('Não foi possível ler este arquivo. Tente um MP3, M4A ou WAV.');
+    throw new AudioImportError(i18n.t('notes:audioImport.unreadable'));
   }
 }
 
@@ -120,9 +120,9 @@ export const audioFileImport = {
    * cannot take. Cancelled by the user: chunks already queued still finish.
    */
   async start(queryClient: QueryClient, noteId: string, file: File): Promise<AudioImportResult> {
-    if (current) throw new AudioImportError('Já tem um arquivo sendo transcrito. Aguarde terminar.');
+    if (current) throw new AudioImportError(i18n.t('notes:audioImport.busy'));
     if (file.size > AUDIO_IMPORT_MAX_BYTES) {
-      throw new AudioImportError('O arquivo passa de 200 MB.');
+      throw new AudioImportError(i18n.t('notes:audioImport.tooLarge'));
     }
 
     cancelRequested = false;
@@ -133,7 +133,7 @@ export const audioFileImport = {
       const buffer = await decode(file);
       const durationMs = buffer.duration * 1000;
       if (durationMs > AUDIO_IMPORT_MAX_DURATION_MS) {
-        throw new AudioImportError('O áudio passa de 2 horas. Envie um arquivo mais curto.');
+        throw new AudioImportError(i18n.t('notes:audioImport.tooLong'));
       }
       if (cancelRequested) return { cancelled: true };
 

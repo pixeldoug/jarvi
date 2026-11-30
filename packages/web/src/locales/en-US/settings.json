@@ -1,0 +1,114 @@
+{
+  "dialog": {
+    "title": "My Account"
+  },
+  "nav": {
+    "profile": "My profile",
+    "payments": "Billing",
+    "notifications": "Notifications",
+    "memory": "Memory",
+    "categories": "Categories",
+    "tasks": "Tasks",
+    "appearance": "Appearance"
+  },
+  "appearance": {
+    "darkMode": "Turn on dark mode",
+    "backgroundTitle": "Choose a background image",
+    "backgroundAria": "Background {{id}}"
+  },
+  "categories": {
+    "title": "Categories",
+    "subtitle": "Manage the categories that show up in your sidebar.",
+    "newCategory": "New Category",
+    "namePlaceholder": "Category name",
+    "loading": "Loading…",
+    "empty": "No categories yet. Click \"New Category\" to get started.",
+    "toast": {
+      "created": "Category created",
+      "duplicate": "You already have a category with that name.",
+      "createFailed": "Couldn't create the category. Please try again.",
+      "deleteFailed": "Couldn't delete the category. Please try again."
+    }
+  },
+  "categoryManager": {
+    "title": "Manage Categories",
+    "subtitle": "Organize your tasks with your own categories",
+    "newCategory": "New Category",
+    "stats": {
+      "total": "Total",
+      "default": "Default",
+      "custom": "Custom"
+    },
+    "defaultSection": "Default Categories",
+    "customSection": "Custom Categories",
+    "systemBadge": "System",
+    "customBadge": "Custom",
+    "emptyTitle": "No custom categories",
+    "emptyDescription": "Create your own categories to keep your tasks better organized",
+    "createFirst": "Create your first category",
+    "deleteConfirmTitle": "Click again to confirm",
+    "deleteTitle": "Delete category",
+    "deleteConfirmHint": "Click delete again to confirm",
+    "modal": {
+      "title": "New Category",
+      "nameLabel": "Category Name",
+      "namePlaceholder": "e.g. Work, Personal, School...",
+      "colorLabel": "Category Color",
+      "previewLabel": "Preview",
+      "previewEmpty": "Type a name to see the preview",
+      "submit": "Create Category"
+    },
+    "colors": {
+      "blue": "Blue",
+      "green": "Green",
+      "purple": "Purple",
+      "red": "Red",
+      "yellow": "Yellow",
+      "orange": "Orange",
+      "gray": "Gray"
+    }
+  },
+  "memory": {
+    "description": "Manage what Jarvi knows about you, so its answers are more relevant and personal.",
+    "save": "Save Memory",
+    "loadError": "Couldn't load your memory.",
+    "saveError": "Couldn't save your memory",
+    "saved": "Memory updated!"
+  },
+  "notifications": {
+    "daily": {
+      "name": "Daily summary",
+      "description": "Get your tasks and reminders for the day on WhatsApp.",
+      "switchAria": "Turn on Daily summary",
+      "timeLabel": "Daily summary time",
+      "helper": "In your time zone ({{timezone}}). We only send it when there's something for today.",
+      "saveError": "Couldn't save the Daily summary",
+      "enabled": "Daily summary turned on.",
+      "disabled": "Daily summary turned off.",
+      "timeSaved": "Daily summary set for {{time}}."
+    },
+    "weekly": {
+      "name": "Weekly planning",
+      "description": "Every Sunday on WhatsApp, so you can tell Jarvi what you need to get done this week.",
+      "switchAria": "Turn on Weekly planning",
+      "timeLabel": "Weekly planning time",
+      "helper": "On Sundays, in your time zone ({{timezone}}).",
+      "saveError": "Couldn't save Weekly planning",
+      "enabled": "Weekly planning turned on.",
+      "disabled": "Weekly planning turned off.",
+      "timeSaved": "Weekly planning set for {{time}}."
+    },
+    "connectNotice": "Connect your WhatsApp to get these messages.",
+    "connectWhatsapp": "Connect WhatsApp"
+  },
+  "tasks": {
+    "recap": {
+      "name": "Overdue tasks Recap",
+      "description": "Once a day, when you open Tasks, go through the ones that are past due, one at a time.",
+      "switchAria": "Turn on Overdue tasks Recap",
+      "enabled": "Overdue tasks Recap turned on.",
+      "disabled": "Overdue tasks Recap turned off.",
+      "saveError": "Couldn't save the Overdue tasks Recap"
+    }
+  }
+}

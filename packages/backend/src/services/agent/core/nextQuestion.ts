@@ -25,6 +25,9 @@
  * moving an old task's date does not reopen the horário question.
  */
 
+import { t } from '../../../i18n';
+import { clockLabel } from './clock';
+import { isEnglish, type Locale } from './locale';
 import { addDaysToIsoDate, normalizeTaskDueDate, normalizeTaskTime, parseTriadSkips } from './tasks';
 import { getDateTimeForTimezone } from './time';
 import {
@@ -35,6 +38,8 @@ import {
 } from './dateExpressions';
 import type { AgentOperation, AgentPendingQuestion, AgentTriadField, TaskRow } from './types';
 
+// pt-BR copy, kept as exported constants for callers that predate i18n. New
+// code builds the localized versions through the functions below.
 export const DUE_DATE_QUESTION = 'Quando você pretende fazer isso?';
 export const DUE_DATE_CHOICES = ['Hoje', 'Amanhã', 'Esta semana', 'Ainda não sei'];
 export const TIME_QUESTION = 'Qual horário?';
@@ -53,6 +58,65 @@ export const SKIP_LABELS: Record<AgentTriadField, string> = {
   reminders: 'Sem lembrete',
 };
 
+/** Stable choice id that means "skip this field" (see `AgentPendingQuestion.choiceIds`). */
+export const SKIP_CHOICE_ID = 'skip';
+
+/** Skip label in the locale ("Ainda não sei" / "Not sure yet"). */
+export function skipLabel(field: AgentTriadField, locale: Locale = 'pt-BR'): string {
+  switch (field) {
+    case 'due_date':
+      return t(locale, 'agent.questions.choices.dueSkip');
+    case 'time':
+      return t(locale, 'agent.questions.choices.timeSkip');
+    default:
+      return t(locale, 'agent.questions.choices.reminderSkip');
+  }
+}
+
+interface Choice {
+  id: string;
+  label: string;
+}
+
+function withChoices(choices: Choice[]): Pick<AgentPendingQuestion, 'choices' | 'choiceIds'> {
+  return { choices: choices.map((c) => c.label), choiceIds: choices.map((c) => c.id) };
+}
+
+/** Quick-reply hours offered for the time question (24h "HH:MM"). */
+const TIME_CHOICE_CLOCKS = ['09:00', '14:00', '18:00'];
+
+function dueDateChoices(locale: Locale): Choice[] {
+  return [
+    { id: 'today', label: t(locale, 'agent.questions.choices.today') },
+    { id: 'tomorrow', label: t(locale, 'agent.questions.choices.tomorrow') },
+    { id: 'this_week', label: t(locale, 'agent.questions.choices.thisWeek') },
+    { id: SKIP_CHOICE_ID, label: skipLabel('due_date', locale) },
+  ];
+}
+
+function timeChoices(locale: Locale): Choice[] {
+  return [
+    ...TIME_CHOICE_CLOCKS.map((clock) => ({ id: `time:${clock}`, label: clockLabel(clock, locale) })),
+    { id: SKIP_CHOICE_ID, label: skipLabel('time', locale) },
+  ];
+}
+
+function reminderChoices(hasTime: boolean, locale: Locale): Choice[] {
+  const nine = clockLabel('09:00', locale);
+  return hasTime
+    ? [
+        { id: 'at_time', label: t(locale, 'agent.questions.choices.atTime') },
+        { id: '1h_before', label: t(locale, 'agent.questions.choices.hourBefore') },
+        { id: '1d_before', label: t(locale, 'agent.questions.choices.dayBefore') },
+        { id: SKIP_CHOICE_ID, label: skipLabel('reminders', locale) },
+      ]
+    : [
+        { id: 'day_of', label: t(locale, 'agent.questions.choices.dayOf', { time: nine }) },
+        { id: 'eve', label: t(locale, 'agent.questions.choices.eve', { time: nine }) },
+        { id: SKIP_CHOICE_ID, label: skipLabel('reminders', locale) },
+      ];
+}
+
 const SHORT_WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
 function weekdayOf(isoDate: string): number {
@@ -60,7 +124,17 @@ function weekdayOf(isoDate: string): number {
   return new Date(Date.UTC(y, m - 1, d, 12, 0, 0)).getUTCDay();
 }
 
-function dayChip(isoDate: string): string {
+/** pt-BR "Ter, 25"; en-US "Tue, Nov 25". */
+export function dayChip(isoDate: string, locale: Locale = 'pt-BR'): string {
+  if (isEnglish(locale)) {
+    const [y, m, d] = isoDate.split('-').map(Number);
+    return new Intl.DateTimeFormat('en-US', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+    }).format(new Date(Date.UTC(y, m - 1, d, 12)));
+  }
   const day = Number(isoDate.slice(8, 10));
   return `${SHORT_WEEKDAYS[weekdayOf(isoDate)]}, ${day}`;
 }
@@ -75,7 +149,16 @@ function lastDayOfMonth(isoDate: string): string {
  * 2–4 concrete days inside the period the user named, as chips ("Ter, 25").
  * The web adds its own "Escolher data" chip, so the list stays short.
  */
-export function concreteDayChoices(expression: DateExpression, todayIso: string): string[] {
+export function concreteDayChoices(
+  expression: DateExpression,
+  todayIso: string,
+  locale: Locale = 'pt-BR',
+): string[] {
+  return concreteDays(expression, todayIso).map((iso) => dayChip(iso, locale));
+}
+
+/** The ISO days behind `concreteDayChoices`. */
+function concreteDays(expression: DateExpression, todayIso: string): string[] {
   const tomorrow = addDaysToIsoDate(todayIso, 1);
   const out: string[] = [];
   const push = (iso: string) => {
@@ -112,7 +195,7 @@ export function concreteDayChoices(expression: DateExpression, todayIso: string)
       push(addDaysToIsoDate(todayIso, 2));
       push(addDaysToIsoDate(todayIso, 3));
   }
-  return out.slice(0, 4).map(dayChip);
+  return out.slice(0, 4);
 }
 
 /** Task the question is about, when known. */
@@ -133,15 +216,17 @@ export function periodQuestion(
   expression: DateExpression,
   timezone: string,
   task?: TaskRef | string,
+  locale: Locale = 'pt-BR',
 ): AgentPendingQuestion {
   const { isoDate: today } = getDateTimeForTimezone(timezone);
+  const days = concreteDays(expression, today);
   return withTask(
     {
       field: 'due_date',
       reason: 'period_needs_day',
       expression: expression.text,
-      text: questionForPeriod(expression),
-      choices: concreteDayChoices(expression, today),
+      text: questionForPeriod(expression, locale),
+      ...withChoices(days.map((iso) => ({ id: `date:${iso}`, label: dayChip(iso, locale) }))),
     },
     typeof task === 'string' ? { id: task } : task,
   );
@@ -150,9 +235,10 @@ export function periodQuestion(
 export function dueDateQuestion(
   reason: 'missing_due_date' | 'past_date_held',
   task?: TaskRef | string,
+  locale: Locale = 'pt-BR',
 ): AgentPendingQuestion {
   return withTask(
-    { field: 'due_date', reason, text: DUE_DATE_QUESTION, choices: [...DUE_DATE_CHOICES] },
+    { field: 'due_date', reason, text: t(locale, 'agent.questions.dueDate'), ...withChoices(dueDateChoices(locale)) },
     typeof task === 'string' ? { id: task } : task,
   );
 }
@@ -162,21 +248,21 @@ export function dueDateQuestion(
  * the natural next question is the time — asked by the system, with quick
  * replies, instead of the model offering "posso ajudar com horário…".
  */
-export function timeQuestion(task?: TaskRef | string): AgentPendingQuestion {
+export function timeQuestion(task?: TaskRef | string, locale: Locale = 'pt-BR'): AgentPendingQuestion {
   return withTask(
-    { field: 'time', reason: 'missing_time', text: TIME_QUESTION, choices: [...TIME_CHOICES] },
+    { field: 'time', reason: 'missing_time', text: t(locale, 'agent.questions.time'), ...withChoices(timeChoices(locale)) },
     typeof task === 'string' ? { id: task } : task,
   );
 }
 
 /** Tríade, passo 3 (COMO LEMBRAR). The chips depend on whether the task has a time. */
-export function reminderQuestion(hasTime: boolean, task?: TaskRef): AgentPendingQuestion {
+export function reminderQuestion(hasTime: boolean, task?: TaskRef, locale: Locale = 'pt-BR'): AgentPendingQuestion {
   return withTask(
     {
       field: 'reminders',
       reason: 'missing_reminder',
-      text: REMINDER_QUESTION,
-      choices: hasTime ? [...REMINDER_CHOICES_WITH_TIME] : [...REMINDER_CHOICES_DAY_ONLY],
+      text: t(locale, 'agent.questions.reminder'),
+      ...withChoices(reminderChoices(hasTime, locale)),
     },
     task,
   );
@@ -205,6 +291,8 @@ export interface TriadPolicy {
    * save it). Nothing further is asked either — the tríade is not settled.
    */
   timeNamedButUnsaved?: boolean;
+  /** Language of the question and its quick replies (pt-BR when omitted). */
+  locale?: Locale;
 }
 
 export function triadStateOf(task: TaskRow, remindersCount: number): TriadState {
@@ -224,16 +312,17 @@ export function triadStateOf(task: TaskRow, remindersCount: number): TriadState 
  */
 export function decideNextQuestion(state: TriadState, policy: TriadPolicy): AgentPendingQuestion | null {
   const task: TaskRef = { id: state.taskId, title: state.taskTitle };
+  const locale = policy.locale ?? 'pt-BR';
   if (!state.dueDate) {
     // Without a day, neither the time nor a reminder makes sense yet.
-    return state.skips.includes('due_date') ? null : dueDateQuestion('missing_due_date', task);
+    return state.skips.includes('due_date') ? null : dueDateQuestion('missing_due_date', task, locale);
   }
   if (!state.time) {
     if (policy.timeNamedButUnsaved) return null;
-    if (!state.skips.includes('time')) return timeQuestion(task);
+    if (!state.skips.includes('time')) return timeQuestion(task, locale);
   }
   if (policy.canRemind && state.remindersCount === 0 && !state.skips.includes('reminders')) {
-    return reminderQuestion(state.time !== null, task);
+    return reminderQuestion(state.time !== null, task, locale);
   }
   return null;
 }
@@ -256,11 +345,12 @@ const BARE_PERIOD_MAX_WORDS = 6;
 export function bareperiodReply(
   message: string | undefined | null,
   timezone: string,
+  locale: Locale = 'pt-BR',
 ): DateExpression | null {
   if (!message) return null;
   const words = message.trim().split(/\s+/).filter(Boolean);
   if (words.length === 0 || words.length > BARE_PERIOD_MAX_WORDS) return null;
-  return periodNeedingDay(detectDateExpressions(message, timezone));
+  return periodNeedingDay(detectDateExpressions(message, timezone, { locale }));
 }
 
 /** Unique questions in a batch, last one per (field, taskId) wins. */

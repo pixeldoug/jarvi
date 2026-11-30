@@ -5,8 +5,10 @@
  * Logic extracted from AccountDialog + pages/Settings.
  */
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../../../../contexts/AuthContext';
+import { useLocale } from '../../../../../i18n';
 import {
   Avatar,
   Button,
@@ -18,44 +20,59 @@ import {
 import type { SelectOption } from '../../../../ui';
 import type { SettingsProfileOverlay } from '../settingsOverlays';
 import { LoginMethodsCard } from './LoginMethodsCard';
+import { isPlaceholderName } from '../../../../../lib/userName';
 import styles from '../SettingsDialog.module.css';
 
 const MAX_FILE_SIZE = 4 * 1024 * 1024; // 4MB
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
 
-const TIMEZONES: SelectOption[] = [
-  { value: 'America/Sao_Paulo',               label: 'Brasília (UTC-3)' },
-  { value: 'America/Manaus',                  label: 'Manaus (UTC-4)' },
-  { value: 'America/Belem',                   label: 'Belém / Fortaleza (UTC-3)' },
-  { value: 'America/Noronha',                 label: 'Fernando de Noronha (UTC-2)' },
-  { value: 'America/Rio_Branco',              label: 'Rio Branco (UTC-5)' },
-  { value: 'America/New_York',                label: 'Nova York / Miami (UTC-5/-4)' },
-  { value: 'America/Chicago',                 label: 'Chicago / Dallas (UTC-6/-5)' },
-  { value: 'America/Denver',                  label: 'Denver / Phoenix (UTC-7/-6)' },
-  { value: 'America/Los_Angeles',             label: 'Los Angeles / Seattle (UTC-8/-7)' },
-  { value: 'America/Anchorage',               label: 'Anchorage (UTC-9/-8)' },
-  { value: 'Pacific/Honolulu',                label: 'Havaí (UTC-10)' },
-  { value: 'America/Toronto',                 label: 'Toronto / Montreal (UTC-5/-4)' },
-  { value: 'America/Vancouver',               label: 'Vancouver (UTC-8/-7)' },
-  { value: 'America/Mexico_City',             label: 'Cidade do México (UTC-6/-5)' },
-  { value: 'America/Argentina/Buenos_Aires',  label: 'Buenos Aires (UTC-3)' },
-  { value: 'America/Santiago',                label: 'Santiago (UTC-4/-3)' },
-  { value: 'America/Lima',                    label: 'Lima / Bogotá (UTC-5)' },
-  { value: 'Europe/Lisbon',                   label: 'Lisboa (UTC+0/+1)' },
-  { value: 'Europe/London',                   label: 'Londres (UTC+0/+1)' },
-  { value: 'Europe/Madrid',                   label: 'Madrid / Paris (UTC+1/+2)' },
-  { value: 'Europe/Berlin',                   label: 'Berlim / Amsterdã (UTC+1/+2)' },
-  { value: 'Europe/Rome',                     label: 'Roma / Milão (UTC+1/+2)' },
-  { value: 'Europe/Moscow',                   label: 'Moscou (UTC+3)' },
-  { value: 'Asia/Dubai',                      label: 'Dubai (UTC+4)' },
-  { value: 'Asia/Kolkata',                    label: 'Índia (UTC+5:30)' },
-  { value: 'Asia/Bangkok',                    label: 'Bangkok / Jacarta (UTC+7)' },
-  { value: 'Asia/Singapore',                  label: 'Singapura / Kuala Lumpur (UTC+8)' },
-  { value: 'Asia/Shanghai',                   label: 'Xangai / Pequim (UTC+8)' },
-  { value: 'Asia/Tokyo',                      label: 'Tóquio (UTC+9)' },
-  { value: 'Australia/Sydney',                label: 'Sydney (UTC+10/+11)' },
-];
+/**
+ * Time zone ids (stored) and their label keys (account:profile.timezone.options.*).
+ * Labels are resolved in render so they follow the UI language.
+ */
+const TIMEZONES = [
+  { value: 'America/Sao_Paulo',              key: 'saoPaulo' },
+  { value: 'America/Manaus',                 key: 'manaus' },
+  { value: 'America/Belem',                  key: 'belem' },
+  { value: 'America/Noronha',                key: 'noronha' },
+  { value: 'America/Rio_Branco',             key: 'rioBranco' },
+  { value: 'America/New_York',               key: 'newYork' },
+  { value: 'America/Chicago',                key: 'chicago' },
+  { value: 'America/Denver',                 key: 'denver' },
+  { value: 'America/Los_Angeles',            key: 'losAngeles' },
+  { value: 'America/Anchorage',              key: 'anchorage' },
+  { value: 'Pacific/Honolulu',               key: 'honolulu' },
+  { value: 'America/Toronto',                key: 'toronto' },
+  { value: 'America/Vancouver',              key: 'vancouver' },
+  { value: 'America/Mexico_City',            key: 'mexicoCity' },
+  { value: 'America/Argentina/Buenos_Aires', key: 'buenosAires' },
+  { value: 'America/Santiago',               key: 'santiago' },
+  { value: 'America/Lima',                   key: 'lima' },
+  { value: 'Europe/Lisbon',                  key: 'lisbon' },
+  { value: 'Europe/London',                  key: 'london' },
+  { value: 'Europe/Madrid',                  key: 'madrid' },
+  { value: 'Europe/Berlin',                  key: 'berlin' },
+  { value: 'Europe/Rome',                    key: 'rome' },
+  { value: 'Europe/Moscow',                  key: 'moscow' },
+  { value: 'Asia/Dubai',                     key: 'dubai' },
+  { value: 'Asia/Kolkata',                   key: 'kolkata' },
+  { value: 'Asia/Bangkok',                   key: 'bangkok' },
+  { value: 'Asia/Singapore',                 key: 'singapore' },
+  { value: 'Asia/Shanghai',                  key: 'shanghai' },
+  { value: 'Asia/Tokyo',                     key: 'tokyo' },
+  { value: 'Australia/Sydney',               key: 'sydney' },
+] as const;
+
+/** US zones, listed first for en-US (pt-BR keeps the Brazil-first order). */
+const US_TIMEZONES = new Set<string>([
+  'America/New_York',
+  'America/Chicago',
+  'America/Denver',
+  'America/Los_Angeles',
+  'America/Anchorage',
+  'Pacific/Honolulu',
+]);
 
 export function ProfilePage({
   onOpenProfileOverlay,
@@ -64,6 +81,9 @@ export function ProfilePage({
   onOpenProfileOverlay?: (overlay: SettingsProfileOverlay) => void;
   onGoToApps?: () => void;
 }) {
+  const { t } = useTranslation('account');
+  const { t: tc } = useTranslation('common');
+  const locale = useLocale();
   const { user, updateUser, token, linkGoogleAccount } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -80,7 +100,9 @@ export function ProfilePage({
   const isGoogleUser = user?.authProvider === 'google';
   const isEmailUser = user?.authProvider === 'email';
   const isWhatsappUser = user?.authProvider === 'whatsapp';
-  const userName = user?.name || 'Usuário';
+  // 'Você' is the stored name of WhatsApp sign-ups; only its label follows
+  // the language (same rule as the Sidebar).
+  const userName = isPlaceholderName(user?.name) ? tc('user.you') : user?.name || tc('user.fallbackName');
   const userEmail = user?.email || '';
   const userWhatsappPhone = user?.whatsappVerified ? user.whatsappPhone : undefined;
   const hasVerifiedEmail = Boolean(userEmail && user?.emailVerified === true);
@@ -90,6 +112,20 @@ export function ProfilePage({
     isGoogleUser && (userWhatsappPhone || user?.hasPassword)
   );
   const userAvatar = user?.avatar;
+
+  const timezoneOptions = useMemo<SelectOption[]>(() => {
+    const ordered =
+      locale === 'en-US'
+        ? [
+            ...TIMEZONES.filter((tz) => US_TIMEZONES.has(tz.value)),
+            ...TIMEZONES.filter((tz) => !US_TIMEZONES.has(tz.value)),
+          ]
+        : TIMEZONES;
+    return ordered.map((tz) => ({
+      value: tz.value,
+      label: t(`profile.timezone.options.${tz.key}`),
+    }));
+  }, [locale, t]);
 
   // Load timezone
   useEffect(() => {
@@ -111,11 +147,11 @@ export function ProfilePage({
     e.target.value = '';
 
     if (!ALLOWED_TYPES.includes(file.type)) {
-      toast.error('Formato inválido. Use JPG, PNG ou WebP.');
+      toast.error(t('profile.avatar.invalidFormat'));
       return;
     }
     if (file.size > MAX_FILE_SIZE) {
-      toast.error('Imagem muito grande. Máximo 4MB.');
+      toast.error(t('profile.avatar.tooLarge'));
       return;
     }
 
@@ -133,24 +169,24 @@ export function ProfilePage({
         });
         if (!response.ok) {
           const err = await response.json();
-          throw new Error(err.error || 'Erro ao atualizar avatar');
+          throw new Error(err.error || t('profile.avatar.updateError'));
         }
         const data = await response.json();
         updateUser({ avatar: data.avatar });
-        toast.success('Avatar atualizado com sucesso!');
+        toast.success(t('profile.avatar.updated'));
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : 'Erro ao atualizar avatar');
+        toast.error(error instanceof Error ? error.message : t('profile.avatar.updateError'));
       } finally {
         setIsUploading(false);
       }
     };
-    reader.onerror = () => toast.error('Erro ao ler o arquivo');
+    reader.onerror = () => toast.error(t('profile.avatar.readError'));
     reader.readAsDataURL(file);
   };
 
   const handleRemoveImage = async () => {
     if (!userAvatar) {
-      toast.info('Você não tem uma imagem de perfil para remover.');
+      toast.info(t('profile.avatar.nothingToRemove'));
       return;
     }
     try {
@@ -161,12 +197,12 @@ export function ProfilePage({
       });
       if (!response.ok) {
         const err = await response.json();
-        throw new Error(err.error || 'Erro ao remover avatar');
+        throw new Error(err.error || t('profile.avatar.removeError'));
       }
       updateUser({ avatar: undefined });
-      toast.success('Avatar removido com sucesso!');
+      toast.success(t('profile.avatar.removed'));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Erro ao remover avatar');
+      toast.error(error instanceof Error ? error.message : t('profile.avatar.removeError'));
     } finally {
       setIsRemoving(false);
     }
@@ -191,12 +227,12 @@ export function ProfilePage({
       });
       if (!response.ok) {
         const err = await response.json();
-        throw new Error(err.error || 'Erro ao atualizar nome');
+        throw new Error(err.error || t('profile.name.error'));
       }
       updateUser({ name: trimmedName });
-      toast.success('Nome atualizado com sucesso!');
+      toast.success(t('profile.name.updated'));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Erro ao atualizar nome');
+      toast.error(error instanceof Error ? error.message : t('profile.name.error'));
       setName(user?.name || '');
     } finally {
       setIsSavingName(false);
@@ -219,12 +255,12 @@ export function ProfilePage({
       });
       if (!response.ok) {
         const err = await response.json();
-        throw new Error(err.error || 'Erro ao atualizar apelido');
+        throw new Error(err.error || t('profile.preferredName.error'));
       }
       updateUser({ preferred_name: trimmed || undefined });
-      toast.success('Apelido atualizado com sucesso!');
+      toast.success(t('profile.preferredName.updated'));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Erro ao atualizar apelido');
+      toast.error(error instanceof Error ? error.message : t('profile.preferredName.error'));
       setPreferredName(user?.preferred_name || '');
     } finally {
       setIsSavingPreferredName(false);
@@ -247,11 +283,11 @@ export function ProfilePage({
       });
       if (!response.ok) {
         const err = await response.json();
-        throw new Error(err.error || 'Erro ao salvar fuso horário');
+        throw new Error(err.error || t('profile.timezone.error'));
       }
-      toast.success('Fuso horário atualizado!');
+      toast.success(t('profile.timezone.updated'));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Erro ao salvar fuso horário');
+      toast.error(error instanceof Error ? error.message : t('profile.timezone.error'));
     } finally {
       setTimezoneSaving(false);
     }
@@ -260,9 +296,9 @@ export function ProfilePage({
   const handleLinkGoogle = async (idToken: string) => {
     try {
       await linkGoogleAccount(idToken);
-      toast.success('Google vinculado com sucesso!');
+      toast.success(t('profile.linkGoogle.success'));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Erro ao vincular Google.');
+      toast.error(err instanceof Error ? err.message : t('profile.linkGoogle.error'));
     }
   };
 
@@ -291,7 +327,7 @@ export function ProfilePage({
                 loading={isUploading}
                 disabled={isUploading || isRemoving}
               >
-                {isUploading ? 'Enviando...' : 'Atualizar Imagem'}
+                {isUploading ? t('profile.avatar.uploading') : t('profile.avatar.update')}
               </Button>
               <Button
                 variant="secondary"
@@ -299,21 +335,21 @@ export function ProfilePage({
                 loading={isRemoving}
                 disabled={isUploading || isRemoving || !userAvatar}
               >
-                {isRemoving ? 'Removendo...' : 'Remover'}
+                {isRemoving ? t('profile.avatar.removing') : tc('actions.remove')}
               </Button>
             </div>
-            <p className={styles.helpText}>Escolha uma imagem de até 4MB.</p>
+            <p className={styles.helpText}>{t('profile.avatar.help')}</p>
           </div>
         </div>
 
         <div className={styles.fieldGroup}>
           <TextInput
             id="settings-name"
-            label="Nome"
+            label={t('profile.name.label')}
             value={name}
             onChange={(e) => setName(e.target.value)}
             onBlur={handleNameBlur}
-            placeholder="Seu nome"
+            placeholder={t('profile.name.placeholder')}
             disabled={isSavingName}
           />
         </div>
@@ -321,25 +357,25 @@ export function ProfilePage({
         <div className={styles.fieldGroup}>
           <TextInput
             id="settings-preferred-name"
-            label="Como prefere ser chamado?"
+            label={t('profile.preferredName.label')}
             value={preferredName}
             onChange={(e) => setPreferredName(e.target.value)}
             onBlur={handlePreferredNameBlur}
-            placeholder="Ex: Doug, Duda, Henrique..."
+            placeholder={t('profile.preferredName.placeholder')}
             disabled={isSavingPreferredName}
-            helperText="É assim que a Jarvi vai se referir a você em todos os serviços do app."
+            helperText={t('profile.preferredName.helper')}
           />
         </div>
 
         <div className={styles.fieldGroup}>
           <Select
             id="settings-timezone"
-            label="Fuso Horário"
-            options={TIMEZONES}
+            label={t('profile.timezone.label')}
+            options={timezoneOptions}
             value={timezone}
             onChange={handleTimezoneChange}
             disabled={timezoneSaving}
-            helperText="Usado pela Jarvi para interpretar corretamente datas e horários nas suas tarefas."
+            helperText={t('profile.timezone.helper')}
           />
         </div>
       </div>
@@ -364,14 +400,12 @@ export function ProfilePage({
 
       {/* Delete Account */}
       <div className={styles.section}>
-        <p className={styles.sectionLabel}>Deletar Conta</p>
+        <p className={styles.sectionLabel}>{t('profile.deleteAccount.label')}</p>
         <div className={styles.deleteInfo}>
           <Button variant="destructive" onClick={handleDeleteAccount}>
-            Deletar Conta
+            {t('profile.deleteAccount.button')}
           </Button>
-          <p className={styles.deleteWarning}>
-            Excluir sua conta é permanente. Você perderá imediatamente o acesso a todos os seus dados.
-          </p>
+          <p className={styles.deleteWarning}>{t('profile.deleteAccount.warning')}</p>
         </div>
       </div>
     </>

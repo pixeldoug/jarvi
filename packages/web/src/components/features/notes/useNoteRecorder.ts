@@ -14,6 +14,7 @@
 import { useSyncExternalStore } from 'react';
 import { captureProductEvent } from '../../../lib/productAnalytics';
 import { toast } from '../../ui/Sonner';
+import { i18n } from '../../../i18n';
 
 export type RecorderStatus = 'idle' | 'requesting' | 'recording' | 'stopping';
 
@@ -122,12 +123,12 @@ function startErrorMessage(error: unknown): string {
   switch (errorName(error)) {
     case 'NotAllowedError':
     case 'SecurityError':
-      return 'Permita o acesso ao microfone no navegador para gravar.';
+      return i18n.t('notes:record.errors.permission');
     case 'NotFoundError':
     case 'OverconstrainedError':
-      return 'Nenhum microfone encontrado.';
+      return i18n.t('notes:record.errors.noMic');
     default:
-      return 'Não foi possível iniciar a gravação.';
+      return i18n.t('notes:record.errors.startFailed');
   }
 }
 
@@ -174,7 +175,7 @@ class NoteRecorder {
   start = async (options: StartRecordingOptions): Promise<boolean> => {
     if (this.snapshot.status !== 'idle') return false;
     if (!isRecordingSupported()) {
-      toast.error('Não foi possível iniciar a gravação.');
+      toast.error(i18n.t('notes:record.errors.startFailed'));
       return false;
     }
 
@@ -213,7 +214,7 @@ class NoteRecorder {
       this.teardown();
       this.options = null;
       this.setSnapshot(IDLE);
-      toast.error('Não foi possível iniciar a gravação.');
+      toast.error(i18n.t('notes:record.errors.startFailed'));
       return false;
     }
 
@@ -382,7 +383,7 @@ class NoteRecorder {
 
   private handleTrackEnded = () => {
     if (this.snapshot.status !== 'recording') return;
-    toast.warning('A gravação foi interrompida.');
+    toast.warning(i18n.t('notes:record.interrupted'));
     this.stop();
   };
 

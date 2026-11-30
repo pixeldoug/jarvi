@@ -7,6 +7,7 @@
  */
 
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
+import { getUserLocale, t } from '../../../i18n';
 import { extractMemoryPostResponse, getUserProfile } from '../core/memory';
 import { buildSystemPrompt, buildWhatsappExtras } from '../core/prompt';
 import { runAgent } from '../core/runAgent';
@@ -135,12 +136,15 @@ export const runWhatsappAgent = async (
     activeTaskCount,
     completedTaskCount,
     categories,
+    // WhatsApp has no request language: the stored users.locale decides.
+    locale,
   ] = await Promise.all([
     getUserProfile(userId),
     getUserActiveTasks(userId),
     getActiveTaskCount(userId),
     getCompletedTaskCount(userId),
     getUserCategories(userId),
+    getUserLocale(userId),
   ]);
 
   // Entrega 1 — resolved per user so the rollout can start with internal
@@ -153,6 +157,7 @@ export const runWhatsappAgent = async (
 
   const ctx: AgentContext = {
     userId,
+    locale,
     email,
     preferredName,
     timezone,
@@ -170,7 +175,7 @@ export const runWhatsappAgent = async (
   };
 
   const systemPrompt = buildSystemPrompt(ctx, profile);
-  const { isoDate, weekday, ddmm } = getDateTimeForTimezone(timezone);
+  const { isoDate, weekday, displayDate } = getDateTimeForTimezone(timezone, new Date(), locale);
 
   const history = await loadHistory(redis, userId, isoDate);
 
@@ -179,8 +184,11 @@ export const runWhatsappAgent = async (
   const dateCorrectionPair: ChatCompletionMessageParam[] =
     history.length > 0
       ? [
-          { role: 'user', content: '[SISTEMA] Qual é a data de hoje?' },
-          { role: 'assistant', content: `Hoje é ${weekday}, ${ddmm}.` },
+          { role: 'user', content: t(locale, 'agent.whatsapp.dateAnchorQuestion') },
+          {
+            role: 'assistant',
+            content: t(locale, 'agent.whatsapp.dateAnchorAnswer', { weekday, date: displayDate }),
+          },
         ]
       : [];
 
@@ -235,15 +243,16 @@ export const runWhatsappAgent = async (
     traceId,
     reliability: run.reliability,
     operations: run.operations,
+    locale,
   });
   await notePremiumTurn({ userId, email, model, apiCalls: usage.apiCalls });
 
-  const finalResponse = text || 'Entendido! Como posso te ajudar?';
+  const finalResponse = text || t(locale, 'agent.whatsapp.fallbackReply');
 
   await appendHistory(redis, userId, userMessage, finalResponse, isoDate);
 
   // Fire-and-forget memory extraction over the user's last message
-  extractMemoryPostResponse(userId, userMessage, memory).catch((err) => {
+  extractMemoryPostResponse(userId, userMessage, memory, locale).catch((err) => {
     console.error('[WhatsApp Memory extraction] failed:', err);
   });
 

@@ -14,6 +14,7 @@ import { ApiError } from '../../../lib/apiClient';
 import { notesApi, type NoteDetail } from '../../../lib/notesApi';
 import { cacheSegment, notesKeys } from '../../../hooks/useNotes';
 import { toast } from '../../ui/Sonner';
+import { i18n } from '../../../i18n';
 
 export interface TranscriptionJob {
   noteId: string;
@@ -214,7 +215,7 @@ async function processQueue() {
         await upload(item);
       } catch (error) {
         console.error('Transcription upload failed:', error);
-        toast.error('Não foi possível transcrever um trecho do áudio.');
+        toast.error(i18n.t('notes:transcript.chunkFailed'));
         if (!deletedNoteIds.has(item.noteId)) failedItems.push(item);
       }
       // Remove by identity: dropNote() may already have spliced it out.

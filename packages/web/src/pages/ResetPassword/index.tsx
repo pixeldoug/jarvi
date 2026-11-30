@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { clearUrlSecret, readUrlSecret } from '../../lib/urlSecrets';
 import { Button, PasswordInput, Logo } from '../../components/ui';
 import { useForceTheme } from '../../hooks/useForceTheme';
@@ -18,6 +19,7 @@ export const ResetPassword: React.FC = () => {
   const [success, setSuccess] = useState(false);
   
   const navigate = useNavigate();
+  const { t } = useTranslation('auth');
   // main.tsx moved the token out of the URL before analytics loaded.
   const token = readUrlSecret('token');
 
@@ -26,22 +28,22 @@ export const ResetPassword: React.FC = () => {
     setError('');
 
     if (!token) {
-      setError('Token não encontrado. Solicite um novo link.');
+      setError(t('resetPassword.errors.tokenMissing'));
       return;
     }
 
     if (password !== confirmPassword) {
-      setError('As senhas não coincidem');
+      setError(t('resetPassword.errors.mismatch'));
       return;
     }
 
     if (password.length < 8) {
-      setError('A senha deve ter pelo menos 8 caracteres');
+      setError(t('resetPassword.errors.tooShort'));
       return;
     }
 
     if (passwordStrength < 2) {
-      setError('Por favor, escolha uma senha mais forte');
+      setError(t('resetPassword.errors.tooWeak'));
       return;
     }
 
@@ -59,13 +61,13 @@ export const ResetPassword: React.FC = () => {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || 'Erro ao redefinir senha');
+        throw new Error(data.error || t('resetPassword.errors.failed'));
       }
 
       clearUrlSecret('token');
       setSuccess(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao redefinir senha');
+      setError(err instanceof Error ? err.message : t('resetPassword.errors.failed'));
     } finally {
       setIsLoading(false);
     }
@@ -88,10 +90,10 @@ export const ResetPassword: React.FC = () => {
               </svg>
             </div>
             
-            <h1 className={`${styles.title} ${styles.titleCenter}`}>Senha redefinida!</h1>
+            <h1 className={`${styles.title} ${styles.titleCenter}`}>{t('resetPassword.successTitle')}</h1>
             
             <p className={`${styles.description} ${styles.descriptionCenter}`}>
-              Sua senha foi alterada com sucesso. Você já pode fazer login com sua nova senha.
+              {t('resetPassword.successBody')}
             </p>
 
             <div className={styles.actions}>
@@ -101,7 +103,7 @@ export const ResetPassword: React.FC = () => {
                 fullWidth
                 onClick={handleGoToLogin}
               >
-                Ir para o login
+                {t('actions.goToLogin')}
               </Button>
             </div>
           </div>
@@ -116,10 +118,10 @@ export const ResetPassword: React.FC = () => {
         <Logo className={styles.logo} />
         
         <div className={styles.content}>
-          <h1 className={styles.title}>Nova senha</h1>
+          <h1 className={styles.title}>{t('resetPassword.title')}</h1>
           
           <p className={styles.description}>
-            Digite sua nova senha abaixo.
+            {t('resetPassword.description')}
           </p>
 
           {error && <div className={styles.error}>{error}</div>}
@@ -128,27 +130,27 @@ export const ResetPassword: React.FC = () => {
             <PasswordInput
               id="password"
               name="password"
-              label="Nova senha"
+              label={t('resetPassword.newPasswordLabel')}
               autoComplete="new-password"
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Digite sua nova senha"
+              placeholder={t('resetPassword.newPasswordPlaceholder')}
               showStrengthMeter={true}
               minStrength={2}
               onStrengthChange={setPasswordStrength}
-              helperText="Mínimo de 8 caracteres"
+              helperText={t('resetPassword.minLengthHelper')}
             />
 
             <PasswordInput
               id="confirmPassword"
               name="confirmPassword"
-              label="Confirmar senha"
+              label={t('resetPassword.confirmLabel')}
               autoComplete="new-password"
               required
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
-              placeholder="Confirme sua nova senha"
+              placeholder={t('resetPassword.confirmPlaceholder')}
             />
 
             <Button
@@ -159,7 +161,7 @@ export const ResetPassword: React.FC = () => {
               disabled={isLoading}
               loading={isLoading}
             >
-              Redefinir senha
+              {t('resetPassword.submit')}
             </Button>
           </form>
         </div>

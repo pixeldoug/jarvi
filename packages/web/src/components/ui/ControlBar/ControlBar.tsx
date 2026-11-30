@@ -9,10 +9,11 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import type { ClipboardEvent, CSSProperties, DragEvent, ReactNode } from 'react';
 import { CalendarDots, Hash, Fire, Sparkle, PencilSimple, PaperPlaneTilt, CaretDown, Paperclip, FileText, X, UploadSimple, Bell, Repeat } from '@phosphor-icons/react';
 import { motion, AnimatePresence } from 'motion/react';
+import { useTranslation } from 'react-i18next';
 import type { RecurrenceType, TaskReminderDraft } from '@jarvi/shared';
 import { Button } from '../Button';
 import { Chip } from '../Chip';
-import { TaskDatePicker, PriorityPicker, CategoryPicker, FrequencyPicker, ReminderPicker, type FrequencyValue } from '../../features/tasks';
+import { TaskDatePicker, PriorityPicker, CategoryPicker, FrequencyPicker, ReminderPicker, getCategoryLabel, type FrequencyValue } from '../../features/tasks';
 import { useCategories, type Category } from '../../../contexts/CategoryContext';
 import { useMergedTaskCategories } from '../../../hooks/useMergedTaskCategories';
 import { useKeyboardOffset } from '../../../hooks/useKeyboardOffset';
@@ -27,6 +28,8 @@ import {
 import { formatFrequencyChip } from '../../../lib/recurrence';
 import { formatRemindersChipLabel } from '../../../lib/reminders';
 import { toast } from '../Sonner';
+import { ApiError } from '../../../lib/apiClient';
+import { useFormat } from '../../../i18n';
 import { AttachmentViewer } from '../AttachmentViewer';
 import { ControlBarToggleButton } from './ControlBarToggleButton';
 import styles from './ControlBar.module.css';
@@ -59,7 +62,7 @@ export interface ControlBarProps {
   defaultCategory?: string;
   /** Called on mobile after an action completes (prompt submit or task creation) so the FAB can re-appear */
   onMobileClose?: () => void;
-  /** Prompt textarea placeholder */
+  /** Prompt textarea placeholder (default: ui:controlBar.placeholder) */
   placeholder?: string;
   /**
    * Replaces the AI / task toggle inside the dark segmented group: the bar
@@ -79,8 +82,6 @@ export interface ControlBarProps {
   above?: ReactNode;
 }
 
-const DEFAULT_PROMPT_PLACEHOLDER = 'O que você tem em mente?';
-
 export function ControlBar({
   onCreateTask,
   onOpenTaskDetails,
@@ -89,11 +90,13 @@ export function ControlBar({
   hidden = false,
   defaultCategory,
   onMobileClose,
-  placeholder = DEFAULT_PROMPT_PLACEHOLDER,
+  placeholder,
   leading,
   onModeChange,
   above,
 }: ControlBarProps) {
+  const { t } = useTranslation(['ui', 'common']);
+  const { formatRelativeDay, formatTime } = useFormat();
   const { createCategory } = useCategories();
   const mergedTaskCategories = useMergedTaskCategories();
   const { trialExpired } = useSubscription();
@@ -364,11 +367,11 @@ export function ControlBar({
 
     const createdTask = await onCreateTask?.(taskData);
 
-    toast.success('Tarefa criada com sucesso', {
+    toast.success(t('controlBar.toast.taskCreated'), {
       hasButton: true,
       action:
         createdTask && onOpenTaskDetails
-          ? { label: 'Visualizar', onClick: () => onOpenTaskDetails(createdTask) }
+          ? { label: t('controlBar.toast.view'), onClick: () => onOpenTaskDetails(createdTask) }
           : undefined,
     });
 
@@ -394,30 +397,11 @@ export function ControlBar({
     setDueTime(time || '');
   };
 
+  // "Hoje", "Amanhã" or "3 Nov", plus the time when set ("Hoje 14:00").
   const formatDateChip = () => {
-    if (!dueDate) return 'Sem data';
-
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const selected = new Date(dueDate);
-    selected.setHours(0, 0, 0, 0);
-
-    if (selected.getTime() === today.getTime()) {
-      return dueTime ? `Hoje ${dueTime}` : 'Hoje';
-    }
-
-    const tomorrow = new Date(today);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    if (selected.getTime() === tomorrow.getTime()) {
-      return dueTime ? `Amanhã ${dueTime}` : 'Amanhã';
-    }
-
-    const day = dueDate.getDate();
-    const month = dueDate
-      .toLocaleDateString('pt-BR', { month: 'short' })
-      .replace('.', '')
-      .replace(/^./, (s) => s.toUpperCase());
-    return dueTime ? `${day} ${month} ${dueTime}` : `${day} ${month}`;
+    if (!dueDate) return t('common:time.noDate');
+    const date = formatRelativeDay(dueDate);
+    return dueTime ? t('controlBar.dateWithTime', { date, time: formatTime(dueTime) }) : date;
   };
 
   const handleFrequencyChange = (next: FrequencyValue) => {
@@ -443,10 +427,15 @@ export function ControlBar({
       const newCategory = await createCategory({ name: name.trim() });
       setCategory(newCategory.name);
     } catch (error: any) {
-      if (error.message?.includes('already exists')) {
-        toast.error('Categoria já existe', { description: 'Escolha um nome diferente' });
+      const code =
+        error instanceof ApiError && error.data && typeof error.data === 'object'
+          ? (error.data as { code?: unknown }).code
+          : undefined;
+      // Prefer the stable code; the message match covers older servers.
+      if (code === 'CATEGORY_EXISTS' || error?.message?.includes('already exists')) {
+        toast.error(t('controlBar.toast.categoryExists'), { description: t('controlBar.toast.categoryExistsHint') });
       } else {
-        toast.error('Erro ao criar categoria');
+        toast.error(t('controlBar.toast.categoryCreateError'));
       }
     }
   };
@@ -466,7 +455,7 @@ export function ControlBar({
           <ControlBarToggleButton
             active={mode === 'prompt'}
             onClick={mode === 'task' ? handleSwitchToPrompt : undefined}
-            aria-label="Modo AI"
+            aria-label={t('controlBar.aiMode')}
             aria-pressed={mode === 'prompt'}
             icon={<Sparkle weight={mode === 'prompt' ? 'fill' : 'regular'} size={18} />}
           />
@@ -474,7 +463,7 @@ export function ControlBar({
           <ControlBarToggleButton
             active={mode === 'task'}
             onClick={mode === 'prompt' ? handleSwitchToTask : undefined}
-            aria-label="Criar tarefa"
+            aria-label={t('controlBar.createTask')}
             aria-pressed={mode === 'task'}
             disabled={!onCreateTask || trialExpired}
             icon={<PencilSimple weight={mode === 'task' ? 'fill' : 'regular'} size={18} />}
@@ -519,7 +508,7 @@ export function ControlBar({
           type="button"
           className={styles.mobileCloseButton}
           onClick={onMobileClose}
-          aria-label="Fechar"
+          aria-label={t('common:actions.close')}
         >
           <CaretDown weight="bold" size={16} />
         </button>
@@ -544,7 +533,7 @@ export function ControlBar({
                     type="text"
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
-                    placeholder="Digite o título da tarefa"
+                    placeholder={t('controlBar.titlePlaceholder')}
                     className={styles.taskTitleInput}
                     autoFocus
                   />
@@ -556,7 +545,7 @@ export function ControlBar({
                   ref={descriptionRef}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Descrição"
+                  placeholder={t('controlBar.descriptionPlaceholder')}
                   className={styles.taskDescriptionInput}
                   rows={1}
                 />
@@ -580,7 +569,7 @@ export function ControlBar({
 
                 <div ref={categoryChipRef} style={{ display: 'inline-flex' }}>
                   <Chip
-                    label={category || 'Categoria'}
+                    label={getCategoryLabel(category) || t('controlBar.chips.category')}
                     icon={<Hash size={16} weight="regular" />}
                     size="medium"
                     interactive
@@ -594,12 +583,12 @@ export function ControlBar({
                   <Chip
                     label={
                       priority === 'high'
-                        ? 'Urgente'
+                        ? t('controlBar.chips.priorityHigh')
                         : priority === 'medium'
-                        ? 'Média'
+                        ? t('controlBar.chips.priorityMedium')
                         : priority === 'low'
-                        ? 'Baixa'
-                        : 'Prioridade'
+                        ? t('controlBar.chips.priorityLow')
+                        : t('controlBar.chips.priority')
                     }
                     icon={<Fire size={16} weight="regular" />}
                     size="medium"
@@ -613,7 +602,7 @@ export function ControlBar({
 
                 <div ref={frequencyChipRef} style={{ display: 'inline-flex' }}>
                   <Chip
-                    label={formatFrequencyChip(frequency.recurrenceType, frequency.recurrenceConfig) || 'Recorrência'}
+                    label={formatFrequencyChip(frequency.recurrenceType, frequency.recurrenceConfig) || t('controlBar.chips.recurrence')}
                     icon={<Repeat size={16} weight="regular" />}
                     size="medium"
                     interactive
@@ -647,7 +636,7 @@ export function ControlBar({
                   onClick={handleSubmitTask}
                   disabled={isSubmitDisabled}
                 >
-                  Adicionar
+                  {t('common:actions.add')}
                 </Button>
               </div>
             </div>
@@ -668,7 +657,7 @@ export function ControlBar({
             {isDraggingPrompt && (
               <div className={styles.dropOverlay}>
                 <UploadSimple size={20} weight="bold" />
-                <span>Solte para anexar</span>
+                <span>{t('controlBar.dropToAttach')}</span>
               </div>
             )}
             {promptAttachments.length > 0 && (
@@ -679,7 +668,7 @@ export function ControlBar({
                       type="button"
                       className={styles.attachmentChipPreview}
                       onClick={() => setViewingPromptAttachment(a)}
-                      aria-label={`Visualizar ${a.name}`}
+                      aria-label={t('controlBar.viewAttachment', { name: a.name })}
                     >
                       <FileText size={14} weight="fill" className={styles.attachmentChipIcon} />
                       <span className={styles.attachmentChipName}>{a.name}</span>
@@ -688,7 +677,7 @@ export function ControlBar({
                       type="button"
                       className={styles.attachmentRemove}
                       onClick={() => handleRemovePromptAttachment(a.id)}
-                      aria-label={`Remover ${a.name}`}
+                      aria-label={t('controlBar.removeAttachment', { name: a.name })}
                     >
                       <X size={12} weight="bold" />
                     </button>
@@ -713,7 +702,7 @@ export function ControlBar({
                 onChange={(e) => setPromptText(e.target.value)}
                 onKeyDown={handlePromptKeyDown}
                 onPaste={handlePromptPaste}
-                placeholder={placeholder}
+                placeholder={placeholder ?? t('controlBar.placeholder')}
                 className={styles.promptInput}
                 disabled={trialExpired}
               />
@@ -723,7 +712,7 @@ export function ControlBar({
                   type="button"
                   className={styles.attachButton}
                   onClick={() => promptFileInputRef.current?.click()}
-                  aria-label="Anexar arquivo"
+                  aria-label={t('controlBar.attachFile')}
                   disabled={trialExpired || promptAttachments.length >= MAX_CHAT_ATTACHMENTS}
                 >
                   <Paperclip size={20} />
@@ -736,7 +725,7 @@ export function ControlBar({
                 type="button"
                 className={styles.sendButton}
                 onClick={handlePromptSubmit}
-                aria-label="Enviar"
+                aria-label={t('common:actions.send')}
                 disabled={trialExpired}
               >
                 <PaperPlaneTilt weight="fill" size={20} />

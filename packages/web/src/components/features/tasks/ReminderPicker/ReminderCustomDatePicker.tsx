@@ -3,6 +3,7 @@
  */
 
 import { useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Calendar } from '../../../ui/Calendar';
 import { Dropdown } from '../../../ui';
 import { formatCustomDateLabel } from '../../../../lib/reminders';
@@ -23,10 +24,14 @@ export function ReminderCustomDatePicker({
   selectedDate,
   onDateSelect,
 }: ReminderCustomDatePickerProps) {
+  const { t, i18n } = useTranslation('dates');
+  const language = i18n.language;
   const headerTitle = useMemo(() => {
-    if (!selectedDate) return 'Selecionar data';
+    if (!selectedDate) return t('datePicker.selectDate');
     return formatCustomDateLabel(selectedDate);
-  }, [selectedDate]);
+    // `language` re-computes the label when the UI language changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedDate, t, language]);
 
   return (
     <Dropdown

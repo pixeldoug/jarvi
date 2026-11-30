@@ -1,18 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowRight, Check } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import styles from './CriarConta.module.css';
 
+/** Catalog keys (onboarding namespace), resolved with `t()` at render. */
 const WORK_STEPS = [
-  'Entendendo o que você tem em mente...',
-  'Criando sua primeira tarefa...',
-  'Configurando seu agente...',
-  'Organizando os próximos passos...',
+  'preparing.steps.understanding',
+  'preparing.steps.firstTask',
+  'preparing.steps.agent',
+  'preparing.steps.nextSteps',
 ] as const;
-
-const PREPARING_TITLE = 'Preparando tudo para você...';
-const READY_TITLE = 'Tudo pronto. Vamos começar.';
-const READY_LABEL = 'Tudo pronto';
 
 const STEP_DELAY_MS = 1200;
 const READY_HOLD_MS = 900;
@@ -36,6 +34,7 @@ export interface OnboardingPreparingProps {
 }
 
 export function OnboardingPreparing({ isBackendReady, onReady }: OnboardingPreparingProps) {
+  const { t } = useTranslation('onboarding');
   const [visibleCount, setVisibleCount] = useState(0);
   const [showReady, setShowReady] = useState(false);
   const backendReadyRef = useRef(isBackendReady);
@@ -86,7 +85,7 @@ export function OnboardingPreparing({ isBackendReady, onReady }: OnboardingPrepa
     };
   }, []);
 
-  const title = showReady ? READY_TITLE : PREPARING_TITLE;
+  const titleKey = showReady ? 'preparing.readyTitle' : 'preparing.title';
 
   return (
     <div
@@ -98,14 +97,14 @@ export function OnboardingPreparing({ isBackendReady, onReady }: OnboardingPrepa
       <div className={styles.questionBlock}>
         <AnimatePresence mode="wait" initial={false}>
           <motion.h1
-            key={title}
+            key={titleKey}
             className={styles.preparingTitle}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.4, ease: [0.4, 0, 0.2, 1] }}
           >
-            {title}
+            {t(titleKey)}
           </motion.h1>
         </AnimatePresence>
       </div>
@@ -124,7 +123,7 @@ export function OnboardingPreparing({ isBackendReady, onReady }: OnboardingPrepa
               >
                 <span className={styles.preparingPill}>
                   <ArrowRight size={14} weight="bold" aria-hidden="true" />
-                  <span>{step}</span>
+                  <span>{t(step)}</span>
                 </span>
               </motion.li>
             );
@@ -139,7 +138,7 @@ export function OnboardingPreparing({ isBackendReady, onReady }: OnboardingPrepa
             >
               <span className={styles.preparingPillReady}>
                 <ArrowRight size={14} weight="bold" aria-hidden="true" />
-                <span>{READY_LABEL}</span>
+                <span>{t('preparing.readyLabel')}</span>
                 <Check size={14} weight="bold" aria-hidden="true" />
               </span>
             </motion.li>

@@ -21,12 +21,22 @@
  *   was; a new item that may be the same as a step with a task is flagged
  *   (`attrs.reviewOf`) instead of being linked or offered, until the user
  *   answers (`applyStepDecision`).
+ * - Language: summaries are written in the user's language (pt-BR or en-US).
+ *   The section headings are recognized in both, and next steps in English
+ *   get their dates and times from `detectEnglishDateExpressions` /
+ *   `extractTimeFromText` (US style: month-first numbers, 12-hour clock).
  */
 
+import { DEFAULT_LOCALE, t, type Locale } from '../i18n';
 import type { PMDoc, PMNode } from '../utils/markdownToTiptapDoc';
 import { extractTimeFromText } from '../utils/taskTime';
 import { capitalizeTaskTitle } from '../utils/taskTitle';
-import { detectDateExpressions, isPeriodKind, type DateExpression } from './agent/core/dateExpressions';
+import {
+  detectDateExpressions,
+  isPeriodKind,
+  nextOccurrenceOfWeekday,
+  type DateExpression,
+} from './agent/core/dateExpressions';
 import { addDaysToIsoDate } from './agent/core/tasks';
 import { getDateTimeForTimezone } from './agent/core/time';
 
@@ -55,8 +65,214 @@ const WORDS_AFTER_WEEKDAY = new Set([
   'você', 'vocês', 'nós', 'feira',
 ]);
 
-function isWeekdayAsDay(text: string, expr: DateExpression): boolean {
+// ---------------------------------------------------------------------------
+// English dates (en-US next steps)
+// ---------------------------------------------------------------------------
+
+/**
+ * A date expression found in English text. `english` tells the title cutter
+ * to use the English prepositions ("by Friday", "on May 5").
+ */
+type StepDateExpression = DateExpression & {
+  english?: boolean;
+  /** Read from an English abbreviation ("Fri", "Dec 5"): en-US steps only. */
+  abbreviated?: boolean;
+};
+
+const EN_WEEKDAYS: Record<string, number> = {
+  sunday: 0, sun: 0,
+  monday: 1, mon: 1,
+  tuesday: 2, tue: 2, tues: 2,
+  wednesday: 3, wed: 3,
+  thursday: 4, thu: 4, thur: 4, thurs: 4,
+  friday: 5, fri: 5,
+  saturday: 6, sat: 6,
+};
+
+const EN_MONTHS: Record<string, number> = {
+  january: 1, jan: 1, february: 2, feb: 2, march: 3, mar: 3, april: 4, apr: 4, may: 5,
+  june: 6, jun: 6, july: 7, jul: 7, august: 8, aug: 8, september: 9, sep: 9, sept: 9,
+  october: 10, oct: 10, november: 11, nov: 11, december: 12, dec: 12,
+};
+
+// Long weekday names in any case; short ones only capitalized ("Fri", "Sat"),
+// so the verb "sat" or "wed" in a sentence is not a day.
+const EN_WEEKDAY_LONG_RE =
+  /(?<![\p{L}\p{N}])(?:(next|this|coming)\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)(?![\p{L}\p{N}])(\s+(?:next\s+week|of\s+next\s+week))?/giu;
+const EN_WEEKDAY_SHORT_RE =
+  /(?<![\p{L}\p{N}])(?:([Nn]ext|[Tt]his|[Cc]oming)\s+)?(Sun|Mon|Tues?|Wed|Thu(?:rs?)?|Fri|Sat)\.?(?![\p{L}\p{N}])(\s+(?:next\s+week|of\s+next\s+week))?/gu;
+const EN_MONTH_WORDS = Object.keys(EN_MONTHS).join('|');
+/** "mar", "dec", "jun"...: Portuguese words or common in Portuguese text. */
+const EN_MONTH_ABBREVIATIONS = new Set(['jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec']);
+const EN_MONTH_DAY_RE = new RegExp(
+  `(?<![\\p{L}\\p{N}])(${EN_MONTH_WORDS})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?(?![\\p{L}\\p{N}])`,
+  'giu',
+);
+const EN_DAY_MONTH_RE = new RegExp(
+  `(?<![\\p{L}\\p{N}])(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${EN_MONTH_WORDS})(?:,?\\s+(\\d{4}))?(?![\\p{L}\\p{N}])`,
+  'giu',
+);
+/** "the 24th" (a day of this or next month). */
+const EN_ORDINAL_DAY_RE = /(?<![\p{L}\p{N}])the\s+(\d{1,2})(?:st|nd|rd|th)(?![\p{L}\p{N}])/giu;
+/** US numeric date: month first ("5/12" = May 12). */
+const EN_NUMERIC_DATE_RE = /(?<![\p{N}\/])(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?(?![\p{N}\/])/gu;
+
+function isoFromParts(year: number, month: number, day: number): string | null {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const date = new Date(Date.UTC(year, month - 1, day, 12));
+  if (date.getUTCMonth() !== month - 1) return null;
+  return date.toISOString().slice(0, 10);
+}
+
+/** A month/day with no year that already passed this year means next year. */
+function resolveMonthDay(month: number, day: number, year: string | undefined, todayIso: string): string | null {
+  const explicitYear = year === undefined ? undefined : Number(year) < 100 ? 2000 + Number(year) : Number(year);
+  const thisYear = Number(todayIso.slice(0, 4));
+  const iso = isoFromParts(explicitYear ?? thisYear, month, day);
+  if (!iso) return null;
+  if (explicitYear === undefined && iso < todayIso) return isoFromParts(thisYear + 1, month, day);
+  return iso;
+}
+
+/** Next date >= today whose day of the month is `day` (skips months without it). */
+function nextMonthDay(todayIso: string, day: number): string | null {
+  const [y, m, d] = todayIso.split('-').map(Number);
+  for (let offset = day >= d ? 0 : 1; offset < 14; offset += 1) {
+    const month0 = m - 1 + offset;
+    const iso = isoFromParts(y + Math.floor(month0 / 12), (month0 % 12) + 1, day);
+    if (iso) return iso;
+  }
+  return null;
+}
+
+/**
+ * English counterpart of `detectDateExpressions` for next steps: today,
+ * tomorrow, the day after tomorrow, yesterday, weekdays ("Friday", "next
+ * Tuesday"), "May 5", "5 May", "the 24th", "5/12" (month first), "in 3 days",
+ * and the periods that never become a date ("next week", "this week", "this
+ * month", "end of the month", "in the coming days").
+ */
+export function detectEnglishDateExpressions(text: string, todayIso: string): StepDateExpression[] {
+  const found: StepDateExpression[] = [];
+  const push = (kind: DateExpression['kind'], m: RegExpExecArray, extra: Partial<StepDateExpression> = {}) =>
+    found.push({ kind, text: m[0], index: m.index, english: true, ...extra });
+  const each = (re: RegExp, fn: (m: RegExpExecArray) => void) => {
+    re.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text)) !== null) fn(m);
+  };
+
+  each(/(?<![\p{L}\p{N}])(?:the\s+)?day\s+after\s+tomorrow(?![\p{L}\p{N}])/giu, (m) =>
+    push('day_after_tomorrow', m, { resolved: addDaysToIsoDate(todayIso, 2) }),
+  );
+  each(/(?<![\p{L}\p{N}]|after\s)tomorrow(?![\p{L}\p{N}])/giu, (m) =>
+    push('tomorrow', m, { resolved: addDaysToIsoDate(todayIso, 1) }),
+  );
+  each(/(?<![\p{L}\p{N}])(?:today|tonight|end\s+of\s+(?:the\s+)?day|EOD)(?![\p{L}\p{N}])/giu, (m) =>
+    push('today', m, { resolved: todayIso }),
+  );
+  each(/(?<![\p{L}\p{N}])yesterday(?![\p{L}\p{N}])/giu, (m) =>
+    push('yesterday', m, { resolved: addDaysToIsoDate(todayIso, -1) }),
+  );
+  each(/(?<![\p{L}\p{N}])(?:next\s+week|the\s+following\s+week)(?![\p{L}\p{N}])/giu, (m) => push('period_next_week', m));
+  each(/(?<![\p{L}\p{N}])this\s+week(?![\p{L}\p{N}])/giu, (m) => push('period_this_week', m));
+  each(
+    /(?<![\p{L}\p{N}])(?:this\s+month|(?:by\s+)?(?:the\s+)?end\s+of\s+(?:the\s+|this\s+)?month)(?![\p{L}\p{N}])/giu,
+    (m) => push('period_this_month', m),
+  );
+  each(/(?<![\p{L}\p{N}])(?:in\s+the\s+)?(?:next|coming)\s+(?:few\s+)?days(?![\p{L}\p{N}])/giu, (m) =>
+    push('period_coming_days', m),
+  );
+  each(/(?<![\p{L}\p{N}])(?:in|within)\s+(\d{1,3})\s+days?(?![\p{L}\p{N}])/giu, (m) => {
+    const n = Number(m[1]);
+    if (n <= 366) push('in_days', m, { resolved: addDaysToIsoDate(todayIso, n) });
+  });
+  const weekday = (m: RegExpExecArray, short: boolean) => {
+    // "Sat down with…", "Wed the plan…": a short name opening the step is a word, not a day.
+    if (short && !m[1] && text.slice(0, m.index).trim() === '') return;
+    // "last Friday" is narrative, never the deadline.
+    if (/(?:^|\s)last\s+$/iu.test(text.slice(0, m.index))) return;
+    const day = EN_WEEKDAYS[m[2].toLowerCase()];
+    if (day === undefined) return;
+    const qualifier = /^next$/i.test(m[1] ?? '') || Boolean(m[3]);
+    let resolved = nextOccurrenceOfWeekday(todayIso, day);
+    // "next Friday" said ON a Friday is a week from today, not today.
+    if (qualifier && resolved === todayIso) resolved = addDaysToIsoDate(resolved, 7);
+    if (m[3]) {
+      // "Friday next week": that day within next week (Monday to Sunday).
+      const nextMonday = addDaysToIsoDate(todayIso, 7 - ((weekdayIndex(todayIso) + 6) % 7));
+      if (resolved < nextMonday) resolved = addDaysToIsoDate(resolved, 7);
+    }
+    push('weekday', m, { resolved, weekday: day, nextWeekQualifier: qualifier, abbreviated: short });
+  };
+  each(EN_WEEKDAY_LONG_RE, (m) => weekday(m, false));
+  each(EN_WEEKDAY_SHORT_RE, (m) => weekday(m, true));
+  each(EN_MONTH_DAY_RE, (m) => {
+    const resolved = resolveMonthDay(EN_MONTHS[m[1].toLowerCase()], Number(m[2]), m[3], todayIso);
+    if (resolved) push('explicit_date', m, { resolved, abbreviated: EN_MONTH_ABBREVIATIONS.has(m[1].toLowerCase()) });
+  });
+  each(EN_DAY_MONTH_RE, (m) => {
+    const resolved = resolveMonthDay(EN_MONTHS[m[2].toLowerCase()], Number(m[1]), m[3], todayIso);
+    if (resolved) push('explicit_date', m, { resolved, abbreviated: EN_MONTH_ABBREVIATIONS.has(m[2].toLowerCase()) });
+  });
+  each(EN_ORDINAL_DAY_RE, (m) => {
+    const resolved = nextMonthDay(todayIso, Number(m[1]));
+    if (resolved) push('explicit_day', m, { resolved });
+  });
+  each(EN_NUMERIC_DATE_RE, (m) => {
+    const resolved = resolveMonthDay(Number(m[1]), Number(m[2]), m[3], todayIso);
+    if (resolved) push('explicit_date', m, { resolved });
+  });
+
+  // Same rule as detectDateExpressions: an expression inside an earlier,
+  // longer one is dropped ("next week" inside "Friday next week").
+  found.sort((a, b) => a.index - b.index || b.text.length - a.text.length);
+  const kept: StepDateExpression[] = [];
+  for (const expr of found) {
+    const end = expr.index + expr.text.length;
+    if (!kept.some((k) => expr.index >= k.index && end <= k.index + k.text.length)) kept.push(expr);
+  }
+  return kept;
+}
+
+/** 0 = Sunday … 6 = Saturday. */
+function weekdayIndex(isoDate: string): number {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d, 12)).getUTCDay();
+}
+
+/**
+ * The step's date expressions in both languages. pt-BR reads the Portuguese
+ * expressions (day-first "05/12") plus the English words, without the
+ * English abbreviations ("ao mar 2 vezes" is not March 2); en-US reads the
+ * English ones (month-first "5/12") plus the Portuguese words, without the
+ * Portuguese numeric dates. Overlaps keep the earliest, longest match.
+ */
+function detectStepDates(text: string, timezone: string, today: string, locale: Locale): StepDateExpression[] {
+  const portuguese: StepDateExpression[] = detectDateExpressions(text, timezone, { todayIso: today });
+  const english = detectEnglishDateExpressions(text, today);
+  // The locale's own reading is kept as is; the other language only adds
+  // expressions that don't overlap it.
+  const [primary, secondary] =
+    locale === 'en-US'
+      ? [english, portuguese.filter((expr) => expr.kind !== 'explicit_date')]
+      : [
+          portuguese,
+          english.filter(
+            (expr) => !expr.abbreviated && (expr.kind !== 'explicit_date' || !/^\d/.test(expr.text)),
+          ),
+        ];
+  const overlaps = (a: StepDateExpression, b: StepDateExpression) =>
+    a.index < b.index + b.text.length && b.index < a.index + a.text.length;
+  return [...primary, ...secondary.filter((expr) => !primary.some((kept) => overlaps(kept, expr)))].sort(
+    (a, b) => a.index - b.index || b.text.length - a.text.length,
+  );
+}
+
+function isWeekdayAsDay(text: string, expr: StepDateExpression): boolean {
   if (expr.kind !== 'weekday') return true;
+  // English weekdays are never ordinals ("second" is not "Monday").
+  if (expr.english) return true;
   // A bare weekday right before "-" is "sexta-feira passada" cut short.
   if (text.charAt(expr.index + expr.text.length) === '-') return false;
   if (expr.nextWeekQualifier || /-feira$/i.test(expr.text)) return true;
@@ -81,8 +297,16 @@ function isWeekdayAsDay(text: string, expr: DateExpression): boolean {
 const DANGLING_BEFORE_DATE =
   /(?:^|\s)(?:(?:(?:at[ée]|para|pra|em)(?:\s+(?:o|a|os|as))?|no|na|nos|nas|pro|de|do|da|antes\s+d[eoa]|a\s+partir\s+d[eoa])(?:\s+dia)?|dia)\s*$/iu;
 
+/** English: "by", "on", "until", "before", "due", "no later than", "for", "starting". */
+const DANGLING_BEFORE_DATE_EN =
+  /(?:^|\s)(?:by|on|until|till|before|due(?:\s+(?:by|on))?|no\s+later\s+than|for|from|starting(?:\s+on)?|as\s+of)(?:\s+the)?\s*$/iu;
+
 /** The span cut from the title for a date expression, with its preposition. */
-function dateRange(text: string, expr: DateExpression): Range {
+function dateRange(text: string, expr: StepDateExpression): Range {
+  if (expr.english) {
+    const dangling = DANGLING_BEFORE_DATE_EN.exec(text.slice(0, expr.index));
+    return { start: dangling ? dangling.index : expr.index, end: expr.index + expr.text.length };
+  }
   let end = expr.index + expr.text.length;
   // "segunda feira" (no hyphen): the weekday matcher stops before "feira".
   const feira = expr.kind === 'weekday' ? /^\s+feira(?![\p{L}\p{N}])/iu.exec(text.slice(end)) : null;
@@ -99,12 +323,40 @@ function dateRange(text: string, expr: DateExpression): Range {
 const TIME_TOKEN =
   /(?:(?<![\p{L}\p{N}])(?:(?:at[ée]\s+)?[àa]s|pelas|a\s+partir\s+das)\s+)?(?<![\p{L}\p{N}])(\d{1,2})(?:\s*:\s*(\d{2})|\s*h(?:\s*(\d{2}))?(?:\s*min)?)(?![\p{L}\p{N}])/giu;
 
+/**
+ * English clock times: "at 3pm", "by 10:30 a.m.", "for 8pm", "3 PM", or "at 14:30" /
+ * "at noon". Needs a 12-hour suffix, or "at"/"by"/"around" before it.
+ */
+const TIME_TOKEN_EN =
+  /(?:(?<![\p{L}\p{N}])(?:at|by|around|from|before|for)\s+)?(?<![\p{L}\p{N}:])(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s?m\b\.?|(?<![\p{L}\p{N}])(?:at|by|around)\s+(?:(\d{1,2}):(\d{2})(?![\p{L}\p{N}])|(noon|midnight)\b)/giu;
+
+function englishTokenTime(m: RegExpExecArray): string | null {
+  if (m[6]) return m[6].toLowerCase() === 'noon' ? '12:00' : '00:00';
+  if (m[4] !== undefined) {
+    const hour = Number(m[4]);
+    return hour <= 23 ? `${m[4].padStart(2, '0')}:${m[5]}` : null;
+  }
+  const hour12 = Number(m[1]);
+  if (hour12 < 1 || hour12 > 12) return null;
+  const pm = m[3].toLowerCase() === 'p';
+  const hour = hour12 === 12 ? (pm ? 12 : 0) : pm ? hour12 + 12 : hour12;
+  return `${String(hour).padStart(2, '0')}:${m[2] ?? '00'}`;
+}
+
 /** The time `extractTimeFromText` reads, when its token can be located (and cut). */
 function locateTime(text: string, taken: Range[]): { time: string; range: Range } | null {
   const expected = extractTimeFromText(text);
   if (!expected) return null;
-  TIME_TOKEN.lastIndex = 0;
+  const overlaps = (range: Range) => taken.some((r) => range.start < r.end && r.start < range.end);
+  // English first: it only matches with "pm"/"am" or an English "at"/"by",
+  // so Portuguese steps never reach it.
+  TIME_TOKEN_EN.lastIndex = 0;
   let m: RegExpExecArray | null;
+  while ((m = TIME_TOKEN_EN.exec(text)) !== null) {
+    const range = { start: m.index, end: m.index + m[0].length };
+    if (englishTokenTime(m) === expected && !overlaps(range)) return { time: expected, range };
+  }
+  TIME_TOKEN.lastIndex = 0;
   while ((m = TIME_TOKEN.exec(text)) !== null) {
     const minutes = m[2] ?? m[3];
     const anchored = /^\D/.test(m[0]);
@@ -153,13 +405,18 @@ function tidyTitle(text: string): string {
  * that meeting), else today in `timezone`. A deadline that already passed
  * stays in the past (overdue) instead of rolling forward.
  */
-export function parseNextStep(raw: string, timezone: string, referenceIso?: string): ParsedNextStep {
+export function parseNextStep(
+  raw: string,
+  timezone: string,
+  referenceIso?: string,
+  locale: Locale = DEFAULT_LOCALE,
+): ParsedNextStep {
   const text = raw.replace(/\s+/g, ' ').trim();
   const today =
     referenceIso && /^\d{4}-\d{2}-\d{2}$/.test(referenceIso)
       ? referenceIso
       : getDateTimeForTimezone(timezone).isoDate;
-  const expressions = detectDateExpressions(text, timezone, { todayIso: today })
+  const expressions = detectStepDates(text, timezone, today, locale)
     .filter(
       // "ontem" is narrative ("o e-mail de ontem"), never the deadline.
       (expr) => expr.kind !== 'yesterday' && isWeekdayAsDay(text, expr),
@@ -194,13 +451,13 @@ export function parseNextStep(raw: string, timezone: string, referenceIso?: stri
   let title = tidyTitle(cutRanges(text, ranges));
   // Nothing but the date ("Amanhã."): keep the words as they were.
   if (!/[\p{L}\p{N}]/u.test(title)) title = tidyTitle(text);
-  return { title: capitalizeTaskTitle(title).slice(0, TASK_TITLE_MAX_CHARS), dueDate, time };
+  return { title: capitalizeTaskTitle(title, locale).slice(0, TASK_TITLE_MAX_CHARS), dueDate, time };
 }
 
-/** "Criada a partir da nota “…”." — the task's description. */
-export function noteTaskDescription(noteTitle: string | null | undefined): string {
-  const title = (noteTitle ?? '').replace(/\s+/g, ' ').trim() || 'Nova nota';
-  return `Criada a partir da nota “${title}”.`;
+/** "Criada a partir da nota “…”." — the task's description, in the user's language. */
+export function noteTaskDescription(noteTitle: string | null | undefined, locale: Locale = DEFAULT_LOCALE): string {
+  const title = (noteTitle ?? '').replace(/\s+/g, ' ').trim() || t(locale, 'ai.notes.untitled');
+  return t(locale, 'ai.notes.taskDescription', { title });
 }
 
 // ---------------------------------------------------------------------------
@@ -492,19 +749,29 @@ const STEP_STOPWORDS = new Set([
   'a', 'o', 'as', 'os', 'de', 'da', 'do', 'das', 'dos', 'e', 'em', 'no', 'na', 'nos', 'nas', 'um', 'uma',
   'para', 'pra', 'por', 'com', 'que', 'ao', 'aos', 'se', 'ou', 'sobre', 'ate', 'sem', 'mais', 'muito',
   'feira',
+  // English
+  'the', 'and', 'for', 'with', 'from', 'about', 'into', 'onto', 'out', 'this', 'that', 'these', 'those',
+  'our', 'your', 'their', 'its', 'any', 'all', 'more', 'very', 'by', 'to', 'of', 'on', 'in', 'at', 'an',
 ]);
 
 /** Words that end the action's object ("enviar a proposta | para a Acme"). */
 const OBJECT_ENDS = new Set([
   'para', 'pra', 'com', 'ate', 'no', 'na', 'nos', 'nas', 'em', 'de', 'da', 'do', 'das', 'dos', 'ao', 'aos', 'a',
   'por', 'pelo', 'pela', 'sobre', 'antes', 'depois', 'durante', 'entre', 'sem', 'via', 'e', 'ou', 'que', 'se',
+  // English ("send the proposal | to Acme")
+  'to', 'for', 'with', 'by', 'on', 'in', 'at', 'from', 'about', 'before', 'after', 'until', 'during',
+  'between', 'without', 'and', 'or', 'if',
 ]);
-const LEADING_ARTICLES = new Set(['a', 'o', 'as', 'os', 'um', 'uma', 'uns', 'umas']);
+const LEADING_ARTICLES = new Set(['a', 'o', 'as', 'os', 'um', 'uma', 'uns', 'umas', 'the', 'an']);
 
 const WHEN_WORDS = new Set([
   'hoje', 'amanha', 'segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado', 'domingo',
   'janeiro', 'fevereiro', 'marco', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro',
   'outubro', 'novembro', 'dezembro',
+  // English ("may" and "march" are left out: they are also verbs)
+  'today', 'tonight', 'tomorrow', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday',
+  'sunday', 'january', 'february', 'april', 'june', 'july', 'august', 'september', 'october',
+  'november', 'december',
 ]);
 
 /**
@@ -539,6 +806,38 @@ const ACTION_ROOTS: ReadonlyArray<[root: string, action: string]> = (
     ['remov', 'remover'], ['exclu', 'remover'], ['apag', 'remover'],
   ] as Array<[string, string]>
 ).sort((a, b) => b[0].length - a[0].length);
+
+/**
+ * English leading verbs, matched as whole words (a root like "fix" would also
+ * catch the Portuguese "fixar"), mapped to the same actions as ACTION_ROOTS.
+ */
+const ENGLISH_ACTIONS: ReadonlyMap<string, string> = new Map(
+  (
+    [
+      ['enviar', ['send', 'email', 'forward', 'submit', 'share', 'deliver']],
+      ['ligar', ['call', 'phone', 'ring']],
+      ['revisar', ['review', 'revise', 'proofread']],
+      ['verificar', ['check', 'verify', 'confirm', 'validate', 'test', 'double-check']],
+      ['agendar', ['schedule', 'book', 'set']],
+      ['criar', ['create', 'draft', 'prepare', 'write', 'put', 'make', 'produce', 'compose']],
+      ['definir', ['define', 'decide', 'choose', 'pick', 'finalize']],
+      ['apresentar', ['present', 'show', 'demo', 'pitch']],
+      ['atualizar', ['update', 'refresh']],
+      ['contratar', ['hire', 'recruit']],
+      ['falar', ['talk', 'discuss', 'sync', 'align', 'contact', 'reach', 'meet', 'follow', 'ask', 'tell']],
+      ['comprar', ['buy', 'purchase', 'order']],
+      ['pagar', ['pay']],
+      ['publicar', ['publish', 'launch', 'release', 'announce', 'post', 'ship']],
+      ['corrigir', ['fix', 'repair', 'resolve', 'solve', 'debug']],
+      ['investigar', ['research', 'investigate', 'analyze', 'analyse', 'evaluate', 'assess', 'study', 'explore', 'look']],
+      ['implementar', ['implement', 'develop', 'build']],
+      ['documentar', ['document', 'record', 'log', 'note', 'write-up']],
+      ['organizar', ['organize', 'organise', 'sort', 'plan']],
+      ['cancelar', ['cancel']],
+      ['remover', ['remove', 'delete', 'drop']],
+    ] as Array<[string, string[]]>
+  ).flatMap(([action, words]) => words.map((word) => [word, action] as [string, string])),
+);
 
 /** "Ana: …", "Ana e Diego: …" — the owner the model puts in front of a step. */
 const OWNER_RE = /^\s*(\p{Lu}[\p{L}'’.-]*(?:\s+[\p{L}'’.-]+){0,3})\s*:\s+/u;
@@ -596,7 +895,8 @@ function stepSignals(text: string): StepSignals {
     if (folded.length >= 3 && !STEP_STOPWORDS.has(folded)) signals.stems.add(folded.slice(0, 5));
   });
   const first = words.length > 0 ? normalizeTaskItemText(words[0]) : '';
-  signals.action = ACTION_ROOTS.find(([root]) => first.startsWith(root))?.[1] ?? null;
+  signals.action =
+    ENGLISH_ACTIONS.get(first) ?? ACTION_ROOTS.find(([root]) => first.startsWith(root))?.[1] ?? null;
   // "enviar" / "mandar" are one action: the verb is not a content word.
   if (signals.action) signals.stems.delete(first.slice(0, 5));
   for (let i = 1; i < words.length; i += 1) {
@@ -686,17 +986,35 @@ export interface StepReconciliation {
   preserved: string[];
 }
 
-const NEXT_STEPS_HEADING = 'proximos passos';
-const OPEN_QUESTIONS_HEADING = 'perguntas em aberto';
+/** Section headings as the summary writes them, normalized, in every locale. */
+const NEXT_STEPS_HEADINGS = new Set(['proximos passos', 'next steps']);
+const OPEN_QUESTIONS_HEADINGS = new Set(['perguntas em aberto', 'open questions']);
+/** The other English section headings: they tell an English summary apart. */
+const ENGLISH_SECTION_HEADINGS = new Set(['summary', 'key points', 'decisions', 'next steps', 'open questions']);
 
 function headingText(node: PMNode): string {
   return node.type === 'heading' ? normalizeTaskItemText(taskItemText(node)) : '';
 }
 
-/** The "Próximos passos" task list, created (before "Perguntas em aberto") when missing. */
-function nextStepsList(doc: PMDoc): PMNode {
+/**
+ * The summary's language: English when its sections are, Portuguese when
+ * they are, else `locale`, else pt-BR. Used for the headings the server adds
+ * and to read its steps' dates ("05/12" is 5 Dec in a Portuguese summary,
+ * May 12 in an English one), whoever is reading it.
+ */
+export function summaryLocale(doc: PMDoc, locale: Locale | undefined): Locale {
+  const headings = doc.content.map(headingText).filter(Boolean);
+  if (headings.some((heading) => ENGLISH_SECTION_HEADINGS.has(heading))) return 'en-US';
+  if (headings.some((heading) => NEXT_STEPS_HEADINGS.has(heading) || OPEN_QUESTIONS_HEADINGS.has(heading) || heading === 'resumo')) {
+    return 'pt-BR';
+  }
+  return locale ?? DEFAULT_LOCALE;
+}
+
+/** The "Próximos passos" / "Next steps" task list, created (before the open questions) when missing. */
+function nextStepsList(doc: PMDoc, locale?: Locale): PMNode {
   const blocks = doc.content;
-  const headingIndex = blocks.findIndex((node) => headingText(node) === NEXT_STEPS_HEADING);
+  const headingIndex = blocks.findIndex((node) => NEXT_STEPS_HEADINGS.has(headingText(node)));
   if (headingIndex >= 0) {
     for (let i = headingIndex + 1; i < blocks.length && blocks[i].type !== 'heading'; i += 1) {
       if (blocks[i].type === 'taskList') return blocks[i];
@@ -709,9 +1027,9 @@ function nextStepsList(doc: PMDoc): PMNode {
   const heading: PMNode = {
     type: 'heading',
     attrs: { level: 2 },
-    content: [{ type: 'text', text: 'Próximos passos' }],
+    content: [{ type: 'text', text: t(summaryLocale(doc, locale), 'ai.notes.nextStepsHeading') }],
   };
-  const questions = blocks.findIndex((node) => headingText(node) === OPEN_QUESTIONS_HEADING);
+  const questions = blocks.findIndex((node) => OPEN_QUESTIONS_HEADINGS.has(headingText(node)));
   blocks.splice(questions >= 0 ? questions : blocks.length, 0, heading, list);
   return list;
 }
@@ -744,6 +1062,8 @@ export function reconcileRegeneratedSteps(input: {
   /** Aliases shown to the model: alias → step id */
   aliases: ReadonlyMap<string, string>;
   newId: () => string;
+  /** Language of a "Next steps" heading the server has to add, when the summary does not tell */
+  locale?: Locale;
 }): StepReconciliation {
   const { doc, previous, links, wordings, aliases, newId } = input;
   const linkByStep = new Map(links.map((link) => [link.stepId, link]));
@@ -894,7 +1214,7 @@ export function reconcileRegeneratedSteps(input: {
     if (!candidate.taskId || !candidate.node || matched.has(candidate.stepId)) continue;
     const copy = JSON.parse(JSON.stringify(candidate.node)) as PMNode;
     setAttrs(copy, { taskId: candidate.taskId, reviewOf: undefined });
-    const list = nextStepsList(doc);
+    const list = nextStepsList(doc, input.locale);
     list.content = [...(list.content ?? []), copy];
     result.preserved.push(candidate.stepId);
   }

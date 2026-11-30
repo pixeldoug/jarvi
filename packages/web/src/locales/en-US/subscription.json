@@ -1,0 +1,67 @@
+{
+  "plans": {
+    "names": {
+      "monthly": "Monthly",
+      "annual": "Annual",
+      "lifetime": "Lifetime"
+    },
+    "proFallback": "Pro",
+    "perMonth": "/mo",
+    "monthlyDescription": "Use the app with no limits.",
+    "annualSave": "Save {{percent}}%",
+    "annualEquivalent": "That's {{price}}/year",
+    "subscribe": "Subscribe"
+  },
+  "payments": {
+    "yourPlan": "Your Plan",
+    "nextBilling": "Your next charge is on {{date}}.",
+    "managePlan": "Manage Plan",
+    "upgradeTitle": "Upgrade to Pro",
+    "status": {
+      "free": "Free",
+      "trialEnds": "Your free trial ends on {{date}}.",
+      "pastDue": "Payment past due",
+      "pastDueDescription": "Update your payment method.",
+      "canceled": "Canceled",
+      "canceledDescription": "Your plan was canceled."
+    }
+  },
+  "paymentForm": {
+    "trialIntro": "You're on your free trial.",
+    "trialIntroDays_one": "You're on your free trial ({{count}} day left).",
+    "trialIntroDays_other": "You're on your free trial ({{count}} days left).",
+    "addCardBy": "Add your card by {{date}} to keep using Jarvi.",
+    "addCardAtTrialEnd": "Add your card when your free trial ends to keep using Jarvi.",
+    "addCard": "Add your card to keep using Jarvi. If you got a beta coupon, enter it below before you confirm.",
+    "couponLabel": "Discount code",
+    "couponPlaceholder": "e.g. BETA6MESES",
+    "couponHelp": "Optional. Use the code from your private beta invite.",
+    "cardLabel": "Credit card",
+    "processing": "Processing...",
+    "submitTrial": "Add card and code",
+    "submit": "Subscribe to Jarvi Pro",
+    "secure": "Secure payment processed by Stripe",
+    "errors": {
+      "stripeNotLoaded": "Stripe hasn't loaded yet. Please try again.",
+      "cardNotFound": "We couldn't find the card field.",
+      "paymentMethodFailed": "Couldn't save your card.",
+      "subscriptionFailed": "Couldn't create your subscription.",
+      "confirmFailed": "Couldn't confirm the payment",
+      "unknown": "Something went wrong."
+    }
+  },
+  "trialGate": {
+    "ariaLabel": "Trial ended",
+    "heading": "Your trial ended, but you don't have to stop here.",
+    "headingExtended": "Now it's time to keep going for real!",
+    "body": "With the Pro Plan you keep full access to the AI assistant, categories, filters and everything else you've been using.",
+    "bodyExtended": "Your extra time is up. To keep using Jarvi, choose a plan.",
+    "extend": "Try 1 more day for free",
+    "extending": "Hang on..."
+  },
+  "upgradeButton": {
+    "label": "Upgrade",
+    "badge": "PRO",
+    "ariaLabel": "{{label}} - Upgrade to Pro"
+  }
+}

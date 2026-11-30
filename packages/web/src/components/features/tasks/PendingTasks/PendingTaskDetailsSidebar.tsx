@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
 import { X, Check, CalendarBlank, Tag, Flame, Clock } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import { PendingTask } from '../../../../hooks/usePendingTasks';
+import { useFormat } from '../../../../i18n';
 import { Chip } from '../../../ui';
+import { getPriorityLabel } from '../PriorityPicker/priorityLabels';
 import styles from './PendingTaskDetailsSidebar.module.css';
 import whatsappIcon from '../../../../assets/icons/whatsapp.svg';
 import gmailIcon from '../../../../assets/icons/gmail.svg';
@@ -13,26 +16,11 @@ interface PendingTaskDetailsSidebarProps {
   onReject: (id: string) => Promise<void>;
 }
 
-const PRIORITY_LABEL: Record<string, string> = {
-  low: 'Baixa',
-  medium: 'Média',
-  high: 'Alta',
-  urgent: 'Urgente',
-};
-
 const PRIORITY_COLOR: Record<string, string> = {
   low: 'var(--color-system-blue-500, #3B82F6)',
   medium: 'var(--color-system-yellow-500, #F59E0B)',
   high: 'var(--color-system-orange-500, #F97316)',
   urgent: 'var(--color-system-red-500, #EF4444)',
-};
-
-const formatDate = (value: string | null): string | null => {
-  if (!value) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' })
-    .replace('.', '');
 };
 
 const getAppSource = (source: string) => {
@@ -47,6 +35,8 @@ export function PendingTaskDetailsSidebar({
   onConfirm,
   onReject,
 }: PendingTaskDetailsSidebarProps) {
+  const { t } = useTranslation('taskDetails');
+  const { formatDate, formatTime } = useFormat();
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
@@ -59,7 +49,10 @@ export function PendingTaskDetailsSidebar({
 
   if (!task) return null;
 
-  const dateLabel = formatDate(task.suggested_due_date);
+  // pt "3 de nov de 2026" (period dropped, as before) / en "Nov 3, 2026"
+  const dateLabel = task.suggested_due_date
+    ? formatDate(task.suggested_due_date, { day: 'numeric', month: 'short', year: 'numeric' }).replace('.', '')
+    : '';
   const appSource = getAppSource(task.source);
   const rawContent = task.raw_content || task.original_whatsapp_content;
 
@@ -95,7 +88,7 @@ export function PendingTaskDetailsSidebar({
             </span>
           )}
         </div>
-        <button className={styles.closeBtn} onClick={onClose} aria-label="Fechar" type="button">
+        <button className={styles.closeBtn} onClick={onClose} aria-label={t('actions.close', { ns: 'common' })} type="button">
           <X size={20} weight="regular" />
         </button>
       </div>
@@ -115,14 +108,14 @@ export function PendingTaskDetailsSidebar({
         {task.suggested_time && (
           <Chip
             size="small"
-            label={task.suggested_time}
+            label={formatTime(task.suggested_time) || task.suggested_time}
             icon={<Clock size={14} weight="regular" />}
           />
         )}
         {task.suggested_priority && (
           <Chip
             size="small"
-            label={PRIORITY_LABEL[task.suggested_priority] ?? task.suggested_priority}
+            label={getPriorityLabel(task.suggested_priority)}
             icon={
               <Flame
                 size={14}
@@ -144,7 +137,7 @@ export function PendingTaskDetailsSidebar({
       {/* Description */}
       {task.suggested_description && (
         <div className={styles.section}>
-          <p className={styles.sectionLabel}>Descrição</p>
+          <p className={styles.sectionLabel}>{t('pending.description')}</p>
           <p className={styles.sectionText}>{task.suggested_description}</p>
         </div>
       )}
@@ -152,7 +145,7 @@ export function PendingTaskDetailsSidebar({
       {/* Raw content (original email / message) */}
       {rawContent && (
         <div className={styles.section}>
-          <p className={styles.sectionLabel}>Conteúdo original</p>
+          <p className={styles.sectionLabel}>{t('pending.originalContent')}</p>
           <pre className={styles.rawContent}>{rawContent}</pre>
         </div>
       )}
@@ -166,7 +159,7 @@ export function PendingTaskDetailsSidebar({
           type="button"
         >
           <X size={16} weight="regular" />
-          Rejeitar
+          {t('pending.reject')}
         </button>
         <button
           className={styles.confirmBtn}
@@ -175,7 +168,7 @@ export function PendingTaskDetailsSidebar({
           type="button"
         >
           <Check size={16} weight="regular" />
-          Confirmar tarefa
+          {t('pending.confirmTask')}
         </button>
       </div>
     </div>

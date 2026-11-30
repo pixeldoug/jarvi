@@ -20,6 +20,7 @@ import {
 } from '@phosphor-icons/react';
 import { useState, useRef, useEffect, useCallback, useReducer, MouseEvent as ReactMouseEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import { Button } from '../Button';
 import { ListItem } from '../ListItem';
 import { toast } from '../Sonner';
@@ -33,12 +34,13 @@ interface EditorToolbarProps {
   onFileUpload: () => void;
 }
 
+// Labels: `ui:editorToolbar.headings.<key>`, resolved in render.
 const HEADING_OPTIONS = [
-  { label: 'Texto', level: 0, shortcut: '⌘⌥0', className: styles.headingNormal },
-  { label: 'Título 1', level: 1, shortcut: '⌘⌥1', className: styles.headingH1 },
-  { label: 'Título 2', level: 2, shortcut: '⌘⌥2', className: styles.headingH2 },
-  { label: 'Título 3', level: 3, shortcut: '⌘⌥3', className: styles.headingH3 },
-];
+  { key: 'text', level: 0, shortcut: '⌘⌥0', className: styles.headingNormal },
+  { key: 'h1', level: 1, shortcut: '⌘⌥1', className: styles.headingH1 },
+  { key: 'h2', level: 2, shortcut: '⌘⌥2', className: styles.headingH2 },
+  { key: 'h3', level: 3, shortcut: '⌘⌥3', className: styles.headingH3 },
+] as const;
 
 const ICON_SIZE = 20;
 
@@ -47,6 +49,7 @@ function normalizeUrl(value: string): string {
 }
 
 export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToolbarProps) {
+  const { t } = useTranslation(['ui', 'common']);
   const [showHeadingMenu, setShowHeadingMenu] = useState(false);
   const [showLinkDialog, setShowLinkDialog] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
@@ -218,17 +221,17 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
       toast.error(outcome.message);
       return;
     }
-    toast.success('Texto atualizado', {
+    toast.success(t('editorToolbar.ai.textUpdated'), {
       hasButton: true,
       duration: 6000,
       action: {
-        label: 'Desfazer',
+        label: t('common:actions.undo'),
         onClick: () => {
           if (!editor.isDestroyed) editor.chain().focus().undo().run();
         },
       },
     });
-  }, [editor]);
+  }, [editor, t]);
 
   const executeAndCloseMoreMenu = useCallback((action: () => void) => {
     action();
@@ -251,7 +254,7 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
       className={styles.floatingToolbar}
       onMouseDown={handleToolbarMouseDown}
       role="toolbar"
-      aria-label="Barra de formatação"
+      aria-label={t('editorToolbar.label')}
     >
       {/* Font / Heading picker */}
       <div className={styles.headingPickerWrapper} ref={headingRef}>
@@ -265,8 +268,8 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
             closeLinkDialog();
             setShowMoreMenu(false);
           }}
-          title="Nível de título"
-          aria-label="Nível de título"
+          title={t('editorToolbar.headingLevel')}
+          aria-label={t('editorToolbar.headingLevel')}
           aria-expanded={showHeadingMenu}
           aria-haspopup="menu"
         >
@@ -281,7 +284,7 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
           ref={headingDropdownRef}
           style={{ top: headingMenuPos.top, left: headingMenuPos.left }}
           role="menu"
-          aria-label="Níveis de título"
+          aria-label={t('editorToolbar.headingLevels')}
           data-allow-focus="true"
         >
           {HEADING_OPTIONS.map(opt => {
@@ -299,7 +302,7 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
                 aria-checked={isActive}
                 data-allow-focus="true"
               >
-                <span className={opt.className}>{opt.label}</span>
+                <span className={opt.className}>{t(`editorToolbar.headings.${opt.key}`)}</span>
                 <span className={styles.headingItemShortcut}>{opt.shortcut}</span>
               </button>
             );
@@ -329,12 +332,12 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
             setShowMoreMenu(false);
             closeLinkDialog();
           }}
-          title={aiUnavailableReason ?? 'Melhorar com IA'}
+          title={aiUnavailableReason ?? t('editorToolbar.ai.improveWithAi')}
           aria-haspopup="menu"
           aria-expanded={showAiMenu}
           aria-busy={aiBusy || undefined}
         >
-          {aiBusy ? 'Melhorando…' : 'Melhorar'}
+          {aiBusy ? t('editorToolbar.ai.improving') : t('editorToolbar.ai.improve')}
         </Button>
       </div>
 
@@ -344,16 +347,16 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
           ref={aiMenuRef}
           style={{ top: aiMenuPos.top, left: aiMenuPos.left }}
           role="menu"
-          aria-label="Melhorar com IA"
+          aria-label={t('editorToolbar.ai.improveWithAi')}
           // Dark like the toolbar it opens from (semantic tokens resolve to dark)
           data-theme="dark"
           // Keep the editor focused (and its selection) while picking an action
           onMouseDown={(event) => event.preventDefault()}
         >
-          {AI_REWRITE_ACTIONS.map(({ action, label }) => (
+          {AI_REWRITE_ACTIONS.map((action) => (
             <ListItem
               key={action}
-              label={label}
+              label={t(`aiRewrite.actions.${action}`)}
               onClick={() => void applyAiRewrite(action)}
               buttonProps={{ role: 'menuitem' }}
             />
@@ -369,8 +372,8 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
         type="button"
         className={toolbarButtonClassName(editor.isActive('bold'))}
         onClick={() => editor.chain().focus().toggleBold().run()}
-        title="Negrito (⌘B)"
-        aria-label="Negrito"
+        title={t('editorToolbar.boldTitle')}
+        aria-label={t('editorToolbar.bold')}
         aria-pressed={editor.isActive('bold')}
       >
         <TextB size={ICON_SIZE} weight="regular" />
@@ -381,8 +384,8 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
         type="button"
         className={toolbarButtonClassName(editor.isActive('italic'))}
         onClick={() => editor.chain().focus().toggleItalic().run()}
-        title="Italico (⌘I)"
-        aria-label="Italico"
+        title={t('editorToolbar.italicTitle')}
+        aria-label={t('editorToolbar.italic')}
         aria-pressed={editor.isActive('italic')}
       >
         <TextItalic size={ICON_SIZE} weight="regular" />
@@ -393,8 +396,8 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
         type="button"
         className={toolbarButtonClassName(editor.isActive('strike'))}
         onClick={() => editor.chain().focus().toggleStrike().run()}
-        title="Tachado"
-        aria-label="Tachado"
+        title={t('editorToolbar.strike')}
+        aria-label={t('editorToolbar.strike')}
         aria-pressed={editor.isActive('strike')}
       >
         <TextStrikethrough size={ICON_SIZE} weight="regular" />
@@ -408,8 +411,8 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
           type="button"
           className={toolbarButtonClassName(editor.isActive('link'))}
           onClick={openLinkDialog}
-          title="Link"
-          aria-label="Link"
+          title={t('editorToolbar.link')}
+          aria-label={t('editorToolbar.link')}
           aria-expanded={showLinkDialog}
           aria-haspopup="dialog"
           aria-pressed={editor.isActive('link')}
@@ -425,9 +428,9 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
           style={{ top: linkPopoverPos.top, left: linkPopoverPos.left }}
           data-allow-focus="true"
           role="dialog"
-          aria-label="Inserir link"
+          aria-label={t('editorToolbar.insertLink')}
         >
-          <p className={styles.linkPopoverLabel}>Cole o link</p>
+          <p className={styles.linkPopoverLabel}>{t('editorToolbar.pasteLink')}</p>
           <input
             ref={linkInputRef}
             className={styles.linkInput}
@@ -435,7 +438,7 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
             value={linkUrl}
             onChange={e => setLinkUrl(e.target.value)}
             placeholder="https://..."
-            aria-label="URL do link"
+            aria-label={t('editorToolbar.linkUrl')}
             data-allow-focus="true"
             onKeyDown={e => {
               if (e.key === 'Enter') {
@@ -451,11 +454,11 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
           <div className={styles.linkActions} data-allow-focus="true">
             {editor.isActive('link') && (
               <button type="button" className={styles.linkSecondaryBtn} onClick={removeLink} data-allow-focus="true">
-                Remover
+                {t('editorToolbar.removeLink')}
               </button>
             )}
             <button type="button" className={styles.linkConfirmBtn} onClick={applyLink} data-allow-focus="true">
-              Aplicar
+              {t('editorToolbar.applyLink')}
             </button>
           </div>
         </div>,
@@ -467,8 +470,8 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
         type="button"
         className={toolbarButtonClassName(editor.isActive('orderedList'))}
         onClick={() => editor.chain().focus().toggleOrderedList().run()}
-        title="Lista numerada"
-        aria-label="Lista numerada"
+        title={t('editorToolbar.orderedList')}
+        aria-label={t('editorToolbar.orderedList')}
         aria-pressed={editor.isActive('orderedList')}
       >
         <ListNumbers size={ICON_SIZE} weight="regular" />
@@ -479,8 +482,8 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
         type="button"
         className={toolbarButtonClassName(editor.isActive('bulletList'))}
         onClick={() => editor.chain().focus().toggleBulletList().run()}
-        title="Lista com marcadores"
-        aria-label="Lista com marcadores"
+        title={t('editorToolbar.bulletList')}
+        aria-label={t('editorToolbar.bulletList')}
         aria-pressed={editor.isActive('bulletList')}
       >
         <ListBullets size={ICON_SIZE} weight="regular" />
@@ -492,8 +495,8 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
         type="button"
         className={toolbarButtonClassName()}
         onClick={onFileUpload}
-        title="Anexar arquivo"
-        aria-label="Anexar arquivo"
+        title={t('editorToolbar.attachFile')}
+        aria-label={t('editorToolbar.attachFile')}
       >
         <Paperclip size={ICON_SIZE} weight="regular" />
       </button>
@@ -503,8 +506,8 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
         type="button"
         className={toolbarButtonClassName(editor.isActive('taskList'))}
         onClick={() => editor.chain().focus().toggleTaskList().run()}
-        title="Itens de ação"
-        aria-label="Itens de ação"
+        title={t('editorToolbar.taskList')}
+        aria-label={t('editorToolbar.taskList')}
         aria-pressed={editor.isActive('taskList')}
       >
         <CheckSquare size={ICON_SIZE} weight="regular" />
@@ -521,8 +524,8 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
             setShowHeadingMenu(false);
             closeLinkDialog();
           }}
-          title="Mais opções"
-          aria-label="Mais opções"
+          title={t('common:actions.moreOptions')}
+          aria-label={t('common:actions.moreOptions')}
           aria-haspopup="menu"
           aria-expanded={showMoreMenu}
         >
@@ -536,7 +539,7 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
           ref={moreMenuDropdownRef}
           style={{ top: moreMenuPos.top, right: moreMenuPos.right }}
           role="menu"
-          aria-label="Mais opções de formatação"
+          aria-label={t('editorToolbar.moreFormatting')}
           data-allow-focus="true"
         >
           <button
@@ -548,7 +551,7 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
             data-allow-focus="true"
           >
             <ArrowCounterClockwise size={ICON_SIZE} weight="regular" />
-            <span>Desfazer</span>
+            <span>{t('common:actions.undo')}</span>
           </button>
           <button
             type="button"
@@ -559,7 +562,7 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
             data-allow-focus="true"
           >
             <ArrowClockwise size={ICON_SIZE} weight="regular" />
-            <span>Refazer</span>
+            <span>{t('editorToolbar.redo')}</span>
           </button>
           <button
             type="button"
@@ -570,7 +573,7 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
             data-allow-focus="true"
           >
             <TextUnderline size={ICON_SIZE} weight="regular" />
-            <span>Sublinhado</span>
+            <span>{t('editorToolbar.underline')}</span>
           </button>
           <button
             type="button"
@@ -581,7 +584,7 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
             data-allow-focus="true"
           >
             <TextStrikethrough size={ICON_SIZE} weight="regular" />
-            <span>Tachado</span>
+            <span>{t('editorToolbar.strike')}</span>
           </button>
           <button
             type="button"
@@ -592,7 +595,7 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
             data-allow-focus="true"
           >
             <Code size={ICON_SIZE} weight="regular" />
-            <span>Código inline</span>
+            <span>{t('editorToolbar.inlineCode')}</span>
           </button>
           <button
             type="button"
@@ -603,7 +606,7 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
             data-allow-focus="true"
           >
             <CodeBlock size={ICON_SIZE} weight="regular" />
-            <span>Bloco de código</span>
+            <span>{t('editorToolbar.codeBlock')}</span>
           </button>
           <button
             type="button"
@@ -613,7 +616,7 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
             data-allow-focus="true"
           >
             <ImageSquare size={ICON_SIZE} weight="regular" />
-            <span>Inserir imagem</span>
+            <span>{t('editorToolbar.insertImage')}</span>
           </button>
         </div>,
         document.body,

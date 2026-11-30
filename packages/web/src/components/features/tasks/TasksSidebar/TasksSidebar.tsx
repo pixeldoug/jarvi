@@ -24,6 +24,8 @@ import {
   Plus,
   Hash,
 } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
+import { getCategoryLabel } from '../CategoryPicker/categoryLabels';
 import { ListItem } from '../../../ui/ListItem';
 import styles from './TasksSidebar.module.css';
 
@@ -113,18 +115,14 @@ export interface TasksSidebarProps {
 
 // ─── Static nav list ──────────────────────────────────────────────────────────
 
-const NAV_ITEMS: Array<{
-  id: ListType;
-  label: string;
-  icon: typeof Checks;
-}> = [
-  { id: 'all', label: 'Todas as tarefas', icon: Checks },
-  { id: 'today', label: 'Hoje', icon: Flag },
-  { id: 'week', label: 'Esta semana', icon: Couch },
-  { id: 'later', label: 'Mais pra frente', icon: MoonStars },
-  { id: 'noDate', label: 'Sem data', icon: Prohibit },
-  { id: 'completed', label: 'Concluídas', icon: CheckCircle },
-];
+const NAV_ITEMS = [
+  { id: 'all', labelKey: 'sidebar.nav.all', icon: Checks },
+  { id: 'today', labelKey: 'sidebar.nav.today', icon: Flag },
+  { id: 'week', labelKey: 'sidebar.nav.week', icon: Couch },
+  { id: 'later', labelKey: 'sidebar.nav.later', icon: MoonStars },
+  { id: 'noDate', labelKey: 'sidebar.nav.noDate', icon: Prohibit },
+  { id: 'completed', labelKey: 'sidebar.nav.completed', icon: CheckCircle },
+] as const satisfies ReadonlyArray<{ id: ListType; labelKey: string; icon: typeof Checks }>;
 
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -143,6 +141,7 @@ export function TasksSidebar({
   activeSectionId,
   onScrollToSection,
 }: TasksSidebarProps) {
+  const { t } = useTranslation('tasks');
   // Derive which nav item the scroll-spy should highlight (all-view only)
   const scrollSpyList: ListType | null =
     selectedList === 'all' && activeSectionId
@@ -173,14 +172,14 @@ export function TasksSidebar({
     <div className={styles.sidebar}>
       {/* Header */}
       <header className={styles.header}>
-        <h2 className={styles.title}>Minhas listas</h2>
+        <h2 className={styles.title}>{t('sidebar.title')}</h2>
         {onAddClick && (
           <button
             ref={addButtonRef}
             className={styles.addButton}
             onClick={onAddClick}
             type="button"
-            aria-label="Adicionar lista"
+            aria-label={t('sidebar.addList')}
           >
             <Plus size={20} weight="regular" />
           </button>
@@ -210,7 +209,7 @@ export function TasksSidebar({
             return (
               <ListItem
                 key={item.id}
-                label={item.label}
+                label={t(item.labelKey)}
                 icon={item.icon}
                 active={isActive}
                 counter={item.id !== 'all' && item.id !== 'completed' ? taskCounts[item.id as keyof typeof taskCounts] : undefined}
@@ -251,7 +250,7 @@ export function TasksSidebar({
             {categories.map((category) => (
               <ListItem
                 key={category.id}
-                label={category.name}
+                label={getCategoryLabel(category.name)}
                 icon={Hash}
                 active={selectedCategory === category.name}
                 counter={category.count}

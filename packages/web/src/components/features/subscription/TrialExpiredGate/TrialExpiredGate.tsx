@@ -19,65 +19,34 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Lightning } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { useSubscription } from '../../../../contexts/SubscriptionContext';
 import { apiClient } from '../../../../lib/apiClient';
 import { Button, Chip } from '../../../ui';
 import styles from './TrialExpiredGate.module.css';
 import { useCheckoutReference } from '../../../../hooks/useCheckoutReference';
-
-// ============================================================================
-// PLAN DATA
-// ============================================================================
-
-const PAYMENT_URLS = {
-  monthly: import.meta.env.VITE_STRIPE_PAYMENT_LINK_URL       || '',
-  annual:  import.meta.env.VITE_STRIPE_PAYMENT_LINK_YEARLY_URL || '',
-} as const;
-
-interface PlanOption {
-  id: keyof typeof PAYMENT_URLS;
-  title: string;
-  chip: string | null;
-  price: string;
-  suffix: string | null;
-  description: string;
-}
-
-const PLANS: PlanOption[] = [
-  {
-    id: 'monthly',
-    title: 'Mensal',
-    chip: null,
-    price: 'R$ 24,90',
-    suffix: '/mês',
-    description: 'Use o app sem restrições.',
-  },
-  {
-    id: 'annual',
-    title: 'Anual',
-    chip: 'Economize 17%',
-    price: 'R$ 20,75',
-    suffix: '/mês',
-    description: 'Equivale a R$ 249,00/ano',
-  },
-];
+import { usePlanOptions } from '../usePlanOptions';
 
 // ============================================================================
 // COMPONENT
 // ============================================================================
 
 export function TrialExpiredGate() {
+  const { t } = useTranslation('subscription');
   const { user } = useAuth();
   const { trialExpired, trialExtended, refreshSubscription } = useSubscription();
   const [isExtending, setIsExtending] = useState(false);
+
+  const gateVisible = Boolean(user?.id) && trialExpired && !import.meta.env.DEV;
 
   // Only fetched once the gate actually shows the payment links.
   const {
     reference: checkoutReference,
     status: checkoutStatus,
     retry: retryCheckoutReference,
-  } = useCheckoutReference(Boolean(user?.id) && trialExpired && !import.meta.env.DEV);
+  } = useCheckoutReference(gateVisible);
+  const plans = usePlanOptions(gateVisible);
 
   const buildPaymentUrl = (baseUrl: string) => {
     if (!baseUrl) return baseUrl;
@@ -103,16 +72,11 @@ export function TrialExpiredGate() {
     }
   };
 
-  const heading = trialExtended
-    ? 'Agora é hora de continuar de verdade!'
-    : 'Seu trial expirou mas você não precisa parar por aqui.';
-
-  const body = trialExtended
-    ? 'Seu tempo extra acabou. Para continuar usando o Jarvi, escolha um plano.'
-    : 'Com o Plano Pro você continua com acesso completo ao assistente de IA, categorias, filtros e tudo mais que você estava usando.';
+  const heading = trialExtended ? t('trialGate.headingExtended') : t('trialGate.heading');
+  const body = trialExtended ? t('trialGate.bodyExtended') : t('trialGate.body');
 
   return createPortal(
-    <div className={styles.overlay} role="dialog" aria-modal="true" aria-label="Trial expirado">
+    <div className={styles.overlay} role="dialog" aria-modal="true" aria-label={t('trialGate.ariaLabel')}>
       <div className={styles.card}>
         {/* Header */}
         <div className={styles.header}>
@@ -122,7 +86,7 @@ export function TrialExpiredGate() {
 
         {/* Plan cards */}
         <div className={styles.plansGrid}>
-          {PLANS.map((plan) => (
+          {plans.map((plan) => (
             <div key={plan.id} className={styles.planCard}>
               <div className={styles.planCardInfo}>
                 <div className={styles.planTitleRow}>
@@ -152,10 +116,10 @@ export function TrialExpiredGate() {
                 onClick={() =>
                   checkoutStatus === 'error'
                     ? retryCheckoutReference()
-                    : window.open(buildPaymentUrl(PAYMENT_URLS[plan.id]), '_blank', 'noopener,noreferrer')
+                    : window.open(buildPaymentUrl(plan.paymentUrl), '_blank', 'noopener,noreferrer')
                 }
               >
-                {checkoutStatus === 'error' ? 'Tentar de novo' : 'Assinar'}
+                {checkoutStatus === 'error' ? t('actions.retry', { ns: 'common' }) : t('plans.subscribe')}
               </Button>
             </div>
           ))}
@@ -170,7 +134,7 @@ export function TrialExpiredGate() {
             disabled={isExtending}
             onClick={handleExtendTrial}
           >
-            {isExtending ? 'Aguarde...' : 'Experimentar por mais 1 dia grátis'}
+            {isExtending ? t('trialGate.extending') : t('trialGate.extend')}
           </Button>
         )}
       </div>

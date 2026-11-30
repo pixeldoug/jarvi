@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { Button, Input, PasswordInput, Divider, Logo } from '../../components/ui';
 import { GoogleLogin } from '../../components/features/auth';
 import { useForceTheme } from '../../hooks/useForceTheme';
@@ -15,6 +16,7 @@ export const EmailLogin: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
 
+  const { t } = useTranslation(['auth', 'common']);
   const { login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -36,7 +38,7 @@ export const EmailLogin: React.FC = () => {
           return;
         }
       }
-      setError(error instanceof Error ? error.message : 'An error occurred');
+      setError(error instanceof Error ? error.message : t('common:errors.unexpected'));
     } finally {
       setIsLoading(false);
     }
@@ -48,18 +50,17 @@ export const EmailLogin: React.FC = () => {
         <Logo className={styles.logo} />
 
         <div className={styles.loginContent}>
-          <h1 className={styles.title}>Login</h1>
+          <h1 className={styles.title}>{t('emailLogin.title')}</h1>
 
           <div className={styles.formContainer}>
             <GoogleLogin
-              buttonText="Entrar com Google"
               onSuccess={() => navigate(nextPath || '/')}
               onError={(error) => setError(error)}
             />
 
             <div className={styles.dividerContainer}>
               <Divider />
-              <span>Ou continue com</span>
+              <span>{t('emailLogin.orContinueWith')}</span>
               <Divider />
             </div>
 
@@ -68,23 +69,23 @@ export const EmailLogin: React.FC = () => {
                 id="email"
                 name="email"
                 type="email"
-                label="Email"
+                label={t('fields.email.label')}
                 autoComplete="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="Digite seu email"
+                placeholder={t('fields.email.placeholder')}
               />
 
               <PasswordInput
                 id="password"
                 name="password"
-                label="Senha"
+                label={t('emailLogin.passwordLabel')}
                 autoComplete="current-password"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Digite sua senha"
+                placeholder={t('emailLogin.passwordPlaceholder')}
               />
 
               <div className={styles.forgotPassword}>
@@ -93,7 +94,7 @@ export const EmailLogin: React.FC = () => {
                   className={styles.footerLink}
                   onClick={() => navigate('/forgot-password')}
                 >
-                  Esqueceu a senha?
+                  {t('emailLogin.forgotPassword')}
                 </button>
               </div>
 
@@ -107,24 +108,24 @@ export const EmailLogin: React.FC = () => {
                 disabled={isLoading}
                 loading={isLoading}
               >
-                Entrar
+                {t('emailLogin.submit')}
               </Button>
             </form>
 
             <div className={styles.footerGroup}>
               <div className={styles.footer}>
-                <span>Não tem uma conta?</span>
+                <span>{t('login.noAccount')}</span>
                 <button
                   type="button"
                   className={styles.footerLink}
                   onClick={() => navigate('/criar-conta')}
                 >
-                  Criar conta
+                  {t('login.createAccount')}
                 </button>
               </div>
               <div className={styles.footer}>
                 <button type="button" className={styles.footerLink} onClick={() => navigate('/login')}>
-                  Fazer login com Whatsapp
+                  {t('login.withWhatsapp')}
                 </button>
               </div>
             </div>

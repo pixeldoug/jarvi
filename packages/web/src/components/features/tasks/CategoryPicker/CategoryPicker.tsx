@@ -15,9 +15,11 @@
 import { useRef, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Ghost, Plus, Hash, X } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import { Button } from '../../../ui/Button';
 import { ListItem } from '../../../ui/ListItem';
 import { type Category } from '../../../../contexts/CategoryContext';
+import { getCategoryLabel } from './categoryLabels';
 import styles from './CategoryPicker.module.css';
 
 export type { Category };
@@ -59,6 +61,7 @@ export function CategoryPicker({
   anchorRef,
   className = '',
 }: CategoryPickerProps) {
+  const { t } = useTranslation('taskDetails');
   const popoverRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
@@ -240,7 +243,7 @@ export function CategoryPicker({
           <>
             <div className={styles.content}>
               <div className={styles.headerSimple}>
-                <p className={styles.title}>Nome da categoria</p>
+                <p className={styles.title}>{t('category.picker.nameTitle')}</p>
               </div>
               <div className={styles.inputContainer}>
                 <input
@@ -250,7 +253,7 @@ export function CategoryPicker({
                   value={newCategoryName}
                   onChange={(e) => setNewCategoryName(e.target.value)}
                   onKeyDown={handleInputKeyDown}
-                  placeholder="Ex: Trabalho, Casa, Saúde..."
+                  placeholder={t('category.picker.namePlaceholder')}
                 />
               </div>
             </div>
@@ -262,7 +265,7 @@ export function CategoryPicker({
                 onClick={handleCancelCreate}
                 className={styles.cancelButton}
               >
-                Cancelar
+                {t('actions.cancel', { ns: 'common' })}
               </Button>
               <Button
                 variant="primary"
@@ -271,7 +274,7 @@ export function CategoryPicker({
                 disabled={!newCategoryName.trim()}
                 className={styles.createButton}
               >
-                Criar
+                {t('category.picker.create')}
               </Button>
             </div>
           </>
@@ -281,10 +284,10 @@ export function CategoryPicker({
             <div className={styles.contentEmpty}>
               <div className={styles.headerWithIcon}>
                 <Ghost size={20} weight="regular" />
-                <p className={styles.title}>Nada por aqui ainda</p>
+                <p className={styles.title}>{t('status.emptyYet', { ns: 'common' })}</p>
               </div>
               <p className={styles.description}>
-                Use categorias para filtrar, priorizar e visualizar melhor o que importa.
+                {t('category.picker.emptyDescription')}
               </p>
             </div>
 
@@ -297,7 +300,7 @@ export function CategoryPicker({
                 onClick={handleNewCategoryClick}
                 className={styles.newCategoryButton}
               >
-                Nova Categoria
+                {t('category.picker.newCategory')}
               </Button>
             </div>
           </>
@@ -306,13 +309,13 @@ export function CategoryPicker({
           <>
             <div className={styles.content}>
               <div className={styles.headerSimple}>
-                <p className={styles.title}>Lista de categorias</p>
+                <p className={styles.title}>{t('category.picker.listTitle')}</p>
               </div>
               <div className={styles.categoryList}>
                 {categories.map((category) => (
                   <ListItem
                     key={category.id}
-                    label={category.name}
+                    label={getCategoryLabel(category.name)}
                     icon={Hash}
                     active={
                       !!selectedCategory &&
@@ -323,7 +326,7 @@ export function CategoryPicker({
                 ))}
                 {onClearCategory && selectedCategory && (
                   <ListItem
-                    label="Remover categoria"
+                    label={t('category.picker.remove')}
                     icon={X}
                     onClick={() => {
                       onClearCategory();
@@ -343,7 +346,7 @@ export function CategoryPicker({
                 onClick={handleNewCategoryClick}
                 className={styles.newCategoryButton}
               >
-                Nova Categoria
+                {t('category.picker.newCategory')}
               </Button>
             </div>
           </>

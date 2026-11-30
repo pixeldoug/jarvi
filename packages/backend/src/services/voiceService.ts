@@ -7,6 +7,8 @@
  * TwiML spoken to the user and to post call status updates.
  */
 import twilio from 'twilio';
+import type VoiceResponse from 'twilio/lib/twiml/VoiceResponse';
+import { DEFAULT_LOCALE, isLocale, t, type Locale } from '../i18n';
 
 let twilioClient: ReturnType<typeof twilio> | null = null;
 
@@ -64,10 +66,17 @@ const toVoiceAddress = (value: string): string => value.replace(/^whatsapp:/, ''
  * Twilio will fetch TwiML from `/api/webhooks/voice/reminder-twiml` once the
  * call connects, and post status updates to `/api/webhooks/voice/status`.
  */
-export const initiateReminderCall = async (to: string, reminderId: string): Promise<string> => {
+export const initiateReminderCall = async (
+  to: string,
+  reminderId: string,
+  locale: Locale | string | null = DEFAULT_LOCALE,
+): Promise<string> => {
   const client = getTwilioClient();
   const baseUrl = getBackendPublicUrl();
-  const query = `reminderId=${encodeURIComponent(reminderId)}`;
+  // `locale` rides along so the fallback TwiML speaks the right language even
+  // when the reminder can no longer be resolved by the time the call connects.
+  const lang: Locale = isLocale(locale) ? locale : DEFAULT_LOCALE;
+  const query = `reminderId=${encodeURIComponent(reminderId)}&locale=${encodeURIComponent(lang)}`;
 
   const call = await client.calls.create({
     to: toVoiceAddress(to),
@@ -82,24 +91,33 @@ export const initiateReminderCall = async (to: string, reminderId: string): Prom
   return call.sid;
 };
 
-const VOICE_LANGUAGE = 'pt-BR';
-const VOICE_NAME = 'Polly.Camila';
+/** Twilio <Say> language + Amazon Polly voice per locale. */
+const VOICES: Record<Locale, VoiceResponse.SayAttributes> = {
+  'pt-BR': { language: 'pt-BR', voice: 'Polly.Camila' },
+  'en-US': { language: 'en-US', voice: 'Polly.Joanna' },
+};
 
-/** TwiML spoken when the call connects: says the reminder twice, then hangs up. */
-export const buildReminderVoiceTwiml = (message: string): string => {
+const sayAttributes = (locale: Locale | string | null | undefined): VoiceResponse.SayAttributes =>
+  VOICES[isLocale(locale) ? locale : DEFAULT_LOCALE];
+
+/**
+ * TwiML spoken when the call connects: says the reminder twice, then hangs up.
+ * `locale` must be the language `message` is written in.
+ */
+export const buildReminderVoiceTwiml = (
+  message: string,
+  locale: Locale | string | null = DEFAULT_LOCALE,
+): string => {
   const response = new twilio.twiml.VoiceResponse();
-  response.say({ language: VOICE_LANGUAGE, voice: VOICE_NAME }, message);
+  response.say(sayAttributes(locale), message);
   response.pause({ length: 1 });
-  response.say({ language: VOICE_LANGUAGE, voice: VOICE_NAME }, message);
+  response.say(sayAttributes(locale), message);
   return response.toString();
 };
 
 /** Fallback TwiML used when the reminder/task can no longer be resolved. */
-export const buildFallbackVoiceTwiml = (): string => {
+export const buildFallbackVoiceTwiml = (locale: Locale | string | null = DEFAULT_LOCALE): string => {
   const response = new twilio.twiml.VoiceResponse();
-  response.say(
-    { language: VOICE_LANGUAGE, voice: VOICE_NAME },
-    'Não foi possível carregar os detalhes do seu lembrete. Abra o aplicativo Jarvi para ver sua tarefa.',
-  );
+  response.say(sayAttributes(locale), t(locale, 'notifications.reminderCall.fallback'));
   return response.toString();
 };

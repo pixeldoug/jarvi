@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { CaretUpDown } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
+import type { Locale } from '@jarvi/shared';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { Button, OtpInput } from '../../../ui';
 import { captureProductEvent } from '../../../../lib/productAnalytics';
 import { trackRegistrationCompleted } from '../../../../lib/openaiPixel';
 import { readOpenAiAdsContext } from '../../../../lib/attribution';
+import { getCurrentLocale, useLocale } from '../../../../i18n';
 import styles from './WhatsAppPhoneAuth.module.css';
 
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
@@ -16,15 +19,21 @@ interface CountryDial {
   iso: string;
   flag: string;
   dial: string;
-  placeholder: string;
+  /** Key under `auth:whatsapp.placeholders`, resolved at render time. */
+  placeholder: 'BR' | 'US' | 'other';
 }
 
 const COUNTRY_DIALS: CountryDial[] = [
-  { iso: 'BR', flag: '🇧🇷', dial: '55', placeholder: '(11) 99000-9900' },
-  { iso: 'PT', flag: '🇵🇹', dial: '351', placeholder: 'Seu número com DDD' },
-  { iso: 'US', flag: '🇺🇸', dial: '1', placeholder: 'Seu número com DDD' },
-  { iso: 'AR', flag: '🇦🇷', dial: '54', placeholder: 'Seu número com DDD' },
+  { iso: 'BR', flag: '🇧🇷', dial: '55', placeholder: 'BR' },
+  { iso: 'PT', flag: '🇵🇹', dial: '351', placeholder: 'other' },
+  { iso: 'US', flag: '🇺🇸', dial: '1', placeholder: 'US' },
+  { iso: 'AR', flag: '🇦🇷', dial: '54', placeholder: 'other' },
 ];
+
+/** Country preselected for a new number: follows the UI language, not a guess of where the user is. */
+function defaultCountryFor(locale: Locale): string {
+  return locale === 'en-US' ? 'US' : 'BR';
+}
 
 type WhatsappState = 'initial' | 'awaitingCode';
 
@@ -86,9 +95,14 @@ async function parseApiPayload(response: Response): Promise<Record<string, unkno
 
 export function WhatsAppPhoneAuth({ source, onSuccess, children }: WhatsAppPhoneAuthProps) {
   const { token, acceptSession } = useAuth();
+  const { t } = useTranslation(['auth', 'common']);
+  const locale = useLocale();
   const countryMenuRef = useRef<HTMLDivElement | null>(null);
+  // Once the user picks a country (or a saved draft restores one), the
+  // language no longer moves it.
+  const countryChosenRef = useRef(false);
 
-  const [countryIso, setCountryIso] = useState('BR');
+  const [countryIso, setCountryIso] = useState(() => defaultCountryFor(getCurrentLocale()));
   const [nationalNumber, setNationalNumber] = useState('');
   const [countryOpen, setCountryOpen] = useState(false);
   const [whatsappState, setWhatsappState] = useState<WhatsappState>('initial');
@@ -99,6 +113,7 @@ export function WhatsAppPhoneAuth({ source, onSuccess, children }: WhatsAppPhone
 
   const selectedCountry = COUNTRY_DIALS.find((item) => item.iso === countryIso) ?? COUNTRY_DIALS[0]!;
   const e164Phone = toE164(selectedCountry.dial, nationalNumber);
+  const formattedNumber = formatNationalNumber(nationalNumber, selectedCountry.iso);
 
   useEffect(() => {
     try {
@@ -107,6 +122,7 @@ export function WhatsAppPhoneAuth({ source, onSuccess, children }: WhatsAppPhone
       if (!storedPhone) return;
       const parsed = parseStoredPhone(storedPhone);
       if (parsed) {
+        countryChosenRef.current = true;
         setCountryIso(parsed.iso);
         setNationalNumber(parsed.national);
       }
@@ -115,6 +131,11 @@ export function WhatsAppPhoneAuth({ source, onSuccess, children }: WhatsAppPhone
       // ignore storage
     }
   }, []);
+
+  useEffect(() => {
+    if (countryChosenRef.current || nationalNumber) return;
+    setCountryIso(defaultCountryFor(locale));
+  }, [locale, nationalNumber]);
 
   useEffect(() => {
     if (!countryOpen) return;
@@ -138,11 +159,11 @@ export function WhatsAppPhoneAuth({ source, onSuccess, children }: WhatsAppPhone
     e?.preventDefault();
     const national = nationalNumber.replace(/\D/g, '');
     if (selectedCountry.iso === 'BR' && national.length < 10) {
-      setWhatsappError('Digite um número válido com DDD.');
+      setWhatsappError(t('whatsapp.errors.invalidWithAreaCode'));
       return;
     }
     if (national.length < 8) {
-      setWhatsappError('Digite um número válido.');
+      setWhatsappError(t('whatsapp.errors.invalid'));
       return;
     }
     setWhatsappError('');
@@ -156,13 +177,13 @@ export function WhatsAppPhoneAuth({ source, onSuccess, children }: WhatsAppPhone
         body: JSON.stringify({ phone: e164Phone }),
       });
       const data = await parseApiPayload(res);
-      if (!res.ok) throw new Error(String(data.error || 'Erro ao enviar código de verificação'));
+      if (!res.ok) throw new Error(String(data.error || t('whatsapp.errors.sendCodeFailed')));
       persistPhoneDraft(e164Phone, true);
       const devCode = typeof data.devCode === 'string' ? data.devCode.replace(/\D/g, '').slice(0, 6) : '';
       setLocalWhatsappCode(devCode.length === 6 ? devCode : null);
       setWhatsappState('awaitingCode');
     } catch (err) {
-      setWhatsappError(err instanceof Error ? err.message : 'Erro ao enviar código');
+      setWhatsappError(err instanceof Error ? err.message : t('whatsapp.errors.sendFailed'));
     } finally {
       setWhatsappBusy(false);
     }
@@ -191,13 +212,13 @@ export function WhatsAppPhoneAuth({ source, onSuccess, children }: WhatsAppPhone
         // `context` lets the backend record the `whatsapp` onboarding step
         // itself — the browser event below rarely survives the in-app webviews
         // most signups come from.
-        body: JSON.stringify({ phone: e164Phone, code, context: source, ...ads }),
+        body: JSON.stringify({ phone: e164Phone, code, context: source, locale: getCurrentLocale(), ...ads }),
       });
       const data = await parseApiPayload(res);
-      if (!res.ok) throw new Error(String(data.error || 'Erro ao validar código'));
+      if (!res.ok) throw new Error(String(data.error || t('whatsapp.errors.verifyFailed')));
       const nextToken = typeof data.token === 'string' ? data.token : '';
       const nextUser = data.user as WhatsAppAuthUser | undefined;
-      if (!nextToken || !nextUser) throw new Error('Não foi possível entrar agora.');
+      if (!nextToken || !nextUser) throw new Error(t('whatsapp.errors.signInFailed'));
       acceptSession(nextToken, {
         ...nextUser,
         whatsappVerified: true,
@@ -221,7 +242,7 @@ export function WhatsAppPhoneAuth({ source, onSuccess, children }: WhatsAppPhone
       }
       onSuccess({ ...nextUser, whatsappVerified: true }, { isNewUser });
     } catch (err) {
-      setWhatsappError(err instanceof Error ? err.message : 'Erro ao validar código');
+      setWhatsappError(err instanceof Error ? err.message : t('whatsapp.errors.verifyFailed'));
     } finally {
       setWhatsappBusy(false);
     }
@@ -237,24 +258,25 @@ export function WhatsAppPhoneAuth({ source, onSuccess, children }: WhatsAppPhone
         }
       >
         {whatsappState === 'initial' ? (
-          <h1>{source === 'login' ? 'Login com whatsapp' : 'Digite seu whatsapp'}</h1>
+          <h1>{source === 'login' ? t('whatsapp.titleLogin') : t('whatsapp.titleOnboarding')}</h1>
         ) : (
           <>
-            <h1>Confirme seu WhatsApp</h1>
+            <h1>{t('whatsapp.confirmTitle')}</h1>
             <div className={styles.confirmCopy}>
               <p className={styles.stepSubtitle}>
-                Enviamos um código de 6 dígitos para{' '}
-                {formatNationalNumber(nationalNumber, selectedCountry.iso) || 'seu número'}.
+                {formattedNumber
+                  ? t('whatsapp.codeSent', { phone: formattedNumber })
+                  : t('whatsapp.codeSentNoPhone')}
               </p>
               <p className={styles.stepSubtitle}>
-                Número errado?{' '}
+                {t('whatsapp.wrongNumber')}{' '}
                 <button
                   type="button"
                   className={styles.editNumberLink}
                   onClick={handleEditNumber}
                   disabled={whatsappBusy}
                 >
-                  Editar
+                  {t('common:actions.edit')}
                 </button>
               </p>
             </div>
@@ -274,7 +296,7 @@ export function WhatsAppPhoneAuth({ source, onSuccess, children }: WhatsAppPhone
               type="button"
               className={styles.countryButton}
               onClick={() => setCountryOpen((open) => !open)}
-              aria-label="Selecionar país"
+              aria-label={t('whatsapp.selectCountry')}
               aria-expanded={countryOpen}
               aria-haspopup="listbox"
             >
@@ -293,6 +315,7 @@ export function WhatsAppPhoneAuth({ source, onSuccess, children }: WhatsAppPhone
                     aria-selected={country.iso === selectedCountry.iso}
                     className={styles.countryOption}
                     onClick={() => {
+                      countryChosenRef.current = true;
                       setCountryIso(country.iso);
                       setCountryOpen(false);
                     }}
@@ -307,17 +330,17 @@ export function WhatsAppPhoneAuth({ source, onSuccess, children }: WhatsAppPhone
             <input
               id="whatsapp-phone"
               className={styles.phoneInput}
-              value={formatNationalNumber(nationalNumber, selectedCountry.iso)}
+              value={formattedNumber}
               onChange={(e) => {
                 setWhatsappError('');
                 setNationalNumber(e.target.value.replace(/\D/g, '').slice(0, 11));
               }}
-              placeholder={selectedCountry.placeholder}
+              placeholder={t(`whatsapp.placeholders.${selectedCountry.placeholder}`)}
               type="tel"
               inputMode="numeric"
               autoComplete="tel-national"
               autoFocus
-              aria-label="Número do WhatsApp"
+              aria-label={t('whatsapp.phoneLabel')}
               aria-invalid={Boolean(whatsappError)}
             />
           </div>
@@ -329,7 +352,7 @@ export function WhatsAppPhoneAuth({ source, onSuccess, children }: WhatsAppPhone
             disabled={whatsappBusy}
             loading={whatsappBusy}
           >
-            {source === 'login' ? 'Entrar' : 'Continuar'}
+            {source === 'login' ? t('whatsapp.submitLogin') : t('common:actions.continue')}
           </Button>
         </form>
       )}
@@ -346,7 +369,7 @@ export function WhatsAppPhoneAuth({ source, onSuccess, children }: WhatsAppPhone
           />
           {localWhatsappCode && (
             <p className={styles.helperText}>
-              WhatsApp da Twilio falhou neste ambiente. Use {localWhatsappCode} para continuar.
+              {t('whatsapp.devCode', { code: localWhatsappCode })}
             </p>
           )}
           <Button
@@ -357,7 +380,7 @@ export function WhatsAppPhoneAuth({ source, onSuccess, children }: WhatsAppPhone
             className={styles.resendButton}
             onClick={() => void handleRequestWhatsappCode()}
           >
-            Reenviar
+            {t('whatsapp.resend')}
           </Button>
         </div>
       )}

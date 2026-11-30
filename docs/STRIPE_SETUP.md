@@ -53,16 +53,41 @@ O Jarvi usa Stripe para:
 # Stripe
 STRIPE_SECRET_KEY=sk_test_sua_chave_aqui
 STRIPE_WEBHOOK_SECRET=whsec_sua_chave_aqui
-STRIPE_PRICE_ID=price_seu_price_id_aqui
+STRIPE_PRICE_ID=price_seu_price_id_aqui            # mensal, BRL
+STRIPE_PRICE_ID_ANNUAL=price_...                    # anual, BRL (opcional)
+STRIPE_PRICE_ID_LIFETIME=price_...                  # vitalício, BRL (opcional)
+
+# Preços em dólar para quem usa o app em inglês (opcionais)
+STRIPE_PRICE_ID_USD=price_...                       # mensal, USD
+STRIPE_PRICE_ID_ANNUAL_USD=price_...                # anual, USD
+STRIPE_PRICE_ID_LIFETIME_USD=price_...              # vitalício, USD
 ```
+
+### Preços em dólar (en-US)
+
+Moeda é decisão de mercado ([0005-i18n](decisions/0005-i18n.md)): quem tem `users.locale = 'en-US'` paga em USD, os demais em BRL.
+
+- Crie no mesmo produto do Stripe um preço em **USD** para cada plano (mensal e, se houver, anual) e grave os ids em `STRIPE_PRICE_ID_USD` e `STRIPE_PRICE_ID_ANNUAL_USD`.
+- A troca para USD só liga quando `STRIPE_PRICE_ID_USD` existe. Sem ela, quem usa en-US continua pagando em reais. Se só o mensal em USD existir, o anual cai no preço em BRL.
+- A moeda vem do idioma **guardado** do usuário (`users.locale`), não do header da requisição. O idioma da página do Stripe (Checkout e Portal) segue o idioma da tela (`pt-BR` ou `en`).
+- `detectPlanType` reconhece os ids nas duas moedas, então `/api/subscriptions/status` devolve o `planType` certo para assinaturas em dólar.
+- Os Payment Links (`VITE_STRIPE_PAYMENT_LINK_URL`, `VITE_STRIPE_PAYMENT_LINK_YEARLY_URL`) têm moeda fixa (BRL). Para cobrar em dólar, o app usa `POST /api/subscriptions/checkout`, que cria a sessão do Checkout com o preço da moeda certa.
+- O preço mostrado na tela vem de `GET /api/subscriptions/prices` (valor e moeda reais do Stripe, cache de 10 minutos no servidor), nunca escrito no código.
 
 ### Frontend (`packages/web/.env`)
 
 ```env
 VITE_STRIPE_PUBLISHABLE_KEY=pk_test_sua_chave_aqui
 # Usado no novo dialog /subscribe (Payment Link abre em nova aba)
-VITE_STRIPE_PAYMENT_LINK_URL=https://buy.stripe.com/...
+VITE_STRIPE_PAYMENT_LINK_URL=https://buy.stripe.com/...          # mensal, BRL
+VITE_STRIPE_PAYMENT_LINK_YEARLY_URL=https://buy.stripe.com/...   # anual, BRL
+
+# Payment Links em dólar para quem usa o app em inglês (opcionais)
+VITE_STRIPE_PAYMENT_LINK_URL_USD=https://buy.stripe.com/...      # mensal, USD
+VITE_STRIPE_PAYMENT_LINK_YEARLY_URL_USD=https://buy.stripe.com/... # anual, USD
 ```
+
+Os links em dólar só são usados quando as duas variáveis `_USD` existem e o servidor devolve preços em USD (`GET /api/subscriptions/prices`). Sem elas, quem usa en-US vê e paga os preços em reais pelos links em BRL.
 
 ### Railway (Produção)
 
@@ -214,6 +239,42 @@ Resposta:
 POST /api/subscriptions/cancel
 Authorization: Bearer <token>
 ```
+
+### Preços do usuário
+
+```http
+GET /api/subscriptions/prices
+Authorization: Bearer <token>
+```
+
+Resposta (lida do Stripe com `prices.retrieve`, cache de 10 minutos; `prices` vazio quando o Stripe não está configurado; planos sem price id ficam de fora):
+```json
+{
+  "currency": "BRL",
+  "prices": [
+    { "plan": "monthly", "amount": 2490, "currency": "BRL", "interval": "month" },
+    { "plan": "annual", "amount": 24900, "currency": "BRL", "interval": "year" }
+  ]
+}
+```
+
+`amount` está em centavos (unidade mínima do Stripe). `interval` é `null` para o vitalício (pagamento único).
+
+### Checkout na moeda do usuário
+
+```http
+POST /api/subscriptions/checkout
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{ "plan": "monthly", "successUrl": "https://app.jarvi.life/?checkout=success", "cancelUrl": "https://app.jarvi.life/?checkout=cancel" }
+```
+
+Resposta: `{ "url": "https://checkout.stripe.com/...", "currency": "USD" }`. `successUrl` e `cancelUrl` só são aceitas quando apontam para `APP_URL`; senão o servidor usa `APP_URL/?checkout=success|cancel`. A sessão leva o mesmo `client_reference_id` assinado dos Payment Links, então o webhook `checkout.session.completed` liga a assinatura ao usuário do mesmo jeito.
+
+### Portal de cobrança
+
+`POST /api/subscriptions/portal` abre o Portal no idioma da tela (`X-Jarvi-Locale`, `pt-BR` ou `en`).
 
 ## Troubleshooting
 

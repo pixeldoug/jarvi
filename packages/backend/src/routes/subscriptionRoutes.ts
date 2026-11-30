@@ -6,8 +6,14 @@ import {
   getSubscriptionStatus,
   extendTrial,
   createPortalSession,
+  createCheckoutSession,
+  getPublicPrices,
 } from '../services/stripeService';
 import { createCheckoutReference } from '../services/checkoutReference';
+import { getUserLocale } from '../i18n/userLocale';
+import { isPlaceholderWhatsappEmail } from '../controllers/authController';
+import { sendError } from '../i18n/http';
+import { t } from '../i18n';
 
 const router = Router();
 
@@ -18,10 +24,95 @@ const router = Router();
  */
 router.get('/checkout-reference', authenticateToken, (req: Request, res: Response) => {
   if (!req.user?.id) {
-    res.status(401).json({ error: 'Not authenticated' });
+    sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
     return;
   }
   res.json({ reference: createCheckoutReference(req.user.id) });
+});
+
+/**
+ * GET /api/subscriptions/prices
+ * Plans and prices for this user, read from Stripe (10-minute cache):
+ * { currency: 'BRL'|'USD', prices: [{ plan, amount (minor units), currency, interval }] }.
+ * Currency follows the stored users.locale (en-US -> USD when the USD prices
+ * are configured). `prices` is empty when Stripe is not configured.
+ */
+router.get('/prices', authenticateToken, async (req: Request, res: Response) => {
+  if (!req.user?.id) {
+    sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
+    return;
+  }
+  try {
+    const locale = await getUserLocale(req.user.id);
+    res.json(await getPublicPrices(locale));
+  } catch (error) {
+    console.error('Get prices error:', error);
+    sendError(res, req, 500, 'PRICES_FAILED', 'errors.subscription.loadPricesFailed', undefined, {
+      // Raw provider message for debugging; `error` is the text to show.
+      detail: error instanceof Error ? error.message : undefined,
+    });
+  }
+});
+
+const appOrigin = (): string => {
+  try {
+    return new URL(process.env.APP_URL || 'http://localhost:3000').origin;
+  } catch {
+    return 'http://localhost:3000';
+  }
+};
+
+/** A client-sent redirect URL, only when it points back to the app. */
+const safeAppUrl = (value: unknown, fallbackPath: string): string => {
+  const origin = appOrigin();
+  if (typeof value === 'string') {
+    try {
+      const url = new URL(value, origin);
+      const isLocalDev =
+        process.env.NODE_ENV !== 'production' && ['localhost', '127.0.0.1'].includes(url.hostname);
+      if (url.origin === origin || isLocalDev) return url.toString();
+    } catch {
+      // fall through to the default
+    }
+  }
+  return new URL(fallbackPath, origin).toString();
+};
+
+/**
+ * POST /api/subscriptions/checkout  { plan: 'monthly'|'annual', successUrl?, cancelUrl? }
+ * Stripe Checkout in the user's billing currency (USD for en-US when
+ * configured) and language. Returns { url, currency }. Alternative to the
+ * static Payment Links, which are fixed to one currency.
+ */
+router.post('/checkout', authenticateToken, async (req: Request, res: Response) => {
+  const user = req.user;
+  if (!user?.id) {
+    sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
+    return;
+  }
+  const plan = req.body?.plan;
+  if (plan !== 'monthly' && plan !== 'annual') {
+    sendError(res, req, 400, 'INVALID_PLAN', 'errors.subscription.invalidPlan');
+    return;
+  }
+  try {
+    const result = await createCheckoutSession({
+      userId: user.id,
+      plan,
+      clientReferenceId: createCheckoutReference(user.id),
+      customerEmail: user.email && !isPlaceholderWhatsappEmail(user.email) ? user.email : undefined,
+      uiLocale: req.locale,
+      successUrl: safeAppUrl(req.body?.successUrl, '/?checkout=success'),
+      cancelUrl: safeAppUrl(req.body?.cancelUrl, '/?checkout=cancel'),
+    });
+    res.json(result);
+  } catch (error) {
+    console.error('Create checkout session error:', error);
+    sendError(res, req, 500, 'CHECKOUT_FAILED', 'errors.subscription.checkoutFailed', undefined, {
+      // Raw provider message for debugging; `error` is the text to show.
+      detail: error instanceof Error ? error.message : undefined,
+    });
+  }
 });
 
 /**
@@ -37,12 +128,12 @@ router.post('/create', authenticateToken, async (req: Request, res: Response) =>
     const user = req.user;
 
     if (!user) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     if (!paymentMethodId) {
-      res.status(400).json({ error: 'Payment method ID is required' });
+      sendError(res, req, 400, 'PAYMENT_METHOD_REQUIRED', 'errors.subscription.paymentMethodRequired');
       return;
     }
 
@@ -54,7 +145,7 @@ router.post('/create', authenticateToken, async (req: Request, res: Response) =>
     });
 
     res.status(201).json({
-      message: 'Subscription created successfully',
+      message: t(req.locale, 'common.messages.subscription.created'),
       subscription: {
         id: result.subscriptionId,
         status: result.status,
@@ -64,9 +155,9 @@ router.post('/create', authenticateToken, async (req: Request, res: Response) =>
     });
   } catch (error) {
     console.error('Create subscription error:', error);
-    res.status(500).json({
-      error: 'Failed to create subscription',
-      message: error instanceof Error ? error.message : 'Unknown error',
+    sendError(res, req, 500, 'SUBSCRIPTION_CREATE_FAILED', 'errors.subscription.createFailed', undefined, {
+      // Raw provider message for debugging; `error` is the text to show.
+      detail: error instanceof Error ? error.message : undefined,
     });
   }
 });
@@ -80,20 +171,20 @@ router.post('/cancel', authenticateToken, async (req: Request, res: Response) =>
     const user = req.user;
 
     if (!user) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     await cancelSubscription(user.id);
 
     res.json({
-      message: 'Subscription cancelled successfully',
+      message: t(req.locale, 'common.messages.subscription.cancelled'),
     });
   } catch (error) {
     console.error('Cancel subscription error:', error);
-    res.status(500).json({
-      error: 'Failed to cancel subscription',
-      message: error instanceof Error ? error.message : 'Unknown error',
+    sendError(res, req, 500, 'SUBSCRIPTION_CANCEL_FAILED', 'errors.subscription.cancelFailed', undefined, {
+      // Raw provider message for debugging; `error` is the text to show.
+      detail: error instanceof Error ? error.message : undefined,
     });
   }
 });
@@ -107,7 +198,7 @@ router.get('/status', authenticateToken, async (req: Request, res: Response) => 
     const user = req.user;
 
     if (!user) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -123,9 +214,9 @@ router.get('/status', authenticateToken, async (req: Request, res: Response) => 
     });
   } catch (error) {
     console.error('Get subscription status error:', error);
-    res.status(500).json({
-      error: 'Failed to get subscription status',
-      message: error instanceof Error ? error.message : 'Unknown error',
+    sendError(res, req, 500, 'SUBSCRIPTION_STATUS_FAILED', 'errors.subscription.statusFailed', undefined, {
+      // Raw provider message for debugging; `error` is the text to show.
+      detail: error instanceof Error ? error.message : undefined,
     });
   }
 });
@@ -139,26 +230,23 @@ router.post('/extend-trial', authenticateToken, async (req: Request, res: Respon
     const user = req.user;
 
     if (!user) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     const result = await extendTrial(user.id);
 
     if (!result.extended) {
-      res.status(409).json({
-        error: 'trial_already_extended',
-        message: 'Trial extension has already been used',
-      });
+      sendError(res, req, 409, 'TRIAL_ALREADY_EXTENDED', 'errors.subscription.trialAlreadyExtended');
       return;
     }
 
-    res.json({ message: 'Trial extended by 1 day' });
+    res.json({ message: t(req.locale, 'common.messages.subscription.trialExtended') });
   } catch (error) {
     console.error('Extend trial error:', error);
-    res.status(500).json({
-      error: 'Failed to extend trial',
-      message: error instanceof Error ? error.message : 'Unknown error',
+    sendError(res, req, 500, 'TRIAL_EXTEND_FAILED', 'errors.subscription.extendFailed', undefined, {
+      // Raw provider message for debugging; `error` is the text to show.
+      detail: error instanceof Error ? error.message : undefined,
     });
   }
 });
@@ -172,19 +260,19 @@ router.post('/portal', authenticateToken, async (req: Request, res: Response) =>
     const user = req.user;
 
     if (!user) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     const returnUrl = (req.body.returnUrl as string) || process.env.APP_URL || 'http://localhost:3000';
-    const { url } = await createPortalSession(user.id, returnUrl);
+    const { url } = await createPortalSession(user.id, returnUrl, req.locale);
 
     res.json({ url });
   } catch (error) {
     console.error('Create portal session error:', error);
-    res.status(500).json({
-      error: 'Failed to create portal session',
-      message: error instanceof Error ? error.message : 'Unknown error',
+    sendError(res, req, 500, 'PORTAL_FAILED', 'errors.subscription.portalFailed', undefined, {
+      // Raw provider message for debugging; `error` is the text to show.
+      detail: error instanceof Error ? error.message : undefined,
     });
   }
 });

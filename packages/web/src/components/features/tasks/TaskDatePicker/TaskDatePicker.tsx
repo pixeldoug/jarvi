@@ -8,11 +8,19 @@
 
 import { useRef, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import { Flag, SunHorizon, Couch, Prohibit, Clock, XCircle, ClockCounterClockwise } from '@phosphor-icons/react';
 import { Calendar } from '../../../ui/Calendar';
 import { Button } from '../../../ui/Button';
 import { ListItem } from '../../../ui/ListItem';
 import { TextInput } from '../../../ui/TextInput';
+import { useFormat } from '../../../../i18n';
+import {
+  generateTimeSlots,
+  parseTimeInput,
+  sanitizeTimeInput,
+  timeInputValue,
+} from '../../../../lib/timeSlots';
 import styles from './TaskDatePicker.module.css';
 
 export interface TaskDatePickerProps {
@@ -46,7 +54,6 @@ type ShortcutType = 'today' | 'yesterday' | 'tomorrow' | 'nextWeek' | 'noDate';
 
 interface ShortcutItem {
   id: ShortcutType;
-  label: string;
   icon: React.ElementType;
   getDate: () => Date | null;
 }
@@ -54,7 +61,6 @@ interface ShortcutItem {
 const SHORTCUTS: ShortcutItem[] = [
   {
     id: 'today',
-    label: 'Hoje',
     icon: Flag,
     getDate: () => {
       const d = new Date();
@@ -64,7 +70,6 @@ const SHORTCUTS: ShortcutItem[] = [
   },
   {
     id: 'tomorrow',
-    label: 'Amanhã',
     icon: SunHorizon,
     getDate: () => {
       const d = new Date();
@@ -75,8 +80,7 @@ const SHORTCUTS: ShortcutItem[] = [
   },
   {
     id: 'nextWeek',
-    label: 'Semana que vem',
-        icon: Couch, 
+    icon: Couch,
     getDate: () => {
       const d = new Date();
       d.setDate(d.getDate() + 7);
@@ -86,7 +90,6 @@ const SHORTCUTS: ShortcutItem[] = [
   },
   {
     id: 'noDate',
-    label: 'Sem Data',
     icon: Prohibit,
     getDate: () => null,
   },
@@ -96,7 +99,6 @@ const DAY_SHORTCUTS: ShortcutItem[] = [
   SHORTCUTS[0],
   {
     id: 'yesterday',
-    label: 'Ontem',
     icon: ClockCounterClockwise,
     getDate: () => {
       const d = new Date();
@@ -106,19 +108,6 @@ const DAY_SHORTCUTS: ShortcutItem[] = [
     },
   },
 ];
-
-// Generate time slots for the time picker
-function generateTimeSlots(startHour: number = 6, endHour: number = 23, interval: number = 30): string[] {
-  const slots: string[] = [];
-  for (let hour = startHour; hour <= endHour; hour++) {
-    for (let minute = 0; minute < 60; minute += interval) {
-      if (hour === endHour && minute > 0) break;
-      const timeStr = `${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}`;
-      slots.push(timeStr);
-    }
-  }
-  return slots;
-}
 
 export function TaskDatePicker({
   isOpen,
@@ -132,11 +121,13 @@ export function TaskDatePicker({
   layout = 'vertical',
   mode = 'task',
 }: TaskDatePickerProps) {
+  const { t } = useTranslation('dates');
+  const { locale, formatDate, formatTime } = useFormat();
   const isDayMode = mode === 'day';
   const popoverRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
   const [showTimePicker, setShowTimePicker] = useState(false);
-  const [manualTime, setManualTime] = useState(selectedTime || '');
+  const [manualTime, setManualTime] = useState(() => timeInputValue(selectedTime));
   
   // Generate time slots
   const timeSlots = useMemo(() => generateTimeSlots(), []);
@@ -227,7 +218,7 @@ export function TaskDatePicker({
   const headerTitle = useMemo(() => {
     // Se não há data selecionada, mostrar "Selecionar data"
     if (!selectedDate) {
-      return 'Selecionar data';
+      return t('datePicker.selectDate');
     }
     
     const today = new Date();
@@ -239,33 +230,29 @@ export function TaskDatePicker({
     const selected = new Date(selectedDate);
     selected.setHours(0, 0, 0, 0);
     
-    // Sufixo de horário se houver
-    const timeSuffix = selectedTime ? ` ${selectedTime}` : '';
-    
-    // Se for hoje, mostrar "Hoje" ou "Hoje 14:00"
+    // Com horário: "Hoje 14:00" / "25 Jul 14:00" (en "Today, 2:00 PM")
+    const withTime = (day: string) =>
+      selectedTime
+        ? t('datePicker.titleWithTime', { day, time: formatTime(selectedTime) || selectedTime })
+        : day;
+
     if (selected.getTime() === today.getTime()) {
-      return `Hoje${timeSuffix}`;
+      return withTime(t('datePicker.shortcuts.today'));
     }
-    
-    // Se for amanhã, mostrar "Amanhã" ou "Amanhã 14:00"
+
     if (selected.getTime() === tomorrow.getTime()) {
-      return `Amanhã${timeSuffix}`;
+      return withTime(t('datePicker.shortcuts.tomorrow'));
     }
 
     const yesterday = new Date(today);
     yesterday.setDate(yesterday.getDate() - 1);
     if (isDayMode && selected.getTime() === yesterday.getTime()) {
-      return 'Ontem';
+      return t('datePicker.shortcuts.yesterday');
     }
-    
-    // Para outras datas, mostrar formato "25 Jul" ou "25 Jul 14:00"
-    const day = selectedDate.getDate();
-    const month = selectedDate.toLocaleDateString('pt-BR', { month: 'short' })
-      .replace('.', '')
-      .replace(/^./, str => str.toUpperCase());
-    
-    return `${day} ${month}${timeSuffix}`;
-  }, [selectedDate, selectedTime, isDayMode]);
+
+    // Para outras datas: "25 Jul" (en "Jul 25")
+    return withTime(formatDate(selectedDate, 'dayMonth'));
+  }, [selectedDate, selectedTime, isDayMode, t, formatDate, formatTime]);
 
   // Check which shortcut is currently active
   const getActiveShortcut = (): ShortcutType | null => {
@@ -320,19 +307,13 @@ export function TaskDatePicker({
   };
 
   const handleManualTimeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = e.target.value;
-    const cleaned = value.replace(/[^\d:]/g, '').slice(0, 5);
-    setManualTime(cleaned);
+    setManualTime(sanitizeTimeInput(e.target.value, locale));
   };
 
   const handleManualTimeBlur = () => {
-    const timeRegex = /^([01]?[0-9]|2[0-3]):([0-5][0-9])$/;
-    const match = manualTime.match(timeRegex);
-    if (match) {
-      const hours = match[1].padStart(2, '0');
-      const minutes = match[2];
-      const formattedTime = `${hours}:${minutes}`;
-      onTimeSelect?.(formattedTime);
+    const parsed = parseTimeInput(manualTime);
+    if (parsed) {
+      onTimeSelect?.(parsed);
     }
   };
 
@@ -352,8 +333,8 @@ export function TaskDatePicker({
 
   // Update manual time when selectedTime changes
   useEffect(() => {
-    setManualTime(selectedTime || '');
-  }, [selectedTime]);
+    setManualTime(timeInputValue(selectedTime, locale));
+  }, [selectedTime, locale]);
 
   // Scroll selected time into view when time picker opens.
   // If no time is selected yet, default the initial viewport to 09:00.
@@ -394,7 +375,7 @@ export function TaskDatePicker({
         return (
           <ListItem
             key={shortcut.id}
-            label={shortcut.label}
+            label={t(`datePicker.shortcuts.${shortcut.id}`)}
             icon={shortcut.icon}
             onClick={() => handleShortcutClick(shortcut)}
             buttonProps={{
@@ -418,7 +399,9 @@ export function TaskDatePicker({
         className={styles.footerButton}
         active={showTimePicker}
       >
-        {selectedTime ? `Horário: ${selectedTime}` : 'Definir Horário'}
+        {selectedTime
+          ? t('datePicker.timeButton', { time: formatTime(selectedTime) || selectedTime })
+          : t('datePicker.setTime')}
       </Button>
     </div>
   );
@@ -427,7 +410,7 @@ export function TaskDatePicker({
     <div className={styles.timePickerDropdown}>
       <div className={styles.timePickerContent}>
         <div className={styles.timePickerHeader}>
-          <span className={styles.timePickerTitle}>Defina um horário</span>
+          <span className={styles.timePickerTitle}>{t('timePicker.title')}</span>
         </div>
         <div className={styles.timePickerList}>
           {timeSlots.map((time) => {
@@ -435,7 +418,7 @@ export function TaskDatePicker({
             return (
               <ListItem
                 key={time}
-                label={time}
+                label={formatTime(time)}
                 onClick={() => handleTimeSlotClick(time)}
                 buttonProps={{
                   role: 'option',
@@ -449,7 +432,7 @@ export function TaskDatePicker({
       </div>
       <div className={styles.timePickerFooter}>
         <TextInput
-          placeholder="00:00"
+          placeholder={t('timePicker.placeholder')}
           value={manualTime}
           onChange={(e) => handleManualTimeChange(e)}
           onBlur={handleManualTimeBlur}
@@ -457,7 +440,7 @@ export function TaskDatePicker({
           showLabel={false}
           actionIcon={(selectedTime || manualTime) ? XCircle : undefined}
           onActionClick={handleClearTime}
-          actionAriaLabel="Remover horário"
+          actionAriaLabel={t('timePicker.remove')}
           className={styles.timePickerInput}
         />
       </div>

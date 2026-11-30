@@ -6,8 +6,10 @@
  */
 
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Button, Chip, Dialog } from '../../ui';
 import { TaskCheckbox } from '../tasks/TaskCheckbox';
+import { getCategoryLabel } from '../tasks/CategoryPicker/categoryLabels';
 import { formatTaskDate } from '../../../lib/utils';
 import type { SummaryTaskItem } from './summaryTasks';
 import styles from './ConvertToTasksDialog.module.css';
@@ -54,6 +56,7 @@ function ConvertToTasksBody({
   onClose,
   onConfirm,
 }: Omit<ConvertToTasksDialogProps, 'isOpen'>) {
+  const { t } = useTranslation(['notes', 'common']);
   // Default: every next step still open and not converted yet.
   const [selected, setSelected] = useState<ReadonlySet<number>>(
     () => new Set(items.filter((item) => !item.taskId && !item.checked).map((item) => item.index)),
@@ -74,13 +77,13 @@ function ConvertToTasksBody({
   return (
     <div className={styles.body}>
       <div className={styles.textBlock}>
-        <h2 className={styles.title}>Sincronizar com tarefas</h2>
+        <h2 className={styles.title}>{t('convertDialog.title')}</h2>
         <p className={styles.description}>
-          Os próximos passos selecionados vão para Tarefas.
+          {t('convertDialog.description')}
         </p>
       </div>
 
-      <ul className={styles.list} aria-label="Próximos passos">
+      <ul className={styles.list} aria-label={t('nextSteps.title')}>
         {items.map((item) => {
           const isLinked = !!item.taskId;
           const isSelected = isLinked || selected.has(item.index);
@@ -101,10 +104,10 @@ function ConvertToTasksBody({
               </span>
               <div className={styles.chips}>
                 {isLinked ? (
-                  <Chip label="Já é tarefa" size="small" chipStyle="filled" />
+                  <Chip label={t('convertDialog.alreadyTask')} size="small" chipStyle="filled" />
                 ) : (
                   <>
-                    {item.category && <Chip label={item.category} size="small" />}
+                    {item.category && <Chip label={getCategoryLabel(item.category)} size="small" />}
                     {item.dueDate && <Chip label={formatTaskDate(item.dueDate, item.time ?? undefined) ?? item.dueDate} size="small" />}
                   </>
                 )}
@@ -116,7 +119,7 @@ function ConvertToTasksBody({
 
       <div className={styles.actions}>
         <Button variant="secondary" onClick={onClose} disabled={isCreating}>
-          Cancelar
+          {t('common:actions.cancel')}
         </Button>
         <Button
           variant="primary"
@@ -124,7 +127,7 @@ function ConvertToTasksBody({
           disabled={picked.length === 0}
           loading={isCreating}
         >
-          Sincronizar tarefas
+          {t('convertDialog.confirm')}
         </Button>
       </div>
     </div>

@@ -5,12 +5,26 @@ import { TextSelection } from '@tiptap/pm/state';
 import { CheckSquare, CodeBlock, ImageSquare, ListBullets, ListNumbers, TextHOne, TextHTwo, TextHThree, TextT } from '@phosphor-icons/react';
 import { forwardRef, useEffect, useImperativeHandle, useState } from 'react';
 import tippy, { Instance as TippyInstance, Props as TippyProps } from 'tippy.js';
+import { useTranslation } from 'react-i18next';
+import { i18n } from '../../../i18n';
 import styles from './RichTextEditor.module.css';
 
 // ─── Command definitions ────────────────────────────────────────────────────
 
+type SlashCommandId =
+  | 'text'
+  | 'heading1'
+  | 'heading2'
+  | 'heading3'
+  | 'bulletList'
+  | 'orderedList'
+  | 'actionItem'
+  | 'codeBlock'
+  | 'image';
+
+/** A menu entry. The visible title is `ui:slashCommands.<id>`, resolved when shown. */
 export interface SlashCommand {
-  title: string;
+  id: SlashCommandId;
   shortcut?: string;
   icon: React.ReactNode;
   command: (params: { editor: Editor, range: { from: number; to: number } }) => void;
@@ -18,15 +32,15 @@ export interface SlashCommand {
 
 function getSlashCommands(): Omit<SlashCommand, 'command'>[] {
   return [
-    { title: 'Texto', shortcut: '⌘⌥0', icon: <TextT size={16} weight="regular" /> },
-    { title: 'Título 1', shortcut: '⌘⌥1', icon: <TextHOne size={16} weight="regular" /> },
-    { title: 'Título 2', shortcut: '⌘⌥2', icon: <TextHTwo size={16} weight="regular" /> },
-    { title: 'Título 3', shortcut: '⌘⌥3', icon: <TextHThree size={16} weight="regular" /> },
-    { title: 'Lista com marcadores', icon: <ListBullets size={16} weight="regular" /> },
-    { title: 'Lista numerada', icon: <ListNumbers size={16} weight="regular" /> },
-    { title: 'Item de ação', icon: <CheckSquare size={16} weight="regular" /> },
-    { title: 'Bloco de código', icon: <CodeBlock size={16} weight="regular" /> },
-    { title: 'Imagem', icon: <ImageSquare size={16} weight="regular" /> },
+    { id: 'text', shortcut: '⌘⌥0', icon: <TextT size={16} weight="regular" /> },
+    { id: 'heading1', shortcut: '⌘⌥1', icon: <TextHOne size={16} weight="regular" /> },
+    { id: 'heading2', shortcut: '⌘⌥2', icon: <TextHTwo size={16} weight="regular" /> },
+    { id: 'heading3', shortcut: '⌘⌥3', icon: <TextHThree size={16} weight="regular" /> },
+    { id: 'bulletList', icon: <ListBullets size={16} weight="regular" /> },
+    { id: 'orderedList', icon: <ListNumbers size={16} weight="regular" /> },
+    { id: 'actionItem', icon: <CheckSquare size={16} weight="regular" /> },
+    { id: 'codeBlock', icon: <CodeBlock size={16} weight="regular" /> },
+    { id: 'image', icon: <ImageSquare size={16} weight="regular" /> },
   ];
 }
 
@@ -43,6 +57,7 @@ interface SlashCommandListRef {
 
 const SlashCommandList = forwardRef<SlashCommandListRef, SlashCommandListProps>(
   ({ items, command }, ref) => {
+    const { t } = useTranslation('ui');
     const [selectedIndex, setSelectedIndex] = useState(0);
 
     useEffect(() => setSelectedIndex(0), [items]);
@@ -73,14 +88,14 @@ const SlashCommandList = forwardRef<SlashCommandListRef, SlashCommandListProps>(
       <div className={styles.slashMenu} onMouseDown={(e) => e.preventDefault()}>
         {items.map((item, idx) => (
           <button
-            key={item.title}
+            key={item.id}
             type="button"
             className={`${styles.slashItem} ${idx === selectedIndex ? styles.slashItemSelected : ''}`}
             onMouseEnter={() => setSelectedIndex(idx)}
             onClick={() => command(item)}
           >
             <span className={styles.slashItemIcon}>{item.icon}</span>
-            <span className={styles.slashItemTitle}>{item.title}</span>
+            <span className={styles.slashItemTitle}>{t(`slashCommands.${item.id}`)}</span>
             {item.shortcut && (
               <span className={styles.slashItemShortcut}>{item.shortcut}</span>
             )}
@@ -101,12 +116,11 @@ function foldForSearch(value: string): string {
   return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 }
 
-const ALL_COMMAND_KEYS = ALL_COMMANDS.map(c => foldForSearch(c.title));
-
+/** Matches the title in the active language (read when the user types). */
 function filterCommands(query: string) {
   if (!query) return ALL_COMMANDS;
   const q = foldForSearch(query);
-  return ALL_COMMANDS.filter((_, idx) => ALL_COMMAND_KEYS[idx].includes(q));
+  return ALL_COMMANDS.filter((c) => foldForSearch(i18n.t(`ui:slashCommands.${c.id}`)).includes(q));
 }
 
 function moveCursorToTaskItemTextStart(editor: Editor) {
@@ -229,27 +243,27 @@ const suggestionConfig: Omit<SuggestionOptions, 'editor'> = {
     const item = props as Omit<SlashCommand, 'command'>;
     editor.chain().focus().deleteRange(range).run();
 
-    switch (item.title) {
-      case 'Texto':
+    switch (item.id) {
+      case 'text':
         // Back to a plain paragraph (also lifts the line out of lists/quotes)
         editor.chain().focus().clearNodes().setParagraph().run();
         break;
-      case 'Título 1':
+      case 'heading1':
         editor.chain().focus().toggleHeading({ level: 1 }).run();
         break;
-      case 'Título 2':
+      case 'heading2':
         editor.chain().focus().toggleHeading({ level: 2 }).run();
         break;
-      case 'Título 3':
+      case 'heading3':
         editor.chain().focus().toggleHeading({ level: 3 }).run();
         break;
-      case 'Lista com marcadores':
+      case 'bulletList':
         editor.chain().focus().toggleBulletList().run();
         break;
-      case 'Lista numerada':
+      case 'orderedList':
         editor.chain().focus().toggleOrderedList().run();
         break;
-      case 'Item de ação':
+      case 'actionItem':
         if (editor.isActive('taskList')) {
           editor.chain().focus().deleteRange(range).run();
         } else {
@@ -258,10 +272,10 @@ const suggestionConfig: Omit<SuggestionOptions, 'editor'> = {
         moveCursorToTaskItemTextStart(editor);
         requestAnimationFrame(() => moveCursorToTaskItemTextStart(editor));
         break;
-      case 'Bloco de código':
+      case 'codeBlock':
         editor.chain().focus().toggleCodeBlock().run();
         break;
-      case 'Imagem': {
+      case 'image': {
         const input = document.createElement('input');
         input.type = 'file';
         input.accept = 'image/jpeg,image/png,image/webp,image/gif';

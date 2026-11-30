@@ -7,6 +7,7 @@
 
 import { ReactNode } from 'react';
 import { X } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import styles from './Chip.module.css';
 
 export interface ChipProps {
@@ -54,6 +55,7 @@ export function Chip({
   'aria-expanded': ariaExpanded,
   'aria-controls': ariaControls,
 }: ChipProps) {
+  const { t } = useTranslation('ui');
   const chipClasses = [
     styles.chip,
     size === 'small' ? styles.chipSmall : styles.chipMedium,
@@ -100,7 +102,7 @@ export function Chip({
           className={styles.clearButton}
           onClick={handleClear}
           role="button"
-          aria-label="Limpar"
+          aria-label={t('chip.clear')}
           tabIndex={0}
         >
           <X size={12} weight="regular" />

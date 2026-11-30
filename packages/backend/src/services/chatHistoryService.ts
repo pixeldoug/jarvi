@@ -22,6 +22,7 @@
 
 import { v4 as uuidv4 } from 'uuid';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
+import { getUserLocale, type Locale } from '../i18n';
 import type { ChatMessage, SSEEvent } from './agent';
 import { TASK_REF_REGEX } from './agent/core/confirmations';
 import { getTaskById } from './agent/core/tasks';
@@ -334,7 +335,7 @@ function replyData(events: RecordedChatEvent[]): string | null {
   return Buffer.byteLength(lean, 'utf8') <= REPLY_DATA_MAX_BYTES ? lean : null;
 }
 
-const CHAT_TITLE_SYSTEM_PROMPT = `Você dá o título de uma conversa do usuário com a Jarvi, uma assistente de produtividade (tarefas, notas, agenda). O título aparece na lista de conversas: precisa dizer do que se trata num relance.
+const CHAT_TITLE_SYSTEM_PROMPT_PT = `Você dá o título de uma conversa do usuário com a Jarvi, uma assistente de produtividade (tarefas, notas, agenda). O título aparece na lista de conversas: precisa dizer do que se trata num relance.
 
 Responda só com JSON: {"title": "..."}
 
@@ -345,6 +346,55 @@ Regras:
 - Se a conversa for sobre uma nota ou tarefa (contexto), use-a para deixar o título específico, encurtando nomes longos (ex.: nota "Reunião de planejamento do trimestre com o time" → "Prioridades do trimestre").
 - Sem aspas, emoji ou ponto final.
 - Se não houver assunto (só um cumprimento, "ok", "teste"), responda {"title": ""}.`;
+
+const CHAT_TITLE_SYSTEM_PROMPT_EN = `You title a conversation between the user and Jarvi, a productivity assistant (tasks, notes, schedule). The title shows up in the conversation list: it has to say what it's about at a glance.
+
+Reply only with JSON: {"title": "..."}
+
+Rules:
+- 2 to 6 words, in the language of the user's first message. E.g.: "Buy bread tomorrow", "Plan the day", "Decisions from the meeting with Ana".
+- Name the subject, not the conversation: no "Conversation about", "Question about", "Title:".
+- Use the names and terms in the conversation; don't make up dates, names or details.
+- If the conversation is about a note or a task (context), use it to make the title specific, shortening long names (e.g. note "Quarterly planning meeting with the team" → "Quarter priorities").
+- No quotes, emoji or trailing period.
+- If there is no subject (just a greeting, "ok", "test"), reply {"title": ""}.`;
+
+/** Instruction language for the title model; pt-BR stays byte-identical. */
+const chatTitleSystemPrompt = (locale: Locale): string =>
+  locale === 'en-US' ? CHAT_TITLE_SYSTEM_PROMPT_EN : CHAT_TITLE_SYSTEM_PROMPT_PT;
+
+/** Labels of the title model's input, per locale. */
+const TITLE_INPUT_LABELS: Record<
+  Locale,
+  {
+    context: (kind: 'task' | 'note', title: string) => string;
+    user: string;
+    assistant: string;
+    priors: string;
+    firstMessage: string;
+    filesOnly: string;
+    files: string;
+  }
+> = {
+  'pt-BR': {
+    context: (kind, title) => `Contexto: a conversa é sobre ${kind === 'note' ? 'a nota' : 'a tarefa'} "${title}".`,
+    user: 'Usuário',
+    assistant: 'Jarvi',
+    priors: 'Mensagens anteriores',
+    firstMessage: 'Primeira mensagem do usuário',
+    filesOnly: '(só arquivos)',
+    files: 'Arquivos enviados',
+  },
+  'en-US': {
+    context: (kind, title) => `Context: the conversation is about the ${kind === 'note' ? 'note' : 'task'} "${title}".`,
+    user: 'User',
+    assistant: 'Jarvi',
+    priors: 'Earlier messages',
+    firstMessage: "User's first message",
+    filesOnly: '(files only)',
+    files: 'Files sent',
+  },
+};
 
 interface TitleContext {
   kind: 'task' | 'note';
@@ -375,7 +425,9 @@ function titleInput(input: {
   attachments: ChatAttachmentName[];
   priors: PriorMessage[];
   context: TitleContext | null;
+  locale: Locale;
 }): string {
+  const labels = TITLE_INPUT_LABELS[input.locale];
   const clean = (text: string, max: number): string =>
     text
       .replace(TASK_REF_REGEX, (_match, _id: string, refTitle: string) => refTitle)
@@ -388,17 +440,16 @@ function titleInput(input: {
 
   const blocks: string[] = [];
   if (input.context) {
-    const what = input.context.kind === 'note' ? 'a nota' : 'a tarefa';
-    blocks.push(`Contexto: a conversa é sobre ${what} "${clean(input.context.title, 200)}".`);
+    blocks.push(labels.context(input.context.kind, clean(input.context.title, 200)));
   }
   const priors = input.priors
     .slice(-TITLE_PRIOR_MAX_ITEMS)
-    .map((prior) => [prior.role === 'user' ? 'Usuário' : 'Jarvi', clean(prior.content, TITLE_PRIOR_MAX_CHARS)])
+    .map((prior) => [prior.role === 'user' ? labels.user : labels.assistant, clean(prior.content, TITLE_PRIOR_MAX_CHARS)])
     .filter(([, text]) => text)
     .map(([who, text]) => `${who}: ${text}`);
-  if (priors.length > 0) blocks.push(`Mensagens anteriores:\n${priors.join('\n')}`);
-  blocks.push(`Primeira mensagem do usuário: ${userText || '(só arquivos)'}`);
-  if (files) blocks.push(`Arquivos enviados: ${files}`);
+  if (priors.length > 0) blocks.push(`${labels.priors}:\n${priors.join('\n')}`);
+  blocks.push(`${labels.firstMessage}: ${userText || labels.filesOnly}`);
+  if (files) blocks.push(`${labels.files}: ${files}`);
   return blocks.join('\n\n');
 }
 
@@ -446,6 +497,8 @@ export interface ChatTurnInput {
   priorMessages?: unknown;
   /** Files sent with this turn's message */
   attachments?: ChatAttachmentName[];
+  /** The request's language (`req.locale`); without it, the user's stored locale */
+  locale?: Locale;
 }
 
 export interface ChatTurnRecorder {
@@ -563,10 +616,11 @@ export async function beginChatTurn(input: ChatTurnInput): Promise<ChatTurnRecor
       if (existing) return null;
       try {
         const context = await titleContext(mode, taskId, noteId, userId);
-        const prompt = titleInput({ userText, attachments, priors, context });
+        const locale = input.locale ?? (await getUserLocale(userId));
+        const prompt = titleInput({ userText, attachments, priors, context, locale });
         if (!prompt) return null;
         const suggested = sanitizeSuggestedTitle(
-          (await complete({ system: CHAT_TITLE_SYSTEM_PROMPT, user: prompt }, telemetry)).title,
+          (await complete({ system: chatTitleSystemPrompt(locale), user: prompt }, telemetry)).title,
         );
         if (!suggested || suggested === title) return null;
         // Only over the first-message title: not over one changed meanwhile.

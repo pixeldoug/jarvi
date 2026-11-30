@@ -17,19 +17,32 @@ import {
   type ConnectedClient,
 } from './store';
 import { frontendBaseUrl, mcpResourceUrl, publicBaseUrl, resourcesMatch } from './urls';
+import { DEFAULT_LOCALE, t, type Locale, type TranslationKey, type TranslationVars } from '../../i18n';
 
 const CODE_TTL_MS = 10 * 60 * 1000;
 const ACCESS_TTL_MS = 60 * 60 * 1000;
 const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const PERSONAL_TOKEN_LIMIT = 10;
+/** Stored name of an unnamed personal key (data, shown translated). */
+const DEFAULT_TOKEN_NAME = 'Chave';
 
+/**
+ * OAuth / MCP error. `code` is the OAuth error code (spec, never translated);
+ * `key` is the catalog message for `error_description`, rendered with
+ * `describe(locale)`. `message` keeps the pt-BR text for logs.
+ */
 export class OAuthError extends Error {
   constructor(
     public status: number,
     public code: string,
-    message: string,
+    public key: TranslationKey,
+    public vars?: TranslationVars,
   ) {
-    super(message);
+    super(t(DEFAULT_LOCALE, key, vars));
+  }
+
+  describe(locale: Locale | string | null | undefined): string {
+    return t(locale, this.key, this.vars);
   }
 }
 
@@ -76,20 +89,20 @@ function authorizationErrorRedirect(
 }
 
 async function validatedClient(request: OAuthRequest) {
-  if (!request.clientId) throw new OAuthError(400, 'invalid_request', 'client_id é obrigatório.');
+  if (!request.clientId) throw new OAuthError(400, 'invalid_request', 'errors.mcp.clientIdRequired');
   if (!isAllowedRedirectUri(request.redirectUri)) {
-    throw new OAuthError(400, 'invalid_request', 'redirect_uri inválido.');
+    throw new OAuthError(400, 'invalid_request', 'errors.mcp.invalidRedirectUri');
   }
   const client = await resolveOAuthClient(request.clientId);
-  if (!client) throw new OAuthError(400, 'invalid_client', 'Cliente OAuth desconhecido.');
+  if (!client) throw new OAuthError(400, 'invalid_client', 'errors.mcp.unknownClient');
   if (!client.redirectUris.includes(request.redirectUri)) {
-    throw new OAuthError(400, 'invalid_request', 'redirect_uri não autorizado para este cliente.');
+    throw new OAuthError(400, 'invalid_request', 'errors.mcp.redirectUriNotAllowed');
   }
   if (request.codeChallengeMethod !== 'S256' || request.codeChallenge.length < 43) {
-    throw new OAuthError(400, 'invalid_request', 'PKCE S256 é obrigatório.');
+    throw new OAuthError(400, 'invalid_request', 'errors.mcp.pkceRequired');
   }
   if (request.scope.split(' ').some((scope) => scope && scope !== MCP_SCOPE)) {
-    throw new OAuthError(400, 'invalid_scope', 'O único escopo disponível é tasks.');
+    throw new OAuthError(400, 'invalid_scope', 'errors.mcp.invalidScope');
   }
   return client;
 }
@@ -97,6 +110,7 @@ async function validatedClient(request: OAuthRequest) {
 export async function beginAuthorization(
   request: OAuthRequest,
   issuer: string,
+  locale?: Locale | string | null,
 ): Promise<{ redirectTo: string }> {
   try {
     const client = await validatedClient(request);
@@ -121,7 +135,7 @@ export async function beginAuthorization(
             issuer,
             request.state,
             error.code,
-            error.message,
+            error.describe(locale),
           ),
         };
       }
@@ -168,7 +182,7 @@ async function assertSubscribed(userId: string, email: string, name: string): Pr
     );
   });
   if (status >= 400) {
-    throw new OAuthError(403, 'access_denied', 'É preciso uma assinatura ativa para conectar um assistente.');
+    throw new OAuthError(403, 'access_denied', 'errors.mcp.subscriptionRequired');
   }
 }
 
@@ -178,7 +192,7 @@ export async function approveAuthorization(
   issuer: string,
 ): Promise<{ redirectTo: string }> {
   const account = await getAccount(userId);
-  if (!account) throw new OAuthError(401, 'access_denied', 'Conta não encontrada.');
+  if (!account) throw new OAuthError(401, 'access_denied', 'errors.mcp.accountNotFound');
   await assertSubscribed(account.id, account.email, account.name);
   const client = await validatedClient(request);
   const code = randomToken('jarvi_oac');
@@ -202,10 +216,11 @@ export async function approveAuthorization(
 export async function denyAuthorization(
   request: OAuthRequest,
   issuer: string,
+  locale?: Locale | string | null,
 ): Promise<{ redirectTo: string }> {
   const client = await resolveOAuthClient(request.clientId);
   if (!client || !isAllowedRedirectUri(request.redirectUri) || !client.redirectUris.includes(request.redirectUri)) {
-    throw new OAuthError(400, 'invalid_request', 'redirect_uri inválido.');
+    throw new OAuthError(400, 'invalid_request', 'errors.mcp.invalidRedirectUri');
   }
   return {
     redirectTo: authorizationErrorRedirect(
@@ -213,7 +228,7 @@ export async function denyAuthorization(
       issuer,
       request.state,
       'access_denied',
-      'A pessoa recusou o acesso.',
+      t(locale, 'errors.mcp.accessDenied'),
     ),
   };
 }
@@ -274,13 +289,13 @@ export async function exchangeToken(body: Record<string, unknown>): Promise<Issu
     const resource = asString(body.resource).trim();
     const stored = await consumeAuthCode(code);
     if (!stored || stored.client_id !== clientId || stored.redirect_uri !== redirectUri) {
-      throw new OAuthError(400, 'invalid_grant', 'Código de autorização inválido.');
+      throw new OAuthError(400, 'invalid_grant', 'errors.mcp.invalidAuthCode');
     }
     if (!verifyPkce(verifier, stored.code_challenge)) {
-      throw new OAuthError(400, 'invalid_grant', 'code_verifier não confere.');
+      throw new OAuthError(400, 'invalid_grant', 'errors.mcp.codeVerifierMismatch');
     }
     if (resource && stored.resource && resource !== stored.resource) {
-      throw new OAuthError(400, 'invalid_target', 'resource não confere com a autorização.');
+      throw new OAuthError(400, 'invalid_target', 'errors.mcp.resourceMismatch');
     }
     return issuePair({
       userId: stored.user_id,
@@ -292,7 +307,7 @@ export async function exchangeToken(body: Record<string, unknown>): Promise<Issu
     const refreshToken = asString(body.refresh_token);
     const stored = await findCredential(refreshToken);
     if (!stored || stored.kind !== 'refresh' || stored.client_id !== clientId) {
-      throw new OAuthError(400, 'invalid_grant', 'Refresh token inválido.');
+      throw new OAuthError(400, 'invalid_grant', 'errors.mcp.invalidRefreshToken');
     }
     await revokeCredentialByHash(refreshToken);
     return issuePair({
@@ -301,7 +316,7 @@ export async function exchangeToken(body: Record<string, unknown>): Promise<Issu
       resource: stored.resource,
     });
   }
-  throw new OAuthError(400, 'unsupported_grant_type', 'Grant não suportado.');
+  throw new OAuthError(400, 'unsupported_grant_type', 'errors.mcp.unsupportedGrant');
 }
 
 export async function registerDynamicClient(body: Record<string, unknown>) {
@@ -321,7 +336,7 @@ export async function registerDynamicClient(body: Record<string, unknown>) {
     };
   } catch (error) {
     const code = error instanceof Error ? error.message : 'invalid_client_metadata';
-    throw new OAuthError(400, code, 'Não foi possível registrar o cliente.');
+    throw new OAuthError(400, code, 'errors.mcp.registerFailed');
   }
 }
 
@@ -339,20 +354,20 @@ export async function authenticateMcpBearer(
   resource: string,
 ): Promise<McpPrincipal> {
   if (!token.startsWith('jarvi_oat_') && !token.startsWith('jarvi_mcp_')) {
-    throw new OAuthError(401, 'invalid_token', 'Token inválido.');
+    throw new OAuthError(401, 'invalid_token', 'errors.mcp.invalidToken');
   }
   const credential = await findCredential(token);
   if (!credential || (credential.kind !== 'access' && credential.kind !== 'personal')) {
-    throw new OAuthError(401, 'invalid_token', 'Token inválido.');
+    throw new OAuthError(401, 'invalid_token', 'errors.mcp.invalidToken');
   }
   if (!credential.scopes.split(' ').includes(MCP_SCOPE)) {
-    throw new OAuthError(403, 'insufficient_scope', 'Escopo insuficiente.');
+    throw new OAuthError(403, 'insufficient_scope', 'errors.mcp.insufficientScope');
   }
   if (!resourcesMatch(credential.resource, resource)) {
-    throw new OAuthError(401, 'invalid_token', 'Token emitido para outro recurso.');
+    throw new OAuthError(401, 'invalid_token', 'errors.mcp.tokenWrongResource');
   }
   const account = await getAccount(credential.user_id);
-  if (!account) throw new OAuthError(401, 'invalid_token', 'Conta não encontrada.');
+  if (!account) throw new OAuthError(401, 'invalid_token', 'errors.mcp.accountNotFound');
   await assertSubscribed(account.id, account.email, account.name);
   return {
     userId: account.id,
@@ -394,11 +409,13 @@ export function protectedResourceMetadata(base: string) {
 
 export async function createPersonalToken(userId: string, name: string): Promise<{ token: string; id: string }> {
   const account = await getAccount(userId);
-  if (!account) throw new OAuthError(401, 'invalid_token', 'Conta não encontrada.');
+  if (!account) throw new OAuthError(401, 'invalid_token', 'errors.mcp.accountNotFound');
   await assertSubscribed(account.id, account.email, account.name);
   const existing = await countPersonalTokens(userId);
   if (existing >= PERSONAL_TOKEN_LIMIT) {
-    throw new OAuthError(400, 'invalid_request', 'Limite de 10 chaves atingido.');
+    throw new OAuthError(400, 'invalid_request', 'errors.mcp.tokenLimit', {
+      max: PERSONAL_TOKEN_LIMIT,
+    });
   }
   const token = randomToken('jarvi_mcp');
   const created = await insertCredential({
@@ -408,13 +425,17 @@ export async function createPersonalToken(userId: string, name: string): Promise
     userId,
     scopes: MCP_SCOPE,
     resource: null,
-    name: name.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 60) || 'Chave',
+    name: name.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 60) || DEFAULT_TOKEN_NAME,
     expiresAt: null,
   });
   return { token, id: created.id };
 }
 
-export async function personalTokenStatus(userId: string, base: string): Promise<{
+export async function personalTokenStatus(
+  userId: string,
+  base: string,
+  locale?: Locale | string | null,
+): Promise<{
   mcpUrl: string;
   tokens: Array<{ id: string; name: string; createdAt: string }>;
   clients: ConnectedClient[];
@@ -427,7 +448,10 @@ export async function personalTokenStatus(userId: string, base: string): Promise
     mcpUrl: mcpResourceUrl(base),
     tokens: tokens.map((token) => ({
       id: token.id,
-      name: token.name || 'Chave',
+      // 'Chave' is what createPersonalToken stores for an unnamed key.
+      name: !token.name || token.name === DEFAULT_TOKEN_NAME
+        ? t(locale, 'common.mcp.defaultTokenName')
+        : token.name,
       createdAt: token.created_at,
     })),
     clients,

@@ -18,40 +18,34 @@
  * confirmation and never count as "a write happened" for the claim gate.
  */
 
-import { CREATION_CLAIM_REGEX, UPDATE_CLAIM_REGEX } from './guardrails';
+import { t, tDynamic, hasTranslation } from '../../../i18n';
+import {
+  CREATION_CLAIM_REGEX,
+  CREATION_CLAIM_REGEX_EN,
+  UPDATE_CLAIM_REGEX,
+  UPDATE_CLAIM_REGEX_EN,
+} from './guardrails';
+import { clockLabel } from './clock';
+import { joinItems, resolveAgentLocale, type Locale } from './locale';
 import { formatDueDateLabel } from './time';
+import { withoutPlaceholderName } from '../../../utils/placeholderName';
 import type { AgentOperation, AgentOperationEntity, ChannelProfile } from './types';
 
 // ---------------------------------------------------------------------------
 // Vocabulary
 // ---------------------------------------------------------------------------
 
-const PRIORITY_LABELS: Record<string, string> = {
-  high: 'alta',
-  medium: 'média',
-  low: 'baixa',
-};
+// Labels live in the `agent.confirm` catalog (i18n/locales/<locale>/agent.ts).
 
-const FIELD_LABELS: Record<string, string> = {
-  title: 'título',
-  description: 'descrição',
-  due_date: 'prazo',
-  time: 'horário',
-  priority: 'prioridade',
-  category: 'categoria',
-  recurrence_type: 'recorrência',
-  recurrence_config: 'recorrência',
-  recurrence_until: 'recorrência',
-  reminders: 'lembretes',
-  task_id: 'tarefa',
-  list_id: 'lista',
-  category_id: 'categoria',
-  name: 'nome',
-};
+function priorityLabel(priority: string, locale: Locale): string {
+  const key = `agent.confirm.priorities.${priority}`;
+  return hasTranslation(key) ? tDynamic(locale, key) : priority;
+}
 
-export function fieldLabel(path: string): string {
+export function fieldLabel(path: string, locale: Locale = 'pt-BR'): string {
   const root = path.split(/[.[]/)[0];
-  return FIELD_LABELS[root] ?? root;
+  const key = `agent.confirm.fields.${root}`;
+  return hasTranslation(key) ? tDynamic(locale, key) : root;
 }
 
 const WRITE_TASK_TOOLS = new Set(['create_task', 'update_task', 'complete_task', 'delete_task']);
@@ -68,28 +62,29 @@ export function isWriteTool(tool: string): boolean {
   );
 }
 
-/** "20:00" → "20h", "07:30" → "7h30". */
-function clockLabel(time: string): string {
-  const m = time.match(/^(\d{1,2}):(\d{2})/);
-  if (!m) return time;
-  const hour = String(Number(m[1]));
-  return m[2] === '00' ? `${hour}h` : `${hour}h${m[2]}`;
-}
-
 /**
  * One sentence for a notification-settings change. Same on both surfaces —
  * the settings page mirrors it, so the person recognises the wording.
  */
-function notificationSentence(op: AgentOperation): string {
-  const name = op.entity?.title ?? 'a notificação';
+function notificationSentence(op: AgentOperation, locale: Locale): string {
+  const id = op.entity?.id;
+  // The name is resolved from the stable id so it follows the reader's language.
+  const name =
+    id === 'weekly_planning' || id === 'daily_summary'
+      ? t(locale, id === 'weekly_planning' ? 'agent.notifications.weekly_planning' : 'agent.notifications.daily_summary')
+      : (op.entity?.title ?? t(locale, 'agent.confirm.notification.fallbackName'));
   const enabled = op.persisted?.enabled;
-  const time = typeof op.persisted?.time === 'string' ? clockLabel(op.persisted.time) : null;
-  const isWeekly = op.entity?.id === 'weekly_planning';
-  const when = isWeekly ? 'aos domingos' : 'todo dia';
+  const time = typeof op.persisted?.time === 'string' ? clockLabel(op.persisted.time, locale) : null;
+  const isWeekly = id === 'weekly_planning';
 
-  if (enabled === false) return `Pronto, desliguei o ${name}. Se quiser voltar a receber, é só me falar.`;
-  if (time) return `Pronto, o ${name} agora chega ${when} às ${time}.`;
-  return `Pronto, o ${name} está ligado de novo.`;
+  if (enabled === false) return t(locale, 'agent.confirm.notification.off', { name });
+  if (time) {
+    return t(locale, isWeekly ? 'agent.confirm.notification.timeWeekly' : 'agent.confirm.notification.timeDaily', {
+      name,
+      time,
+    });
+  }
+  return t(locale, 'agent.confirm.notification.on', { name });
 }
 
 /** Tools whose outcome the user must be told about (memory stays silent by design). */
@@ -103,10 +98,10 @@ function isUserVisibleWrite(op: AgentOperation): boolean {
 
 type Surface = 'plain' | 'markdown';
 
-function quote(title: string | undefined, surface: Surface): string {
-  const t = (title ?? '').trim();
-  if (!t) return 'a tarefa';
-  return surface === 'plain' ? `*${t}*` : `"${t}"`;
+function quote(title: string | undefined, surface: Surface, locale: Locale = 'pt-BR'): string {
+  const text = (title ?? '').trim();
+  if (!text) return t(locale, 'agent.confirm.theTask');
+  return surface === 'plain' ? `*${text}*` : `"${text}"`;
 }
 
 /**
@@ -116,9 +111,13 @@ function quote(title: string | undefined, surface: Surface): string {
  */
 export const TASK_REF_REGEX = /\{\{task:([^|}]*)\|([^}]*)\}\}/g;
 
-export function taskRef(entity: AgentOperationEntity | undefined, surface: Surface): string {
+export function taskRef(
+  entity: AgentOperationEntity | undefined,
+  surface: Surface,
+  locale: Locale = 'pt-BR',
+): string {
   const title = (entity?.title ?? '').trim();
-  if (surface !== 'markdown' || !entity?.id || !title) return quote(title, surface);
+  if (surface !== 'markdown' || !entity?.id || !title) return quote(title, surface, locale);
   return `{{task:${entity.id}|${title.replace(/[|}]/g, ' ')}}}`;
 }
 
@@ -225,89 +224,142 @@ function unmaskRefPipes(text: string): string {
   return text.split(REF_PIPE_MASK).join('|');
 }
 
-function greeting(preferredName: string | undefined): string {
-  const name = (preferredName ?? '').trim();
-  return name ? `Pronto, ${name}!` : 'Pronto!';
+function greeting(preferredName: string | undefined, locale: Locale): string {
+  const name = withoutPlaceholderName((preferredName ?? '').trim(), locale);
+  return name ? t(locale, 'agent.confirm.greeting', { name }) : t(locale, 'agent.confirm.greetingNoName');
 }
 
-function describeChanges(op: AgentOperation): string[] {
+/** One change phrase; `kind` lets callers branch without parsing the text. */
+interface ChangePart {
+  kind: 'schedule' | 'priority' | 'category' | 'title' | 'description' | 'recurrence' | 'reminders';
+  /** Reminders only: how many are saved now (0 = removed). */
+  count?: number;
+  text: string;
+}
+
+function describeChanges(op: AgentOperation, locale: Locale): ChangePart[] {
   const changes = op.persisted ?? {};
-  const parts: string[] = [];
+  const parts: ChangePart[] = [];
   const has = (k: string) => Object.prototype.hasOwnProperty.call(changes, k);
+  const c = (key: Parameters<typeof t>[1], vars?: Record<string, string | number>) => t(locale, key, vars);
 
   if (has('due_date') || has('time')) {
     const due = has('due_date') ? (changes.due_date as string | null) : undefined;
     const time = has('time') ? (changes.time as string | null) : undefined;
-    if (due === null && time === null) parts.push('prazo e horário removidos');
-    else if (due === null) parts.push('prazo removido');
+    let text: string | null = null;
+    if (due === null && time === null) text = c('agent.confirm.changes.dueAndTimeRemoved');
+    else if (due === null) text = c('agent.confirm.changes.dueRemoved');
     else if (due !== undefined) {
       const label =
-        (changes.due_label as string | undefined) ?? formatDueDateLabel(due, time ?? null);
-      parts.push(label ? `prazo ${label}` : 'prazo');
-    } else if (time === null) parts.push('horário removido');
-    else if (time !== undefined) parts.push(`horário ${time}`);
+        (changes.due_label as string | undefined) ?? formatDueDateLabel(due, time ?? null, locale);
+      text = label ? c('agent.confirm.changes.dueWithLabel', { label }) : c('agent.confirm.changes.due');
+    } else if (time === null) text = c('agent.confirm.changes.timeRemoved');
+    else if (time !== undefined) {
+      // pt-BR keeps the stored "HH:MM" as it always showed; en-US reads "3pm".
+      const shown = locale === 'en-US' && time ? clockLabel(time, locale) : time;
+      text = c('agent.confirm.changes.time', { time: shown });
+    }
+    if (text) parts.push({ kind: 'schedule', text });
   }
   if (has('priority')) {
     const p = changes.priority as string | null;
-    parts.push(p ? `prioridade ${PRIORITY_LABELS[p] ?? p}` : 'prioridade removida');
+    parts.push({
+      kind: 'priority',
+      text: p
+        ? c('agent.confirm.changes.priority', { priority: priorityLabel(p, locale) })
+        : c('agent.confirm.changes.priorityRemoved'),
+    });
   }
   if (has('category')) {
-    const c = changes.category as string | null;
-    parts.push(c ? `categoria ${c}` : 'categoria removida');
+    const cat = changes.category as string | null;
+    parts.push({
+      kind: 'category',
+      text: cat ? c('agent.confirm.changes.category', { category: cat }) : c('agent.confirm.changes.categoryRemoved'),
+    });
   }
-  if (has('title')) parts.push('título');
-  if (has('description')) parts.push(changes.description === null ? 'descrição removida' : 'descrição');
+  if (has('title')) parts.push({ kind: 'title', text: c('agent.confirm.changes.title') });
+  if (has('description')) {
+    parts.push({
+      kind: 'description',
+      text:
+        changes.description === null
+          ? c('agent.confirm.changes.descriptionRemoved')
+          : c('agent.confirm.changes.description'),
+    });
+  }
   if (has('recurrence_type')) {
-    parts.push(changes.recurrence_type === 'none' ? 'recorrência removida' : 'recorrência');
+    parts.push({
+      kind: 'recurrence',
+      text:
+        changes.recurrence_type === 'none'
+          ? c('agent.confirm.changes.recurrenceRemoved')
+          : c('agent.confirm.changes.recurrence'),
+    });
   } else if (has('recurrence_config') || has('recurrence_until')) {
-    parts.push('recorrência');
+    parts.push({ kind: 'recurrence', text: c('agent.confirm.changes.recurrence') });
   }
   if (has('reminders')) {
     const n = Number(
       changes.reminders_count ?? (Array.isArray(changes.reminders) ? changes.reminders.length : 0),
     );
-    if (n === 0) parts.push('lembretes removidos');
-    else parts.push(n === 1 ? 'lembrete' : `${n} lembretes`);
+    parts.push({
+      kind: 'reminders',
+      count: n,
+      text: n === 0 ? c('agent.confirm.changes.remindersRemoved') : c('agent.confirm.changes.reminders', { count: n }),
+    });
   }
   return parts;
 }
 
-function failureSentence(op: AgentOperation, surface: Surface): string {
-  const verb: Record<string, string> = {
-    create_task: 'criar a tarefa',
-    update_task: `atualizar ${quote(op.entity?.title, surface)}`,
-    complete_task: `concluir ${quote(op.entity?.title, surface)}`,
-    delete_task: `excluir ${quote(op.entity?.title, surface)}`,
-    create_category: 'criar a categoria',
-    update_category: 'atualizar a categoria',
-    delete_category: 'excluir a categoria',
-  };
-  const what = verb[op.tool] ?? 'fazer isso';
+const FAILURE_VERB_KEYS = new Set([
+  'create_task',
+  'update_task',
+  'complete_task',
+  'delete_task',
+  'create_category',
+  'update_category',
+  'delete_category',
+]);
+
+function failureSentence(op: AgentOperation, surface: Surface, locale: Locale): string {
+  const what = FAILURE_VERB_KEYS.has(op.tool)
+    ? tDynamic(locale, `agent.confirm.failure.verbs.${op.tool}`, {
+        title: quote(op.entity?.title, surface, locale),
+      })
+    : t(locale, 'agent.confirm.failure.verbs.default');
   const code = op.error?.code;
 
   if (code === 'not_found') {
     if (op.tool.endsWith('_task')) {
-      const action: Record<string, string> = {
-        update_task: 'atualizar',
-        complete_task: 'concluir',
-        delete_task: 'excluir',
-      };
-      return `Não encontrei a tarefa para ${action[op.tool] ?? 'alterar'}.`;
+      const action = ['update_task', 'complete_task', 'delete_task'].includes(op.tool)
+        ? tDynamic(locale, `agent.confirm.failure.actions.${op.tool}`)
+        : t(locale, 'agent.confirm.failure.actions.default');
+      return t(locale, 'agent.confirm.failure.notFoundTask', { action });
     }
-    if (op.tool.endsWith('_category')) return 'Não encontrei essa categoria.';
-    return 'Não encontrei esse item.';
+    if (op.tool.endsWith('_category')) return t(locale, 'agent.confirm.failure.notFoundCategory');
+    return t(locale, 'agent.confirm.failure.notFoundItem');
   }
   if (code === 'invalid_arguments') {
     const fields = (op.notes ?? [])
       .filter((n) => n.startsWith('invalid:'))
-      .map((n) => fieldLabel(n.slice('invalid:'.length)));
+      .map((n) => fieldLabel(n.slice('invalid:'.length), locale));
     const unique = Array.from(new Set(fields));
     return unique.length
-      ? `Não consegui ${what}: dados inválidos em ${unique.join(', ')}.`
-      : `Não consegui ${what}: dados inválidos.`;
+      ? t(locale, 'agent.confirm.failure.invalidFields', { what, fields: joinItems(unique, locale) })
+      : t(locale, 'agent.confirm.failure.invalid', { what });
   }
   const detail = op.error?.message?.trim();
-  return detail ? `Não consegui ${what}: ${detail.replace(/\.$/, '')}.` : `Não consegui ${what}.`;
+  return detail
+    ? t(locale, 'agent.confirm.failure.withDetail', { what, detail: detail.replace(/\.$/, '') })
+    : t(locale, 'agent.confirm.failure.plain', { what });
+}
+
+/** pt-BR: "prazo X, prioridade alta" (comma join, as always); en-US: Intl list. */
+function joinChangeParts(parts: ChangePart[], locale: Locale): string {
+  return joinItems(
+    parts.map((p) => p.text),
+    locale,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -321,6 +373,8 @@ function failureSentence(op: AgentOperation, surface: Surface): string {
 export interface ConfirmationOptions {
   /** First name for the web greeting ("Pronto, Doug!"). */
   preferredName?: string;
+  /** Language of the confirmation (pt-BR when omitted). */
+  locale?: Locale;
 }
 
 export function buildConfirmation(
@@ -329,6 +383,7 @@ export function buildConfirmation(
   options: ConfirmationOptions = {},
 ): string | null {
   const surface: Surface = profile.outputFormat;
+  const locale = resolveAgentLocale(options.locale);
   const ops = operations.filter(isUserVisibleWrite);
   if (ops.length === 0) return null;
 
@@ -342,6 +397,8 @@ export function buildConfirmation(
   const failures = ops.filter((o) => !o.success);
 
   const lines: string[] = [];
+  const q = (title: string | undefined) => quote(title, surface, locale);
+  const changeText = (op: AgentOperation) => joinChangeParts(describeChanges(op, locale), locale);
 
   // ── Tasks: creation ────────────────────────────────────────────────────
   // WhatsApp has no task UI, so the backend echoes title + date. The web
@@ -351,119 +408,131 @@ export function buildConfirmation(
   if (surface === 'plain') {
     if (created.length === 1) {
       const op = created[0];
-      lines.push(`Salvo! Tarefa ${quote(op.entity?.title, surface)} criada! 🗓️`);
+      lines.push(t(locale, 'agent.confirm.createdPlain', { title: q(op.entity?.title) }));
       const dueLabel = op.persisted?.due_label as string | null | undefined;
       if (dueLabel) lines.push(dueLabel);
     } else if (created.length > 1) {
-      lines.push(`Salvo! ${created.length} tarefas criadas! 🗓️`);
+      lines.push(t(locale, 'agent.confirm.createdPlainMany', { count: created.length }));
       for (const op of created) {
         const dueLabel = op.persisted?.due_label as string | null | undefined;
-        lines.push(`${quote(op.entity?.title, surface)}${dueLabel ? ` | ${dueLabel}` : ''}`);
+        lines.push(`${q(op.entity?.title)}${dueLabel ? ` | ${dueLabel}` : ''}`);
       }
     }
   } else if (created.length === 1) {
-    lines.push(`${greeting(options.preferredName)} Criei ${taskRef(created[0].entity, surface)}.`);
+    lines.push(
+      t(locale, 'agent.confirm.createdWeb', {
+        greeting: greeting(options.preferredName, locale),
+        task: taskRef(created[0].entity, surface, locale),
+      }),
+    );
   } else if (created.length > 1) {
     lines.push(
-      `${greeting(options.preferredName)} Criei ${created.length} tarefas: ${created
-        .map((op) => taskRef(op.entity, surface))
-        .join(', ')}.`,
+      t(locale, 'agent.confirm.createdWebMany', {
+        greeting: greeting(options.preferredName, locale),
+        count: created.length,
+        tasks: joinItems(
+          created.map((op) => taskRef(op.entity, surface, locale)),
+          locale,
+        ),
+      }),
     );
   }
   for (const op of duplicates) {
     lines.push(
       surface === 'plain'
-        ? `${quote(op.entity?.title, surface)} já está na sua lista.`
-        : 'Essa tarefa já existe na sua lista.',
+        ? t(locale, 'agent.confirm.duplicatePlain', { title: q(op.entity?.title) })
+        : t(locale, 'agent.confirm.duplicateWeb'),
     );
   }
 
   // ── Tasks: updates ─────────────────────────────────────────────────────
   if (updated.length === 1) {
     const op = updated[0];
-    const changes = describeChanges(op);
+    const parts = describeChanges(op, locale);
     if (surface === 'plain') {
       lines.push(
-        changes.length
-          ? `Atualizei ${quote(op.entity?.title, surface)}: ${changes.join(', ')}.`
-          : `Atualizei ${quote(op.entity?.title, surface)}.`,
+        parts.length
+          ? t(locale, 'agent.confirm.updatedPlainWithChanges', {
+              title: q(op.entity?.title),
+              changes: joinChangeParts(parts, locale),
+            })
+          : t(locale, 'agent.confirm.updatedPlain', { title: q(op.entity?.title) }),
       );
-    } else if (changes.length === 1 && /lembrete/.test(changes[0])) {
+    } else if (parts.length === 1 && parts[0].kind === 'reminders') {
       // A reminder is not visible on the task card the way a prazo is — say it.
+      const n = parts[0].count ?? 0;
       lines.push(
-        changes[0] === 'lembretes removidos'
-          ? 'Pronto, lembretes removidos.'
-          : changes[0] === 'lembrete'
-            ? 'Pronto, lembrete salvo.'
-            : 'Pronto, lembretes salvos.',
+        n === 0
+          ? t(locale, 'agent.confirm.remindersRemovedWeb')
+          : n === 1
+            ? t(locale, 'agent.confirm.reminderSavedWeb')
+            : t(locale, 'agent.confirm.remindersSavedWeb'),
       );
     } else {
-      lines.push('Pronto, atualizei a tarefa.');
+      lines.push(t(locale, 'agent.confirm.updatedWeb'));
     }
   } else if (updated.length > 1) {
     if (surface === 'plain') {
-      lines.push(`Atualizei ${updated.length} tarefas:`);
+      lines.push(t(locale, 'agent.confirm.updatedPlainMany', { count: updated.length }));
       for (const op of updated) {
-        const changes = describeChanges(op);
-        lines.push(
-          `${quote(op.entity?.title, surface)}${changes.length ? `: ${changes.join(', ')}` : ''}`,
-        );
+        const changes = changeText(op);
+        lines.push(`${q(op.entity?.title)}${changes ? `: ${changes}` : ''}`);
       }
     } else {
       // The web UI collapses multiple update cards into a count with no
       // titles — naming them here is the only way the user knows which ones.
       lines.push(
-        `Pronto! Atualizei ${updated.length} tarefas: ${updated
-          .map((op) => quote(op.entity?.title, surface))
-          .join(', ')}.`,
+        t(locale, 'agent.confirm.updatedWebMany', {
+          count: updated.length,
+          titles: joinItems(
+            updated.map((op) => q(op.entity?.title)),
+            locale,
+          ),
+        }),
       );
     }
   }
   for (const op of unchanged) {
     lines.push(
       surface === 'plain'
-        ? `Nada foi alterado em ${quote(op.entity?.title, surface)}.`
-        : 'Nada foi alterado na tarefa.',
+        ? t(locale, 'agent.confirm.unchangedPlain', { title: q(op.entity?.title) })
+        : t(locale, 'agent.confirm.unchangedWeb'),
     );
   }
 
   // ── Tasks: completion / deletion ───────────────────────────────────────
+  const plainTitle = (op: AgentOperation) =>
+    (op.entity?.title ?? t(locale, 'agent.confirm.taskFallback')).trim();
   if (completed.length > 0) {
     if (surface === 'plain') {
-      for (const op of completed) lines.push(`${(op.entity?.title ?? 'Tarefa').trim()} concluída.`);
+      for (const op of completed) lines.push(t(locale, 'agent.confirm.completedPlain', { title: plainTitle(op) }));
     } else {
-      lines.push(
-        completed.length === 1
-          ? 'Pronto! Tarefa concluída.'
-          : `Pronto! ${completed.length} tarefas concluídas.`,
-      );
+      lines.push(t(locale, 'agent.confirm.completedWeb', { count: completed.length }));
     }
   }
   if (deleted.length > 0) {
     if (surface === 'plain') {
-      for (const op of deleted) lines.push(`${(op.entity?.title ?? 'Tarefa').trim()} excluída.`);
+      for (const op of deleted) lines.push(t(locale, 'agent.confirm.deletedPlain', { title: plainTitle(op) }));
     } else {
-      lines.push(
-        deleted.length === 1 ? 'Tarefa excluída.' : `${deleted.length} tarefas excluídas.`,
-      );
+      lines.push(t(locale, 'agent.confirm.deletedWeb', { count: deleted.length }));
     }
   }
 
   // ── Categories (web) ───────────────────────────────────────────────────
   for (const op of ops.filter((o) => o.success && WRITE_CATEGORY_TOOLS.has(o.tool))) {
     const name = op.entity?.title ? `"${op.entity.title}"` : '';
-    if (op.tool === 'create_category') lines.push(`Categoria ${name} criada.`.replace('  ', ' '));
-    else if (op.tool === 'update_category') lines.push(`Categoria ${name} atualizada.`.replace('  ', ' '));
-    else lines.push('Categoria excluída.');
+    if (op.tool === 'create_category') lines.push(t(locale, 'agent.confirm.categoryCreated', { name }).replace('  ', ' '));
+    else if (op.tool === 'update_category') lines.push(t(locale, 'agent.confirm.categoryUpdated', { name }).replace('  ', ' '));
+    else lines.push(t(locale, 'agent.confirm.categoryDeleted'));
   }
 
   // ── Notification settings (Resumo do dia / Planejamento semanal) ───────
   for (const op of ops.filter((o) => o.success && WRITE_SETTINGS_TOOLS.has(o.tool))) {
-    lines.push(notificationSentence(op));
+    lines.push(notificationSentence(op, locale));
   }
 
   // ── Failures — always last, always explicit ────────────────────────────
-  for (const op of failures) lines.push(failureSentence(op, surface));
+  for (const op of failures) lines.push(failureSentence(op, surface, locale));
 
   return lines.length ? lines.join('\n') : null;
 }
@@ -523,6 +592,48 @@ const NEGATED_CLAIM_REGEX = new RegExp(
   'iu',
 );
 
+// ── English lexicon ───────────────────────────────────────────────────────
+// The gate recognises BOTH languages whatever the user's locale (the model can
+// answer in either). Only English-only words are used here, so Portuguese
+// sentences are judged exactly as before. Claims are first-person ("I added"),
+// passive/state restatements ("the reminder is set") or bare acks ("Done!") —
+// never a question or an offer about the future ("Want me to add it?").
+
+// Past forms that only read as "I did it" ("I added", "I've updated").
+const EN_PAST_CLAIM_VERBS =
+  'created|added|scheduled|noted|logged|saved|updated|changed|moved|adjusted|rescheduled|renamed|cleared|removed|marked|edited|fixed|switched|bumped|pushed|completed|finished|deleted|checked\\s+off|turned\\s+(?:on|off)';
+// Same spelling in the present ("Should I set a reminder?"): a claim only with
+// "I've / I have / I just / I already".
+const EN_AMBIGUOUS_CLAIM_VERBS = 'set(?:\\s+up)?|put';
+const EN_CLAIM_VERBS = `${EN_PAST_CLAIM_VERBS}|${EN_AMBIGUOUS_CLAIM_VERBS}`;
+// A sentence that opens with the bare verb ("Added it to your list.").
+const EN_BARE_START_VERBS =
+  'created|added|scheduled|saved|updated|rescheduled|completed|deleted|removed|moved|marked';
+
+// "I added…", "I've updated…", "I just set…", "Added it to your list."
+const EN_FIRST_PERSON_CLAIM_REGEX = new RegExp(
+  `(?:${NOT_LETTER_BEFORE}i(?:[’']ve|\\s+have)?\\s+(?:just\\s+|also\\s+|already\\s+|now\\s+|gone\\s+ahead\\s+and\\s+)?(?:${EN_PAST_CLAIM_VERBS})${NOT_LETTER_AFTER}|${NOT_LETTER_BEFORE}i(?:[’']ve|\\s+have|\\s+just|\\s+already)\\s+(?:just\\s+|also\\s+|already\\s+)?(?:${EN_AMBIGUOUS_CLAIM_VERBS})${NOT_LETTER_AFTER}|^\\W*(?:${EN_BARE_START_VERBS})${NOT_LETTER_AFTER})`,
+  'iu',
+);
+
+// "the task has been created", "the reminder is set", "it's on your list".
+const EN_PASSIVE_CLAIM_REGEX = new RegExp(
+  `${NOT_LETTER_BEFORE}(?:is|are|was|were|has\\s+been|have\\s+been|(?:it|that|this|everything)[’']s(?:\\s+been)?)\\s+(?:now\\s+|all\\s+)?(?:created|added|scheduled|set|saved|updated|changed|moved|rescheduled|completed|deleted|removed|marked(?:\\s+as)?\\s+(?:done|complete)|on\\s+your\\s+(?:list|radar))${NOT_LETTER_AFTER}`,
+  'iu',
+);
+
+const EN_ACK_ONLY_REGEX =
+  /^\W*(done|all\s+set|saved|got\s+it|perfect|noted|ok|okay|alright|all\s+right|sounds\s+good|you[’']re\s+all\s+set)\W*$/iu;
+
+const EN_ACK_PREFIX_REGEX =
+  /^\W*(done|all\s+set|saved|got\s+it|perfect|noted|ok|okay|alright|all\s+right|sounds\s+good|you[’']re\s+all\s+set)\s*[!.,…:]/iu;
+
+// "I haven't changed anything", "I couldn't find that task", "nothing was saved".
+const EN_NEGATED_CLAIM_REGEX = new RegExp(
+  `${NOT_LETTER_BEFORE}(?:not|never|nothing|cannot|can[’']?t|won[’']t|(?:have|has|did|could|was|were|is|are|do|does)n[’']t)\\s+(?:\\S+\\s+){0,2}?(?:${EN_CLAIM_VERBS}|found|find|been|made|make|create|add|change|update|save|set)${NOT_LETTER_AFTER}`,
+  'iu',
+);
+
 const CALENDAR_EMOJI_REGEX = /🗓️|🗓/u;
 
 // A bare schedule line ("Segunda-feira, 14/09 às 14h00", "Amanhã às 9h") is
@@ -530,6 +641,14 @@ const CALENDAR_EMOJI_REGEX = /🗓️|🗓/u;
 // Dropped only when a write happened — as an answer to "quando é X?" it stays.
 const DATE_LINE_REGEX =
   /^\W*(?:(?:segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo)(?:-feira)?|hoje|amanh[ãa]|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:[,\s]+(?:\d{1,2}\/\d{1,2}(?:\/\d{2,4})?|de\s+\p{L}+))?(?:[,\s]+(?:[àa]s\s+)?\d{1,2}(?:h|:)\d{0,2})?\W*$/iu;
+
+// English schedule lines: "Tue, Nov 4 at 3pm", "Tomorrow at 9am", "Nov 4", "11/04".
+const EN_WEEKDAY = '(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?\\.?';
+const EN_MONTH = '(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?';
+const EN_DATE_LINE_REGEX = new RegExp(
+  `^\\W*(?:(?:${EN_WEEKDAY}|today|tomorrow|tonight|\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?|${EN_MONTH}\\s+\\d{1,2}(?:st|nd|rd|th)?)(?:[,\\s]+(?:${EN_MONTH}\\s+\\d{1,2}(?:st|nd|rd|th)?|\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?))?(?:,?\\s+\\d{4})?(?:[,\\s]+(?:at\\s+)?\\d{1,2}(?::\\d{2})?\\s*(?:[ap]\\.?m\\.?)?)?)\\W*$`,
+  'iu',
+);
 
 export interface ClaimGateContext {
   /** Whether any user-visible write ran in this turn so far. */
@@ -563,6 +682,11 @@ export function gateContextFor(operations: AgentOperation[]): ClaimGateContext {
 const ECHO_NOISE_REGEX =
   /\d{1,2}(?::\d{2}|h\d{0,2})|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?|(?<![\p{L}\p{N}])(?:às|as|em|no|na|nos|nas|de|do|da|dos|das|o|a|os|as|para|pra|pro|com|e|ou|já|só|tarefa|prazo|hor[áa]rio|marcad[ao]|agendad[ao]|fica|ficou|está|esta)(?![\p{L}\p{N}])/giu;
 
+// English glue words and 12-hour times ("for 3pm", "on the list at 9:30 am").
+// Only words that are not Portuguese, so pt sentences are judged as before.
+const EN_ECHO_NOISE_REGEX =
+  /\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?|(?<![\p{L}\p{N}])(?:at|on|in|the|for|with|and|or|is|are|it|it[’']s|set|due|task|time|scheduled|now|all)(?![\p{L}\p{N}])/giu;
+
 /** True when the sentence is essentially the echoed value plus time/glue words. */
 function isBareEcho(sentence: string, echo: string): boolean {
   const lower = sentence.toLowerCase();
@@ -570,6 +694,7 @@ function isBareEcho(sentence: string, echo: string): boolean {
   if (idx === -1) return false;
   const residual = (lower.slice(0, idx) + ' ' + lower.slice(idx + echo.length))
     .replace(ECHO_NOISE_REGEX, ' ')
+    .replace(EN_ECHO_NOISE_REGEX, ' ')
     .replace(/[^\p{L}]/gu, '');
   return residual.length < 8;
 }
@@ -578,9 +703,9 @@ export function isClaimSentence(sentence: string, ctx: ClaimGateContext): boolea
   const s = sentence.trim();
   if (!s) return false;
   if (CALENDAR_EMOJI_REGEX.test(s)) return true;
-  if (NEGATED_CLAIM_REGEX.test(s)) return false;
+  if (NEGATED_CLAIM_REGEX.test(s) || EN_NEGATED_CLAIM_REGEX.test(s)) return false;
 
-  if (ACK_ONLY_REGEX.test(s)) return true;
+  if (ACK_ONLY_REGEX.test(s) || EN_ACK_ONLY_REGEX.test(s)) return true;
   if (
     CREATION_CLAIM_REGEX.test(s) ||
     UPDATE_CLAIM_REGEX.test(s) ||
@@ -588,14 +713,18 @@ export function isClaimSentence(sentence: string, ctx: ClaimGateContext): boolea
     UPDATE_CLAIM_WORDS.test(s) ||
     COMPLETION_CLAIM_REGEX.test(s) ||
     STATE_CLAIM_REGEX.test(s) ||
-    PASSIVE_CLAIM_REGEX.test(s)
+    PASSIVE_CLAIM_REGEX.test(s) ||
+    CREATION_CLAIM_REGEX_EN.test(s) ||
+    UPDATE_CLAIM_REGEX_EN.test(s) ||
+    EN_FIRST_PERSON_CLAIM_REGEX.test(s) ||
+    EN_PASSIVE_CLAIM_REGEX.test(s)
   ) {
     return true;
   }
-  if (ACK_PREFIX_REGEX.test(s)) return true;
+  if (ACK_PREFIX_REGEX.test(s) || EN_ACK_PREFIX_REGEX.test(s)) return true;
 
   if (ctx.hasWrites()) {
-    if (DATE_LINE_REGEX.test(s)) return true;
+    if (DATE_LINE_REGEX.test(s) || EN_DATE_LINE_REGEX.test(s)) return true;
     // An echo of what was persisted (title, due label) is only dropped when
     // the fragment says nothing else — "Quer que eu te lembre do Dentista na
     // véspera?" mentions the title and stays.
@@ -613,10 +742,16 @@ const IMPERATIVE_ASK_REGEX = new RegExp(
   'iu',
 );
 
+// English equivalents: "let me know which day", "tell me what time", "which day works".
+const EN_IMPERATIVE_ASK_REGEX = new RegExp(
+  `${NOT_LETTER_BEFORE}(?:(?:let\\s+me\\s+know|tell\\s+me|send\\s+me)\\s+(?:which|what|when)|which\\s+day|what\\s+day|when\\s+(?:would|works|is\\s+it|should|will)|(?:exact|specific)\\s+day)${NOT_LETTER_AFTER}`,
+  'iu',
+);
+
 /** The model must not ask when the backend already decided the next question. */
 export function isQuestionSentence(sentence: string): boolean {
   const s = sentence.trim();
-  return /\?\W*$/.test(s) || IMPERATIVE_ASK_REGEX.test(s);
+  return /\?\W*$/.test(s) || IMPERATIVE_ASK_REGEX.test(s) || EN_IMPERATIVE_ASK_REGEX.test(s);
 }
 
 function shouldDrop(sentence: string, ctx: ClaimGateContext): boolean {
@@ -738,4 +873,8 @@ export class SentenceGate {
 }
 
 /** Honest fallback when the model only claimed things that did not happen. */
-export const NOTHING_CHANGED_FALLBACK = 'Ainda não alterei nada. Quer que eu faça isso agora?';
+export const NOTHING_CHANGED_FALLBACK = t('pt-BR', 'agent.reply.nothingChanged');
+
+export function nothingChangedFallback(locale: Locale = 'pt-BR'): string {
+  return t(locale, 'agent.reply.nothingChanged');
+}

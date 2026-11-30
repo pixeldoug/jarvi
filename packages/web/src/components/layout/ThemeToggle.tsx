@@ -5,6 +5,7 @@
  */
 
 import { Sun, Moon } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import { useTheme } from '../../contexts/ThemeContext';
 
 // ============================================================================
@@ -26,6 +27,7 @@ export function ThemeToggle({
   showLabel = false,
   className = '',
 }: ThemeToggleProps) {
+  const { t } = useTranslation('layout');
   const { toggleTheme, isDark } = useTheme();
 
   // Classes de tamanho
@@ -56,7 +58,7 @@ export function ThemeToggle({
             : 'bg-white border-gray-300 text-gray-700 hover:bg-gray-50 focus:ring-gray-500'
           }
         `}
-        title={isDark ? 'Mudar para tema claro' : 'Mudar para tema escuro'}
+        title={isDark ? t('theme.switchToLight') : t('theme.switchToDark')}
       >
         {isDark ? (
           <Sun className={iconSizeClasses[size]} />
@@ -67,7 +69,7 @@ export function ThemeToggle({
       
       {showLabel && (
         <span className="ml-2 text-sm text-gray-600 dark:text-gray-400">
-          {isDark ? 'Tema escuro' : 'Tema claro'}
+          {isDark ? t('theme.darkTheme') : t('theme.lightTheme')}
         </span>
       )}
     </div>

@@ -1,6 +1,8 @@
 import { Request, Response } from 'express';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
 import { v4 as uuidv4 } from 'uuid';
+import { sendError } from '../i18n/http';
+import { t } from '../i18n';
 
 export const shareNote = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -9,17 +11,17 @@ export const shareNote = async (req: Request, res: Response): Promise<void> => {
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     if (!sharedWithUserId) {
-      res.status(400).json({ error: 'sharedWithUserId is required' });
+      sendError(res, req, 400, 'SHARE_USER_REQUIRED', 'errors.notes.shareUserRequired');
       return;
     }
 
     if (!['read', 'write'].includes(permission)) {
-      res.status(400).json({ error: 'Permission must be "read" or "write"' });
+      sendError(res, req, 400, 'INVALID_PERMISSION', 'errors.notes.invalidPermission');
       return;
     }
 
@@ -43,7 +45,7 @@ export const shareNote = async (req: Request, res: Response): Promise<void> => {
     }
 
     if (!note) {
-      res.status(404).json({ error: 'Note not found or unauthorized' });
+      sendError(res, req, 404, 'NOTE_NOT_FOUND', 'errors.notes.notFoundOrUnauthorized');
       return;
     }
 
@@ -64,7 +66,7 @@ export const shareNote = async (req: Request, res: Response): Promise<void> => {
     }
 
     if (!targetUser) {
-      res.status(404).json({ error: 'User not found' });
+      sendError(res, req, 404, 'USER_NOT_FOUND', 'errors.userNotFound');
       return;
     }
 
@@ -91,7 +93,7 @@ export const shareNote = async (req: Request, res: Response): Promise<void> => {
     }
 
     if (existingShare) {
-      res.status(409).json({ error: 'Note already shared with this user' });
+      sendError(res, req, 409, 'NOTE_ALREADY_SHARED', 'errors.notes.alreadyShared');
       return;
     }
 
@@ -121,7 +123,7 @@ export const shareNote = async (req: Request, res: Response): Promise<void> => {
     }
 
     res.status(201).json({
-      message: 'Note shared successfully',
+      message: t(req.locale, 'common.messages.notes.shared'),
       share: {
         id: shareId,
         noteId,
@@ -136,7 +138,7 @@ export const shareNote = async (req: Request, res: Response): Promise<void> => {
     });
   } catch (error) {
     console.error('Error sharing note:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -145,7 +147,7 @@ export const getSharedNotes = async (req: Request, res: Response): Promise<void>
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -194,7 +196,7 @@ export const getSharedNotes = async (req: Request, res: Response): Promise<void>
     res.json(sharedNotes);
   } catch (error) {
     console.error('Error fetching shared notes:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -204,7 +206,7 @@ export const getNoteShares = async (req: Request, res: Response): Promise<void> 
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -228,7 +230,7 @@ export const getNoteShares = async (req: Request, res: Response): Promise<void> 
     }
 
     if (!note) {
-      res.status(404).json({ error: 'Note not found or unauthorized' });
+      sendError(res, req, 404, 'NOTE_NOT_FOUND', 'errors.notes.notFoundOrUnauthorized');
       return;
     }
 
@@ -271,7 +273,7 @@ export const getNoteShares = async (req: Request, res: Response): Promise<void> 
     res.json(shares);
   } catch (error) {
     console.error('Error fetching note shares:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -282,12 +284,12 @@ export const updateSharePermission = async (req: Request, res: Response): Promis
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     if (!['read', 'write'].includes(permission)) {
-      res.status(400).json({ error: 'Permission must be "read" or "write"' });
+      sendError(res, req, 400, 'INVALID_PERMISSION', 'errors.notes.invalidPermission');
       return;
     }
 
@@ -311,7 +313,7 @@ export const updateSharePermission = async (req: Request, res: Response): Promis
     }
 
     if (!note) {
-      res.status(404).json({ error: 'Note not found or unauthorized' });
+      sendError(res, req, 404, 'NOTE_NOT_FOUND', 'errors.notes.notFoundOrUnauthorized');
       return;
     }
 
@@ -345,14 +347,14 @@ export const updateSharePermission = async (req: Request, res: Response): Promis
     }
 
     if (!updatedShare) {
-      res.status(404).json({ error: 'Share not found or unauthorized' });
+      sendError(res, req, 404, 'SHARE_NOT_FOUND', 'errors.notes.shareNotFound');
       return;
     }
 
-    res.json({ message: 'Share permission updated successfully', share: updatedShare });
+    res.json({ message: t(req.locale, 'common.messages.notes.sharePermissionUpdated'), share: updatedShare });
   } catch (error) {
     console.error('Error updating share permission:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -362,7 +364,7 @@ export const unshareNote = async (req: Request, res: Response): Promise<void> =>
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -386,7 +388,7 @@ export const unshareNote = async (req: Request, res: Response): Promise<void> =>
     }
 
     if (!note) {
-      res.status(404).json({ error: 'Note not found or unauthorized' });
+      sendError(res, req, 404, 'NOTE_NOT_FOUND', 'errors.notes.notFoundOrUnauthorized');
       return;
     }
 
@@ -421,14 +423,14 @@ export const unshareNote = async (req: Request, res: Response): Promise<void> =>
     }
 
     if (!deletedShare) {
-      res.status(404).json({ error: 'Share not found or unauthorized' });
+      sendError(res, req, 404, 'SHARE_NOT_FOUND', 'errors.notes.shareNotFound');
       return;
     }
 
-    res.json({ message: 'Note unshared successfully', deletedShare });
+    res.json({ message: t(req.locale, 'common.messages.notes.unshared'), deletedShare });
   } catch (error) {
     console.error('Error unsharing note:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -438,12 +440,12 @@ export const searchUsers = async (req: Request, res: Response): Promise<void> =>
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     if (!q || typeof q !== 'string') {
-      res.status(400).json({ error: 'Search query is required' });
+      sendError(res, req, 400, 'SEARCH_QUERY_REQUIRED', 'errors.notes.searchQueryRequired');
       return;
     }
 
@@ -483,6 +485,6 @@ export const searchUsers = async (req: Request, res: Response): Promise<void> =>
     res.json(users);
   } catch (error) {
     console.error('Error searching users:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };

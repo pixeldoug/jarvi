@@ -9,6 +9,7 @@
 
 import React from 'react';
 import { Check } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import styles from './TaskCheckbox.module.css';
 
 export interface TaskCheckboxProps {
@@ -16,7 +17,7 @@ export interface TaskCheckboxProps {
   checked: boolean;
   /** Change handler */
   onChange: () => void;
-  /** Accessible label */
+  /** Accessible label (default: taskDetails:checkbox.toggle) */
   ariaLabel?: string;
   /** Additional CSS classes */
   className?: string;
@@ -29,11 +30,12 @@ export interface TaskCheckboxProps {
 export function TaskCheckbox({
   checked,
   onChange,
-  ariaLabel = 'Toggle task completion',
+  ariaLabel,
   className = '',
   size = 'default',
   disabled = false,
 }: TaskCheckboxProps) {
+  const { t } = useTranslation('taskDetails');
   const checkboxClasses = [
     styles.checkbox,
     size === 'medium' && styles.medium,
@@ -62,7 +64,7 @@ export function TaskCheckbox({
       className={checkboxClasses}
       onClick={handleClick}
       onKeyDown={handleKeyDown}
-      aria-label={ariaLabel}
+      aria-label={ariaLabel ?? t('checkbox.toggle')}
       aria-checked={checked ? 'true' : 'false'}
       role="checkbox"
       disabled={disabled}

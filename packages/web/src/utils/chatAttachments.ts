@@ -108,8 +108,11 @@ function textToDoc(text: string): Record<string, unknown> {
 /**
  * Inline token the AI can place in a description to reference an attachment,
  * e.g. "divulgar a música mostrada em {{anexo}}" or "{{anexo:2}}" (1-based).
+ * `{{anexo}}` is a protocol token, not text: it stays the same in every
+ * language. `{{attachment}}` is accepted too, in case an English reply
+ * translates it.
  */
-const ATTACHMENT_TOKEN_RE = /\{\{\s*anexo(?:\s*:\s*(\d+))?\s*\}\}/gi;
+const ATTACHMENT_TOKEN_RE = /\{\{\s*(?:anexo|attachment)(?:\s*:\s*(\d+))?\s*\}\}/gi;
 
 function attachmentLabel(a: SerializedTaskAttachment): string {
   return `${a.name}${a.ext || ''}`;

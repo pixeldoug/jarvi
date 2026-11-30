@@ -1,0 +1,193 @@
+{
+  "page": {
+    "title": "Notas",
+    "backToNotes": "Voltar para notas",
+    "askPlaceholder": "Pergunte algo sobre esta nota…",
+    "loadError": "Não foi possível carregar a nota.",
+    "notFound": {
+      "title": "Nota não encontrada",
+      "description": "Ela pode ter sido excluída ou você não tem mais acesso."
+    },
+    "record": {
+      "notFound": "Nota não encontrada.",
+      "loading": "Carregando nota…",
+      "readOnly": "Você só tem acesso de leitura a esta nota."
+    },
+    "summary": {
+      "generate": "Gerar resumo",
+      "update": "Atualizar resumo"
+    },
+    "toast": {
+      "createFailed": "Não foi possível criar a nota.",
+      "deleted": "Nota excluída",
+      "deleteFailed": "Não foi possível excluir a nota."
+    }
+  },
+  "toast": {
+    "summaryReady": "Resumo pronto",
+    "view": "Ver"
+  },
+  "list": {
+    "groups": {
+      "pinned": "Fixadas",
+      "upcoming": "Próximas",
+      "today": "Hoje",
+      "yesterday": "Ontem",
+      "week": "Últimos 7 dias",
+      "older": "Mais antigas"
+    },
+    "loadError": "Não foi possível carregar suas notas.",
+    "empty": {
+      "title": "Nenhuma nota ainda",
+      "description": "Capture ideias, reuniões e conversas. Crie uma nota ou toque em Gravar."
+    },
+    "noContent": "Sem conteúdo"
+  },
+  "menu": {
+    "pin": "Fixar no topo",
+    "unpin": "Desafixar",
+    "delete": "Excluir nota"
+  },
+  "header": {
+    "titleLabel": "Título da nota"
+  },
+  "tabs": {
+    "ariaLabel": "Seções da nota",
+    "summary": "Resumo",
+    "notes": "Notas",
+    "transcript": "Transcrição"
+  },
+  "copyMenu": {
+    "summary": "Copiar resumo",
+    "notes": "Copiar notas",
+    "transcript": "Copiar transcrição"
+  },
+  "detail": {
+    "pinFailed": "Não foi possível fixar a nota.",
+    "unpinFailed": "Não foi possível desafixar a nota.",
+    "nothingToCopy": "Nada para copiar.",
+    "copyFailed": "Não foi possível copiar."
+  },
+  "date": {
+    "label": "Data",
+    "updateFailed": "Não foi possível alterar a data.",
+    "removeFailed": "Não foi possível remover a data."
+  },
+  "category": {
+    "label": "Categoria",
+    "updateFailed": "Não foi possível atualizar a categoria.",
+    "createFailed": "Não foi possível criar a categoria."
+  },
+  "notesTab": {
+    "placeholder": "Escreva suas notas… Digite / para ver os comandos"
+  },
+  "summary": {
+    "generating": "Gerando resumo…",
+    "empty": {
+      "title": "Nenhum resumo",
+      "description": "O Jarvi gera um resumo a partir das suas notas e da transcrição."
+    },
+    "needsSource": "Escreva algumas notas ou grave um áudio primeiro.",
+    "failed": "Não foi possível gerar o resumo.",
+    "generatedAt": "Gerado {{when}}",
+    "regenerate": "Gerar novamente",
+    "stale": {
+      "both": "Suas notas e a transcrição têm informações novas que ainda não estão no resumo.",
+      "notes": "Suas notas têm informações novas que ainda não estão no resumo.",
+      "transcript": "A transcrição tem trechos novos que ainda não estão no resumo."
+    },
+    "reviewHint_one": "Um passo pode repetir uma tarefa que você já criou.",
+    "reviewHint_other": "{{count}} passos podem repetir tarefas que você já criou.",
+    "review": "Revisar",
+    "taskMarker": "Tarefa"
+  },
+  "nextSteps": {
+    "title": "Próximos passos",
+    "sync": "Sincronizar com tarefas",
+    "isItATask": "Já é tarefa?"
+  },
+  "convertDialog": {
+    "title": "Sincronizar com tarefas",
+    "description": "Os próximos passos selecionados vão para Tarefas.",
+    "alreadyTask": "Já é tarefa",
+    "confirm": "Sincronizar tarefas"
+  },
+  "tasksSync": {
+    "synced_one": "1 tarefa sincronizada",
+    "synced_other": "{{count}} tarefas sincronizadas",
+    "failed": "Não foi possível criar as tarefas.",
+    "skipped_one": "Um passo mudou e não virou tarefa. Atualize a página e tente de novo.",
+    "skipped_other": "{{count}} passos mudaram e não viraram tarefas. Atualize a página e tente de novo."
+  },
+  "stepReview": {
+    "title": "Este passo já é uma tarefa?",
+    "description": "Ele parece com um passo que você já transformou em tarefa. Se for o mesmo, ele fica ligado a essa tarefa. Se for outro, você pode criar uma tarefa só para ele.",
+    "inSummary": "No resumo agora",
+    "alreadyTask": "Já é uma tarefa",
+    "existingFallback": "Um passo desta nota que você já transformou em tarefa",
+    "distinct": "É outro passo",
+    "same": "É o mesmo passo",
+    "alreadyReviewed": "Esse passo já foi revisado.",
+    "saveFailed": "Não foi possível salvar sua escolha."
+  },
+  "deleteDialog": {
+    "title": "Excluir nota?",
+    "description": "As notas, o resumo e a transcrição desta nota serão apagados. Essa ação não pode ser desfeita."
+  },
+  "record": {
+    "start": "Gravar",
+    "startLabel": "Começar gravação",
+    "stop": "Parar",
+    "stopLabel": "Parar gravação",
+    "elapsedLabel": "Tempo de gravação: {{elapsed}}",
+    "recordingChip": "Gravando · {{elapsed}}",
+    "unsupported": "Seu navegador não permite gravar áudio aqui.",
+    "interrupted": "A gravação foi interrompida.",
+    "errors": {
+      "permission": "Permita o acesso ao microfone no navegador para gravar.",
+      "noMic": "Nenhum microfone encontrado.",
+      "startFailed": "Não foi possível iniciar a gravação."
+    }
+  },
+  "micPicker": {
+    "default": "Microfone padrão",
+    "numbered": "Microfone {{number}}"
+  },
+  "transcript": {
+    "consent": "Sempre peça consentimento antes de gravar outras pessoas.",
+    "upload": "Enviar áudio",
+    "empty": {
+      "withUpload": "Comece a gravar ou envie um áudio para ver a transcrição aqui.",
+      "recordOnly": "Comece a gravar para ver a transcrição aqui."
+    },
+    "status": {
+      "reading": "Lendo o arquivo…",
+      "transcribingFile": "Transcrevendo o arquivo… {{done}} de {{total}}",
+      "transcribing": "Transcrevendo…",
+      "listening": "Ouvindo…"
+    },
+    "chunkFailed": "Não foi possível transcrever um trecho do áudio."
+  },
+  "audioImport": {
+    "hint": "MP3, M4A, WAV, OGG… até 2 h",
+    "unreadable": "Não foi possível ler este arquivo. Tente um MP3, M4A ou WAV.",
+    "busy": "Já tem um arquivo sendo transcrito. Aguarde terminar.",
+    "tooLarge": "O arquivo passa de 200 MB.",
+    "tooLong": "O áudio passa de 2 horas. Envie um arquivo mais curto.",
+    "fileFailed": "Não foi possível transcrever o arquivo.",
+    "cancelled": "Envio do arquivo cancelado.",
+    "allFailed": "Não foi possível transcrever o áudio.",
+    "someFailed_one": "{{failed}} de {{count}} trecho do áudio não foi transcrito. O resumo não foi gerado.",
+    "someFailed_other": "{{failed}} de {{count}} trechos do áudio não foram transcritos. O resumo não foi gerado.",
+    "stopRecordingFirst": "Pare a gravação para enviar um arquivo.",
+    "busyElsewhere": "Já tem um arquivo sendo transcrito em outra nota."
+  },
+  "autosave": {
+    "notesTooLarge": "A nota passou do limite de 10 MB. Remova anexos grandes para salvar.",
+    "summaryTooLarge": "O resumo passou do limite de 10 MB. Remova anexos grandes para salvar.",
+    "failed": "Não foi possível salvar a nota."
+  },
+  "plainText": {
+    "image": "[imagem]"
+  }
+}

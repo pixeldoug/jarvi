@@ -6,6 +6,8 @@
 
 import { useState, useMemo, useCallback, memo, useEffect, useRef, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { useFormat } from '../../i18n';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { MOBILE_BREAKPOINT } from '../../components/layout/MainLayout/MainLayout';
 import { BottomSheet, SegmentedControl, type SegmentedControlItem } from '../../components/ui';
@@ -19,7 +21,7 @@ import {
   isChoicePreviewRequested,
 } from '../../lib/choiceUiInstrumentation';
 import { mergeAttachmentsIntoDescription, buildAiTaskDescription } from '../../utils/chatAttachments';
-import { CalendarView, PendingTaskCard, TaskItem, TaskDetailsSidebar, PendingTaskDetailsSidebar } from '../../components/features/tasks';
+import { CalendarView, PendingTaskCard, TaskItem, TaskDetailsSidebar, PendingTaskDetailsSidebar, getCategoryLabel } from '../../components/features/tasks';
 import type { PendingTask } from '../../hooks/usePendingTasks';
 import { AIChatPanel } from '../../components/features/tasks/AIChatPanel';
 import { MainLayout } from '../../components/layout';
@@ -67,43 +69,45 @@ import { useDroppable } from '@dnd-kit/core';
 import styles from './Tasks.module.css';
 
 /**
+ * Weeks start on the locale's first weekday (`getWeekStartsOn`: Monday in
+ * pt-BR, Sunday in en-US). `weekStartsOn` is 0 = Sunday … 6 = Saturday.
+ */
+function daysSinceWeekStart(date: Date, weekStartsOn: number): number {
+  return (date.getDay() - weekStartsOn + 7) % 7;
+}
+
+/**
  * Calcula os limites da próxima semana do calendário.
- * "Semana que vem" = próxima segunda-feira até o domingo seguinte (inclusive).
+ * "Semana que vem" = o próximo início de semana (segunda-feira em pt-BR)
+ * até o fim dessa semana (inclusive).
  * Retorna strings no formato YYYY-MM-DD para comparação.
  */
-function getNextWeekBounds(today: Date): { start: string; end: string } {
-  const dayOfWeek = today.getDay(); // 0 = Sunday, 1 = Monday, ..., 6 = Saturday
-  
-  // Calcular dias até a próxima segunda-feira
-  // Se hoje é domingo (0), próxima segunda é em 1 dia
-  // Se hoje é segunda (1), próxima segunda é em 7 dias
-  // Se hoje é terça (2), próxima segunda é em 6 dias
-  // etc.
-  const daysUntilNextMonday = dayOfWeek === 0 ? 1 : (8 - dayOfWeek);
-  
-  const nextMonday = new Date(today);
-  nextMonday.setDate(today.getDate() + daysUntilNextMonday);
-  
-  // O fim da semana é o domingo seguinte (6 dias depois da segunda)
-  // Usamos segunda-feira seguinte para comparação exclusiva (< endStr)
-  const mondayAfterNextWeek = new Date(nextMonday);
-  mondayAfterNextWeek.setDate(nextMonday.getDate() + 7);
-  
+function getNextWeekBounds(today: Date, weekStartsOn: number): { start: string; end: string } {
+  // Se hoje é o primeiro dia da semana, o próximo início é em 7 dias
+  const daysUntilNextWeekStart = 7 - daysSinceWeekStart(today, weekStartsOn);
+
+  const nextWeekStart = new Date(today);
+  nextWeekStart.setDate(today.getDate() + daysUntilNextWeekStart);
+
+  // O início da semana seguinte, para comparação exclusiva (< endStr)
+  const weekStartAfterNextWeek = new Date(nextWeekStart);
+  weekStartAfterNextWeek.setDate(nextWeekStart.getDate() + 7);
+
   return {
-    start: nextMonday.toISOString().split('T')[0],
-    end: mondayAfterNextWeek.toISOString().split('T')[0],
+    start: nextWeekStart.toISOString().split('T')[0],
+    end: weekStartAfterNextWeek.toISOString().split('T')[0],
   };
 }
 
 /**
  * Calcula o intervalo de "esta semana" para tarefas futuras:
- * do dia depois de amanhã até antes da próxima segunda-feira.
+ * do dia depois de amanhã até antes do próximo início de semana.
  */
-function getCurrentWeekUpcomingBounds(today: Date): { start: string; end: string } {
+function getCurrentWeekUpcomingBounds(today: Date, weekStartsOn: number): { start: string; end: string } {
   const dayAfterTomorrow = new Date(today);
   dayAfterTomorrow.setDate(today.getDate() + 2);
 
-  const { start: nextWeekStartStr } = getNextWeekBounds(today);
+  const { start: nextWeekStartStr } = getNextWeekBounds(today, weekStartsOn);
 
   return {
     start: dayAfterTomorrow.toISOString().split('T')[0],
@@ -112,42 +116,37 @@ function getCurrentWeekUpcomingBounds(today: Date): { start: string; end: string
 }
 
 /**
- * Retorna o intervalo da semana atual (segunda a domingo inclusive),
+ * Retorna o intervalo da semana atual (7 dias a partir do início da semana),
  * como strings YYYY-MM-DD para comparação.
- * O `end` é exclusivo (segunda-feira da semana seguinte).
+ * O `end` é exclusivo (início da semana seguinte).
  */
-function getCurrentWeekBounds(today: Date): { start: string; end: string } {
-  const dayOfWeek = today.getDay(); // 0 = Sunday, 1 = Monday, …, 6 = Saturday
-  const daysFromMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+function getCurrentWeekBounds(today: Date, weekStartsOn: number): { start: string; end: string } {
+  const weekStart = new Date(today);
+  weekStart.setDate(today.getDate() - daysSinceWeekStart(today, weekStartsOn));
+  weekStart.setHours(0, 0, 0, 0);
 
-  const monday = new Date(today);
-  monday.setDate(today.getDate() - daysFromMonday);
-  monday.setHours(0, 0, 0, 0);
-
-  const nextMonday = new Date(monday);
-  nextMonday.setDate(monday.getDate() + 7);
+  const nextWeekStart = new Date(weekStart);
+  nextWeekStart.setDate(weekStart.getDate() + 7);
 
   return {
-    start: monday.toISOString().split('T')[0],
-    end: nextMonday.toISOString().split('T')[0],
+    start: weekStart.toISOString().split('T')[0],
+    end: nextWeekStart.toISOString().split('T')[0],
   };
 }
 
 /**
- * Retorna os 7 dias da semana atual (segunda a domingo),
+ * Retorna os 7 dias da semana atual, a partir do início da semana,
  * como objetos Date normalizados à meia-noite local.
  */
-function getCurrentWeekDays(today: Date): Date[] {
-  const { start } = getCurrentWeekBounds(today);
-  const monday = new Date(`${start}T00:00:00`);
+function getCurrentWeekDays(today: Date, weekStartsOn: number): Date[] {
+  const { start } = getCurrentWeekBounds(today, weekStartsOn);
+  const weekStart = new Date(`${start}T00:00:00`);
   return Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(monday);
-    d.setDate(monday.getDate() + i);
+    const d = new Date(weekStart);
+    d.setDate(weekStart.getDate() + i);
     return d;
   });
 }
-
-const PT_DAY_ABBREV = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'] as const;
 
 function getLocalDateKey(date: Date): string {
   const year = date.getFullYear();
@@ -343,12 +342,27 @@ const ALL_SECTIONS_OPEN: Record<string, boolean> = {
 
 type TasksViewMode = 'list' | 'week' | 'month';
 
-/** Lista / Semana / Mês switch: same compact SegmentedControl as the note tabs */
-const TASKS_VIEW_ITEMS: ReadonlyArray<SegmentedControlItem<TasksViewMode>> = [
-  { value: 'list', label: 'Lista', icon: Checks },
-  { value: 'week', label: 'Semana', icon: Kanban },
-  { value: 'month', label: 'Mês', icon: CalendarDots },
-];
+/** Lista / Semana / Mês switch: same compact SegmentedControl as the note tabs (labels resolved in render) */
+const TASKS_VIEW_ITEMS = [
+  { value: 'list', labelKey: 'page.views.list', icon: Checks },
+  { value: 'week', labelKey: 'page.views.week', icon: Kanban },
+  { value: 'month', labelKey: 'page.views.month', icon: CalendarDots },
+] as const satisfies ReadonlyArray<{ value: TasksViewMode; labelKey: string; icon: SegmentedControlItem<TasksViewMode>['icon'] }>;
+
+/** Header title of each list (all-view and calendar are "Tarefas") */
+const LIST_NAME_KEYS = {
+  all: 'page.listNames.all',
+  important: 'page.listNames.important',
+  today: 'page.listNames.today',
+  tomorrow: 'page.listNames.tomorrow',
+  week: 'page.listNames.week',
+  // Calendar is a view of "Tarefas" (Lista / Calendário switch)
+  later: 'page.listNames.all',
+  noDate: 'page.listNames.noDate',
+  overdue: 'page.listNames.overdue',
+  recurring: 'page.listNames.recurring',
+  completed: 'page.listNames.completed',
+} as const satisfies Record<ListType, string>;
 
 /** Every `ListType`, so router state from other pages can be validated. */
 const LIST_TYPES: Record<ListType, true> = {
@@ -397,6 +411,8 @@ const CENTER_CARD_VARIANTS = {
 };
 
 export function Tasks() {
+  const { t } = useTranslation(['tasks', 'common']);
+  const { weekStartsOn, formatDate } = useFormat();
   const location = useLocation();
   const navigate = useNavigate();
   // Read once on mount; later state changes (e.g. onboarding seed) don't reset the view.
@@ -539,20 +555,20 @@ export function Tasks() {
         const taskToRestore = deletedTask;
         
         // Show toast with undo button
-        toast.success('Tarefa excluída com sucesso', {
+        toast.success(t('page.toast.deleted'), {
           hasButton: true,
           action: {
-            label: 'Desfazer',
+            label: t('common:actions.undo'),
             onClick: async () => {
               try {
                 // The restored task is a new one, with its own id
                 const restoredTask = await undoDeleteTask(taskToRestore.id);
                 if (restoredTask) {
                   // Show toast with view button
-                  toast.success('Tarefa restaurada', {
+                  toast.success(t('page.toast.restored'), {
                     hasButton: true,
                     action: {
-                      label: 'Visualizar',
+                      label: t('page.toast.view'),
                       onClick: () => {
                         setSelectedTask(restoredTask);
                       },
@@ -604,14 +620,14 @@ export function Tasks() {
 
     const schedule = formatRecurrenceSchedule(nextOccurrence.due_date, nextOccurrence.time);
     const label = schedule
-      ? `Concluído! Próxima recorrência em ${schedule}.`
-      : 'Concluído! Próxima recorrência criada.';
+      ? t('page.toast.recurrenceNext', { schedule })
+      : t('page.toast.recurrenceCreated');
 
     toast.success(label, {
       duration: 3500,
       hasButton: true,
       action: {
-        label: 'Visualizar',
+        label: t('page.toast.view'),
         onClick: () => handleTaskClick(nextOccurrence),
       },
     });
@@ -1020,18 +1036,18 @@ export function Tasks() {
       await queryClient.invalidateQueries({ queryKey: ['tasks'] });
     } catch (error) {
       console.error('Failed to confirm pending task:', error);
-      toast.error('Não foi possível confirmar a tarefa pendente.');
+      toast.error(t('page.toast.pendingConfirmFailed'));
     }
-  }, [confirmPendingTask, queryClient]);
+  }, [confirmPendingTask, queryClient, t]);
 
   const handleRejectPendingTask = useCallback(async (pendingTaskId: string) => {
     try {
       await rejectPendingTask(pendingTaskId);
     } catch (error) {
       console.error('Failed to reject pending task:', error);
-      toast.error('Não foi possível rejeitar a tarefa pendente.');
+      toast.error(t('page.toast.pendingRejectFailed'));
     }
-  }, [rejectPendingTask]);
+  }, [rejectPendingTask, t]);
 
   const handleUpdatePendingTask = useCallback(async (
     pendingTaskId: string,
@@ -1046,12 +1062,12 @@ export function Tasks() {
   ) => {
     try {
       await updatePendingTask(pendingTaskId, updates);
-      toast.success('Sugestão de tarefa atualizada.');
+      toast.success(t('page.toast.pendingUpdated'));
     } catch (error) {
       console.error('Failed to update pending task:', error);
-      toast.error('Não foi possível atualizar a sugestão de tarefa.');
+      toast.error(t('page.toast.pendingUpdateFailed'));
     }
-  }, [updatePendingTask]);
+  }, [updatePendingTask, t]);
 
   // Handler for ControlBar task creation
   const handleControlBarCreateTask = async (taskData: TaskCreationData): Promise<Task | undefined> => {
@@ -1135,22 +1151,8 @@ export function Tasks() {
   // }, [createTask]);
 
   // Get list name for header
-  const getListName = (listType: ListType): string => {
-    const listNames: Record<ListType, string> = {
-      all: 'Tarefas',
-      important: 'Prioridades',
-      today: 'Hoje',
-      tomorrow: 'Amanhã',
-      week: 'Esta semana',
-      // Calendar is a view of "Tarefas" (Lista / Calendário switch)
-      later: 'Tarefas',
-      noDate: 'Sem data',
-      overdue: 'Vencidas',
-      recurring: 'Recorrentes',
-      completed: 'Concluídas',
-    };
-    return listNames[listType] || 'Tarefas';
-  };
+  const getListName = (listType: ListType): string =>
+    t(LIST_NAME_KEYS[listType] ?? 'page.listNames.all');
 
   // Apply the category filter (keeps the same main view structure)
   const scopedTasks = useMemo(
@@ -1192,9 +1194,9 @@ export function Tasks() {
           return task.due_date.split('T')[0] === tomorrow.toISOString().split('T')[0];
         }
         case 'week': {
-          // "Esta semana" = segunda a domingo da semana atual (inclui dias passados para exibição agrupada)
+          // "Esta semana" = os 7 dias da semana atual (inclui dias passados para exibição agrupada)
           if (!task.due_date) return false;
-          const { start: weekStart, end: weekEnd } = getCurrentWeekBounds(today);
+          const { start: weekStart, end: weekEnd } = getCurrentWeekBounds(today, weekStartsOn);
           return task.due_date.split('T')[0] >= weekStart && task.due_date.split('T')[0] < weekEnd;
         }
         case 'later':
@@ -1209,7 +1211,7 @@ export function Tasks() {
           return true;
       }
     });
-  }, [visibleTasks, selectedList]);
+  }, [visibleTasks, selectedList, weekStartsOn]);
 
   // The calendar has no Filtrar: it ignores the list's filters (custom list /
   // category scope still applies)
@@ -1223,16 +1225,16 @@ export function Tasks() {
     [scopedTasks],
   );
 
-  // Week view: tasks grouped by each day (Mon–Sun) of the current week
+  // Week view: tasks grouped by each day of the current week (from the locale's first weekday)
   const weekViewData = useMemo(() => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const todayStr = today.toISOString().split('T')[0];
 
-    return getCurrentWeekDays(today).map((day) => {
+    return getCurrentWeekDays(today, weekStartsOn).map((day) => {
       const dateStr = day.toISOString().split('T')[0];
-      const abbrev = PT_DAY_ABBREV[day.getDay()];
-      const label = `${abbrev}, ${day.getDate()}`;
+      // pt "Ter, 3" · en "Tue 3"
+      const label = formatDate(day, 'weekdayDay');
       const isPast = dateStr < todayStr;
 
       const dayTasks = byManualOrder(filteredTasks.filter(
@@ -1241,7 +1243,7 @@ export function Tasks() {
 
       return { dateStr, label, isPast, tasks: dayTasks };
     });
-  }, [filteredTasks]);
+  }, [filteredTasks, weekStartsOn, formatDate]);
 
   // Categorization based on due dates (following Figma structure)
   const categorizedTasks = useMemo(() => {
@@ -1253,8 +1255,8 @@ export function Tasks() {
     tomorrow.setDate(today.getDate() + 1);
     const tomorrowStr = tomorrow.toISOString().split('T')[0];
 
-    const { start: nextWeekStartStr, end: nextWeekEndStr } = getNextWeekBounds(today);
-    const { start: currentWeekStartStr, end: currentWeekEndStr } = getCurrentWeekUpcomingBounds(today);
+    const { start: nextWeekStartStr, end: nextWeekEndStr } = getNextWeekBounds(today, weekStartsOn);
+    const { start: currentWeekStartStr, end: currentWeekEndStr } = getCurrentWeekUpcomingBounds(today, weekStartsOn);
 
     const categories = {
       vencidas: [] as Task[],
@@ -1353,7 +1355,7 @@ export function Tasks() {
     }
 
     return categories;
-  }, [visibleTasks, movingTask, droppedGroupOrder]);
+  }, [visibleTasks, movingTask, droppedGroupOrder, weekStartsOn]);
 
   // The tasks now carry the dropped order themselves
   useEffect(() => {
@@ -1432,7 +1434,7 @@ export function Tasks() {
     today.setHours(0, 0, 0, 0);
     const todayStr = today.toISOString().split('T')[0];
 
-    const { start: nextWeekStartStr } = getNextWeekBounds(today);
+    const { start: nextWeekStartStr } = getNextWeekBounds(today, weekStartsOn);
 
     let todayCount = 0;
     let week = 0;   // Esta semana: today → end of this calendar week
@@ -1463,7 +1465,7 @@ export function Tasks() {
     });
 
     return { all, today: todayCount, week, later, noDate };
-  }, [tasks]);
+  }, [tasks, weekStartsOn]);
 
   const handleListSelect = (listType: ListType) => {
     // Returning to the all-view: restore every section to its default open state
@@ -1496,14 +1498,17 @@ export function Tasks() {
     );
   };
 
-  const pageTitle = selectedCategoryName ?? getListName(selectedList);
+  // The stored name stays the selection key; only the title is translated.
+  const pageTitle = selectedCategoryName ? getCategoryLabel(selectedCategoryName) : getListName(selectedList);
 
   // When a category is active, pre-fill it in the ControlBar task creation form.
   const contextTaskCategory: string | undefined = selectedCategoryName ?? undefined;
-  const toggleSectionsLabel = allSectionsExpanded ? 'Colapsar tudo' : 'Expandir tudo';
+  const toggleSectionsLabel = allSectionsExpanded ? t('page.header.collapseAll') : t('page.header.expandAll');
   const activeFilterCount = countActiveFilters(activeFilters);
   const hasFilters = activeFilterCount > 0;
-  const filterLabel = hasFilters ? `Filtrar (${activeFilterCount})` : 'Filtrar';
+  const filterLabel = hasFilters
+    ? t('page.header.filterWithCount', { total: activeFilterCount })
+    : t('page.header.filter');
 
   // Vencidas and Concluídas start collapsed: picking that status opens its section
   const handleFiltersChange = (next: TaskFilters) => {
@@ -1545,7 +1550,7 @@ export function Tasks() {
     (selectedList === 'all' || selectedList === 'later');
   const tasksViewSwitch = isMainTasksView && !showTaskInCenter ? (
     <SegmentedControl
-      items={TASKS_VIEW_ITEMS}
+      items={TASKS_VIEW_ITEMS.map(({ value, labelKey, icon }) => ({ value, label: t(labelKey), icon }))}
       value={selectedList === 'later' ? calendarView : 'list'}
       onChange={(mode) => {
         if (mode === 'list') {
@@ -1555,7 +1560,7 @@ export function Tasks() {
         setCalendarView(mode);
         if (selectedList !== 'later') handleListSelect('later');
       }}
-      aria-label="Visualização das tarefas"
+      aria-label={t('page.views.ariaLabel')}
       display="compact"
     />
   ) : null;
@@ -1563,7 +1568,7 @@ export function Tasks() {
   // Month view only (the week view already lists the tasks with no date): opens
   // the panel beside the grid, to drag undated tasks onto a day
   const calendarInboxButton = selectedList === 'later' && calendarView === 'month' && !isMobile ? (
-    <Tooltip label="Sem data" position="bottom">
+    <Tooltip label={t('common:time.noDate')} position="bottom">
       <Button
         type="button"
         variant="secondary"
@@ -1572,14 +1577,14 @@ export function Tasks() {
         iconPosition="icon-only"
         active={isCalendarInboxOpen}
         aria-pressed={isCalendarInboxOpen}
-        aria-label="Sem data"
+        aria-label={t('common:time.noDate')}
         onClick={() => setIsCalendarInboxOpen((open) => !open)}
       />
     </Tooltip>
   ) : null;
 
   const overdueRecapButton = overdueRecap.count > 0 ? (
-    <Tooltip label="Revisar tarefas vencidas" position="bottom" disabled={!isCompactHeader}>
+    <Tooltip label={t('page.header.reviewOverdue')} position="bottom" disabled={!isCompactHeader}>
       <Button
         type="button"
         variant="ghost"
@@ -1587,9 +1592,9 @@ export function Tasks() {
         icon={CardsThree}
         iconPosition={isCompactHeader ? 'icon-only' : 'left'}
         onClick={handleOpenOverdueRecap}
-        aria-label={isCompactHeader ? 'Revisar tarefas vencidas' : undefined}
+        aria-label={isCompactHeader ? t('page.header.reviewOverdue') : undefined}
       >
-        {!isCompactHeader && 'Recap'}
+        {!isCompactHeader && t('page.header.recap')}
       </Button>
     </Tooltip>
   ) : null;
@@ -1728,8 +1733,8 @@ export function Tasks() {
     const tomorrow = new Date(today);
     tomorrow.setDate(tomorrow.getDate() + 1);
     const tomorrowStr = tomorrow.toISOString().split('T')[0];
-    const { start: nextWeekStartStr, end: nextWeekEndStr } = getNextWeekBounds(today);
-    const { start: currentWeekStartStr, end: currentWeekEndStr } = getCurrentWeekUpcomingBounds(today);
+    const { start: nextWeekStartStr, end: nextWeekEndStr } = getNextWeekBounds(today, weekStartsOn);
+    const { start: currentWeekStartStr, end: currentWeekEndStr } = getCurrentWeekUpcomingBounds(today, weekStartsOn);
     
     let newDueDate: string | undefined;
     switch (overSection) {
@@ -1795,7 +1800,7 @@ export function Tasks() {
       console.error('Erro ao atualizar tarefa:', error);
       setMovingTask(null);
     }
-  }, [categorizedTasks, updateTask, setTasksOrder]);
+  }, [categorizedTasks, updateTask, setTasksOrder, weekStartsOn]);
 
   /** Disable Framer layout on list items while the right panel is open — otherwise
    *  items slide when the main column shrinks to make room for the sidebar. */
@@ -1849,6 +1854,7 @@ export function Tasks() {
     showDayOfWeek = false,
     // onQuickCreate, // NOT USED IN MVP INITIAL
   }) => {
+    const { t: tSection } = useTranslation('tasks');
     // The whole group, header included, takes drops (see pointerDropCollision)
     const { setNodeRef, over } = useDroppable({
       id: sectionId,
@@ -1969,7 +1975,7 @@ export function Tasks() {
           </SortableContext>
         ) : (
           <div className={`${styles.emptyState} ${isOver ? styles.emptyStateOver : ''}`}>
-            {isOver ? "✨ Solte aqui para mover" : emptyMessage}
+            {isOver ? tSection('page.dropHere') : emptyMessage}
           </div>
         )}
         {/* QuickTaskCreator - NOT USED IN MVP INITIAL */}
@@ -2218,7 +2224,7 @@ export function Tasks() {
         mainBodyRef={mainBodyRef}
         defaultTaskCategory={contextTaskCategory}
       >
-        {renderCenterPanelHost(<div className={styles.loading}>Carregando tarefas...</div>)}
+        {renderCenterPanelHost(<div className={styles.loading}>{t('page.loading')}</div>)}
       </MainLayout>
       {mobileChatOverlay}
       {overdueRecapDialog}
@@ -2246,7 +2252,7 @@ export function Tasks() {
         mainBodyRef={mainBodyRef}
         defaultTaskCategory={contextTaskCategory}
       >
-        {renderCenterPanelHost(<div className={styles.error}>Erro: {error}</div>)}
+        {renderCenterPanelHost(<div className={styles.error}>{t('common:errors.withMessage', { message: error })}</div>)}
       </MainLayout>
       {mobileChatOverlay}
       {overdueRecapDialog}
@@ -2421,11 +2427,11 @@ export function Tasks() {
             ) : (
               <TaskEmptyState
                 className={styles.emptyStateFullInSection}
-                title="Nada por aqui ainda"
+                title={t('common:status.emptyYet')}
                 description={
                   selectedCategoryName
-                    ? 'Use categorias para filtrar, priorizar e visualizar melhor o que importa.'
-                    : 'Nenhuma tarefa encontrada nesta lista.'
+                    ? t('page.empty.categoryHint')
+                    : t('page.empty.listEmpty')
                 }
               />
             )}
@@ -2472,28 +2478,32 @@ export function Tasks() {
           {visibleTasks.length === 0 && hasFilters && (
             <TaskEmptyState
               className={styles.emptyStateFull}
-              title="Nenhuma tarefa encontrada"
-              description="Ajuste ou limpe os filtros para ver outras tarefas."
+              title={t('page.empty.filteredTitle')}
+              description={t('page.empty.filteredDescription')}
             />
           )}
           {visibleTasks.length === 0 && !hasFilters && pendingTasks.length === 0 && !isPendingTasksLoading && (
             <TaskEmptyState
               className={styles.emptyStateFull}
-              title="Nada por aqui ainda"
-              description="Crie sua primeira tarefa para começar a organizar seu dia."
+              title={t('common:status.emptyYet')}
+              description={t('page.empty.firstTask')}
             />
           )}
           {/* Integration suggestions aren't tasks: hidden while filtering */}
           {!hasFilters && (isPendingTasksLoading || pendingTasksError || pendingTasks.length > 0) && (
             <Collapsible
-              label={pendingTasks.length > 0 ? `Integrações (${pendingTasks.length})` : 'Integrações'}
+              label={
+                pendingTasks.length > 0
+                  ? t('page.integrations.titleWithCount', { total: pendingTasks.length })
+                  : t('page.integrations.title')
+              }
               defaultOpen={true}
               isOpen={openSections.integracoes}
               onOpenChange={(isOpen) => setOpenSections(prev => ({ ...prev, integracoes: isOpen }))}
             >
               <div className={styles.sectionContent}>
                 {isPendingTasksLoading && (
-                  <p className={styles.pendingSectionMessage}>Carregando sugestões...</p>
+                  <p className={styles.pendingSectionMessage}>{t('page.integrations.loading')}</p>
                 )}
 
                 {pendingTasksError && (
@@ -2525,9 +2535,9 @@ export function Tasks() {
           {/* Vencidas — oculta quando vazia */}
           {categorizedTasks.vencidas.length > 0 && (
           <DroppableSection
-            title="Vencidas"
+            title={t('page.sections.overdue.title')}
             tasks={categorizedTasks.vencidas}
-            emptyMessage="Nenhuma tarefa vencida"
+            emptyMessage={t('page.sections.overdue.empty')}
             sectionId="vencidas"
             defaultOpen={true}
             isOpen={openSections.vencidas}
@@ -2549,9 +2559,9 @@ export function Tasks() {
           {/* Hoje — sempre visível (exceto vazia durante um filtro) */}
           {(!hasFilters || categorizedTasks.hoje.length > 0) && (
           <DroppableSection
-            title="Hoje"
+            title={t('page.sections.today.title')}
             tasks={categorizedTasks.hoje}
-            emptyMessage="Nenhuma tarefa para hoje"
+            emptyMessage={t('page.sections.today.empty')}
             sectionId="hoje"
             defaultOpen={true}
             isOpen={openSections.hoje}
@@ -2573,9 +2583,9 @@ export function Tasks() {
           {/* Amanhã — oculta quando vazia */}
           {categorizedTasks.amanha.length > 0 && (
           <DroppableSection
-            title="Amanhã"
+            title={t('page.sections.tomorrow.title')}
             tasks={categorizedTasks.amanha}
-            emptyMessage="Nenhuma tarefa para amanhã"
+            emptyMessage={t('page.sections.tomorrow.empty')}
             sectionId="amanha"
             defaultOpen={true}
             isOpen={openSections.amanha}
@@ -2597,9 +2607,9 @@ export function Tasks() {
           {/* Esta semana (restante) — oculta quando vazia */}
           {categorizedTasks.estaSemana.length > 0 && (
           <DroppableSection
-            title="Esta semana"
+            title={t('page.sections.thisWeek.title')}
             tasks={categorizedTasks.estaSemana}
-            emptyMessage="Nenhuma tarefa para esta semana"
+            emptyMessage={t('page.sections.thisWeek.empty')}
             sectionId="esta-semana"
             defaultOpen={true}
             isOpen={openSections['esta-semana']}
@@ -2622,9 +2632,9 @@ export function Tasks() {
           {/* Próxima semana — oculta quando vazia */}
           {categorizedTasks.proximaSemana.length > 0 && (
           <DroppableSection
-            title="Próxima semana"
+            title={t('page.sections.nextWeek.title')}
             tasks={categorizedTasks.proximaSemana}
-            emptyMessage="Nenhuma tarefa para a próxima semana"
+            emptyMessage={t('page.sections.nextWeek.empty')}
             sectionId="proxima-semana"
             defaultOpen={true}
             isOpen={openSections['proxima-semana']}
@@ -2646,9 +2656,9 @@ export function Tasks() {
           {/* Mais tarde (após próxima semana) — oculta quando vazia */}
           {categorizedTasks.maisTarde.length > 0 && (
           <DroppableSection
-            title="Mais tarde"
+            title={t('page.sections.later.title')}
             tasks={categorizedTasks.maisTarde}
-            emptyMessage="Nenhuma tarefa futura com data"
+            emptyMessage={t('page.sections.later.empty')}
             sectionId="mais-tarde"
             defaultOpen={false}
             isOpen={openSections['mais-tarde']}
@@ -2670,9 +2680,9 @@ export function Tasks() {
           {/* Sem data — oculta quando vazia */}
           {categorizedTasks.semData.length > 0 && (
           <DroppableSection
-            title="Sem data"
+            title={t('page.sections.noDate.title')}
             tasks={categorizedTasks.semData}
-            emptyMessage="Nenhuma tarefa sem data"
+            emptyMessage={t('page.sections.noDate.empty')}
             sectionId="sem-data"
             defaultOpen={true}
             isOpen={openSections['sem-data']}
@@ -2694,9 +2704,9 @@ export function Tasks() {
           {/* Concluídas */}
           {categorizedTasks.completadas.length > 0 && (
             <DroppableSection
-              title="Concluídas"
+              title={t('page.sections.completed.title')}
               tasks={categorizedTasks.completadas}
-              emptyMessage="Nenhuma tarefa concluída"
+              emptyMessage={t('page.sections.completed.empty')}
               sectionId="completadas"
               defaultOpen={false}
               isOpen={openSections.completadas}

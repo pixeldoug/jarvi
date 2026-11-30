@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { FileText } from '@phosphor-icons/react';
 import type { ChatMessageData, ChatAttachmentMeta, ToolCallData } from '../../../../hooks/useChatStream';
 import { resolveChatChoiceArtifact } from '../../../../lib/chatChoicePrompts';
@@ -302,6 +303,7 @@ export function ChatMessage({
   onCategoryCardClick,
   onJourneyResume,
 }: ChatMessageProps) {
+  const { t } = useTranslation('chat');
   const isUser = message.role === 'user';
   const [viewing, setViewing] = useState<ChatAttachmentMeta | null>(null);
 
@@ -371,7 +373,7 @@ export function ChatMessage({
                 key={`${message.id}-att-${i}`}
                 type="button"
                 className={`${styles.messageAttachmentChip} ${styles.messageAttachmentChipButton}`}
-                title={`Visualizar ${a.name}`}
+                title={t('panel.previewAttachment', { name: a.name })}
                 onClick={() => setViewing(a)}
               >
                 {chipContent}

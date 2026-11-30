@@ -12,6 +12,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, useDragControls } from 'motion/react';
 import { X } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import styles from './BottomSheet.module.css';
 
 export interface BottomSheetProps {
@@ -50,6 +51,7 @@ export function BottomSheet({
   flush = false,
   fullHeight = false,
 }: BottomSheetProps) {
+  const { t } = useTranslation();
   const sheetRef = useRef<HTMLDivElement>(null);
   const dragControls = useDragControls();
   // Tracks the start Y of a swipe that began with the content already scrolled
@@ -137,7 +139,7 @@ export function BottomSheet({
                   className={styles.closeButton}
                   onClick={onClose}
                   onPointerDown={(e) => e.stopPropagation()}
-                  aria-label="Fechar"
+                  aria-label={t('actions.close')}
                 >
                   <X size={20} weight="regular" />
                 </button>

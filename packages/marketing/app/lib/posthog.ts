@@ -26,7 +26,9 @@ if (typeof window !== 'undefined' && isValidKey && !posthog.__loaded) {
       ph.capture('$pageview', { $current_url: window.location.href });
     },
   });
-  posthog.register({ platform: 'marketing' });
+  // `locale` follows the page language (<html lang>, set from the URL) so
+  // funnels can be split by language.
+  posthog.register({ platform: 'marketing', locale: document.documentElement.lang || undefined });
 }
 
 export { posthog };

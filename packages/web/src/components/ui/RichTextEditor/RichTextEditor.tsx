@@ -11,13 +11,15 @@ import Placeholder from '@tiptap/extension-placeholder';
 import Typography from '@tiptap/extension-typography';
 import { UploadSimple } from '@phosphor-icons/react';
 import { useEffect, useRef, useCallback, useState, DragEvent, ClipboardEvent, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import styles from './RichTextEditor.module.css';
+import { i18n, formatNumber, useFormat, useLocale } from '../../../i18n';
 import { Button } from '../Button/Button';
 import { EditorToolbar } from './EditorToolbar';
 import { SlashCommandExtension } from './SlashCommandMenu';
 import { AttachmentRefNode } from './AttachmentRefNode';
 import { AttachmentViewer } from '../AttachmentViewer';
-import { AttachmentSection, formatAttachmentDate } from './AttachmentSection';
+import { AttachmentSection } from './AttachmentSection';
 import { isSafeAttachmentUrl } from '../../../utils/attachmentUrl';
 import {
   dataUrlInfo,
@@ -46,10 +48,14 @@ interface AttachmentFile {
   previewUrl: string;
 }
 
+/** Size in the active language (`1,5 KB` / `1.5 KB`). Call when shown. */
 function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  const oneDecimal = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
+  if (bytes < 1024) return i18n.t('ui:richTextEditor.fileSize.bytes', { size: formatNumber(bytes) });
+  if (bytes < 1024 * 1024) {
+    return i18n.t('ui:richTextEditor.fileSize.kilobytes', { size: formatNumber(bytes / 1024, oneDecimal) });
+  }
+  return i18n.t('ui:richTextEditor.fileSize.megabytes', { size: formatNumber(bytes / (1024 * 1024), oneDecimal) });
 }
 
 function isImageFile(file: File): boolean {
@@ -268,17 +274,26 @@ export function RichTextEditor({
   onBlur,
   onSave,
   onCancel,
-  placeholder = 'Adicionar descrição...',
+  placeholder,
   readOnly = false,
   metaEnd,
   variant = 'default',
   ariaLabel,
   autoFocus = false,
 }: RichTextEditorProps) {
+  const { t } = useTranslation(['ui', 'common']);
+  const { formatDate } = useFormat();
+  const locale = useLocale();
   const onChangeRef = useRef(onChange);
   const onBlurRef = useRef(onBlur);
   onChangeRef.current = onChange;
   onBlurRef.current = onBlur;
+  // Read by the editor's placeholder / aria-label (configured once at mount),
+  // so a new prop or a language switch shows up without rebuilding the editor.
+  const placeholderRef = useRef(placeholder);
+  const ariaLabelRef = useRef(ariaLabel);
+  placeholderRef.current = placeholder;
+  ariaLabelRef.current = ariaLabel;
 
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -326,7 +341,9 @@ export function RichTextEditor({
         HTMLAttributes: { rel: 'noopener noreferrer', target: '_blank' },
       }),
       Image.configure({ HTMLAttributes: { class: 'editor-image' } }),
-      Placeholder.configure({ placeholder }),
+      Placeholder.configure({
+        placeholder: () => placeholderRef.current ?? i18n.t('ui:richTextEditor.placeholder'),
+      }),
       Typography,
       SlashCommandExtension,
       AttachmentRefNode.configure({ onOpen: handleOpenAttachmentRef }),
@@ -351,13 +368,13 @@ export function RichTextEditor({
       }
     },
     editorProps: {
-      attributes: {
+      attributes: () => ({
         class: 'prosemirror-editor',
-        'aria-label': ariaLabel ?? 'Descrição da tarefa',
+        'aria-label': ariaLabelRef.current ?? i18n.t('ui:richTextEditor.ariaLabel'),
         'aria-multiline': 'true',
         'aria-readonly': readOnly ? 'true' : 'false',
         spellcheck: 'true',
-      },
+      }),
     },
   });
 
@@ -376,6 +393,17 @@ export function RichTextEditor({
     }
     setAttachments(parsedAttachments);
   }, [content, editor]);
+
+  // Language switch: a no-op transaction redraws the placeholder and the
+  // aria-label (no doc change, so no onUpdate / onChange).
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    try {
+      editor.view.dispatch(editor.state.tr.setMeta('addToHistory', false));
+    } catch {
+      // View not mounted yet: it reads the current language when it mounts.
+    }
+  }, [locale, editor]);
 
   // Focus once after mount (caret at the end). Selection-only transaction, so
   // it does not emit onUpdate / onChange.
@@ -400,7 +428,7 @@ export function RichTextEditor({
 
     if (file.size > MAX_FILE_SIZE_BYTES) {
       publishFeedback(
-        `"${file.name}" excede o limite de ${MAX_FILE_SIZE_MB} MB.`,
+        i18n.t('ui:richTextEditor.fileTooLarge', { name: file.name, limit: MAX_FILE_SIZE_MB }),
         'error',
       );
       return;
@@ -412,7 +440,7 @@ export function RichTextEditor({
         // small (avoids bloating the saved document + downstream payloads).
         const src = await imageFileToDataUrl(file);
         editor.chain().focus().setImage({ src, alt: file.name }).run();
-        publishFeedback(`Imagem "${file.name}" inserida.`, 'success');
+        publishFeedback(i18n.t('ui:richTextEditor.imageInserted', { name: file.name }), 'success');
       } else {
         const src = await readFileAsBase64(file);
         // Insert non-image files as a downloadable link with file info
@@ -426,15 +454,15 @@ export function RichTextEditor({
               {
                 type: 'text',
                 marks: [{ type: 'link', attrs: { href: src, title: `${file.name} (${sizeLabel})` } }],
-                text: `Anexo: ${file.name} (${sizeLabel})`,
+                text: i18n.t('ui:richTextEditor.inlineAttachment', { name: file.name, size: sizeLabel }),
               },
             ],
           })
           .run();
-        publishFeedback(`Arquivo "${file.name}" anexado.`, 'success');
+        publishFeedback(i18n.t('ui:richTextEditor.fileAttached', { name: file.name }), 'success');
       }
     } catch {
-      publishFeedback(`Nao foi possivel anexar "${file.name}".`, 'error');
+      publishFeedback(i18n.t('ui:richTextEditor.attachFailed', { name: file.name }), 'error');
     }
   }, [editor, publishFeedback]);
 
@@ -600,7 +628,7 @@ export function RichTextEditor({
         ref={wrapperRef}
         className={wrapperClassName}
         role="group"
-        aria-label={ariaLabel ?? 'Editor de descricao'}
+        aria-label={ariaLabel ?? t('richTextEditor.groupLabel')}
         onDragEnter={handleDragEnter}
         onDragLeave={handleDragLeave}
         onDragOver={handleDragOver}
@@ -617,7 +645,7 @@ export function RichTextEditor({
               onClick={handleCancelClick}
               disabled={!onCancel}
             >
-              Cancelar
+              {t('common:actions.cancel')}
             </Button>
             <Button
               variant="primary"
@@ -625,7 +653,7 @@ export function RichTextEditor({
               onClick={handleSaveClick}
               disabled={!onSave}
             >
-              Salvar
+              {t('common:actions.save')}
             </Button>
           </div>
         )}
@@ -648,7 +676,7 @@ export function RichTextEditor({
           <div className={styles.dropOverlay}>
             <div className={styles.dropOverlayContent}>
               <UploadSimple size={40} weight="regular" />
-              <span>Solte para anexar</span>
+              <span>{t('richTextEditor.dropToAttach')}</span>
             </div>
           </div>
         )}
@@ -678,7 +706,7 @@ export function RichTextEditor({
             ext: viewedAttachment.ext,
             mimeType: viewedAttachment.mimeType,
             previewUrl: viewedAttachment.previewUrl,
-            subtitle: formatAttachmentDate(viewedAttachment.uploadedAt),
+            subtitle: formatDate(viewedAttachment.uploadedAt, 'dayMonthShortYear'),
           }}
           onClose={() => setViewedAttachment(null)}
           onRemove={() => handleRemoveAttachment(viewedAttachment.id)}

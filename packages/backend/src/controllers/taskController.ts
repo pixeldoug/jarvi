@@ -11,6 +11,7 @@ import {
 } from '../services/reminderService';
 import { RecurrenceType } from '../types/recurrence';
 import { recordTaskCreated } from '../services/taskTelemetry';
+import { sendError } from '../i18n/http';
 
 const VALID_RECURRENCE_TYPES: RecurrenceType[] = [
   'none',
@@ -105,12 +106,12 @@ export const createTask = async (
     console.log('createTask - Creating task:', title);
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     if (!title) {
-      res.status(400).json({ error: 'Title is required' });
+      sendError(res, req, 400, 'TITLE_REQUIRED', 'errors.tasks.titleRequired');
       return;
     }
 
@@ -199,7 +200,7 @@ export const createTask = async (
     res.status(201).json(newTask);
   } catch (error) {
     console.error('Error creating task:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -208,7 +209,7 @@ export const getTasks = async (req: Request, res: Response): Promise<void> => {
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -243,7 +244,7 @@ export const getTasks = async (req: Request, res: Response): Promise<void> => {
     res.json(tasks);
   } catch (error) {
     console.error('Error fetching tasks:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -289,7 +290,7 @@ export const updateTask = async (
     });
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -311,7 +312,7 @@ export const updateTask = async (
 
         if (existingResult.rows.length === 0) {
           console.log('Task not found for id:', id, 'user:', userId);
-          res.status(404).json({ error: 'Task not found' });
+          sendError(res, req, 404, 'TASK_NOT_FOUND', 'errors.tasks.notFound');
           return;
         }
 
@@ -400,7 +401,7 @@ export const updateTask = async (
 
       if (!existingTask) {
         console.log('Task not found for id:', id, 'user:', userId);
-        res.status(404).json({ error: 'Task not found' });
+        sendError(res, req, 404, 'TASK_NOT_FOUND', 'errors.tasks.notFound');
         return;
       }
 
@@ -478,7 +479,7 @@ export const updateTask = async (
   } catch (error) {
     console.error('Error updating task:', error);
     console.error('Error stack:', error instanceof Error ? error.stack : 'No stack trace');
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -491,7 +492,7 @@ export const deleteTask = async (
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -509,7 +510,7 @@ export const deleteTask = async (
         );
 
         if (existingResult.rows.length === 0) {
-          res.status(404).json({ error: 'Task not found' });
+          sendError(res, req, 404, 'TASK_NOT_FOUND', 'errors.tasks.notFound');
           return;
         }
 
@@ -531,7 +532,7 @@ export const deleteTask = async (
       );
 
       if (!existingTask) {
-        res.status(404).json({ error: 'Task not found' });
+        sendError(res, req, 404, 'TASK_NOT_FOUND', 'errors.tasks.notFound');
         return;
       }
 
@@ -541,7 +542,7 @@ export const deleteTask = async (
     res.status(204).send();
   } catch (error) {
     console.error('Error deleting task:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -554,7 +555,7 @@ export const toggleTaskCompletion = async (
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -574,7 +575,7 @@ export const toggleTaskCompletion = async (
         );
 
         if (existingResult.rows.length === 0) {
-          res.status(404).json({ error: 'Task not found' });
+          sendError(res, req, 404, 'TASK_NOT_FOUND', 'errors.tasks.notFound');
           return;
         }
 
@@ -604,7 +605,7 @@ export const toggleTaskCompletion = async (
       );
 
       if (!existingTask) {
-        res.status(404).json({ error: 'Task not found' });
+        sendError(res, req, 404, 'TASK_NOT_FOUND', 'errors.tasks.notFound');
         return;
       }
 
@@ -637,7 +638,7 @@ export const toggleTaskCompletion = async (
     res.json({ ...updatedTask, next_occurrence: nextOccurrence });
   } catch (error) {
     console.error('Error toggling task completion:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -669,13 +670,13 @@ export const setTasksCompletion = async (
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
     const { ids, completed } = (req.body ?? {}) as { ids?: unknown; completed?: unknown };
     if (typeof completed !== 'boolean') {
-      res.status(400).json({ error: 'completed must be true or false' });
+      sendError(res, req, 400, 'INVALID_COMPLETED', 'errors.tasks.completedMustBeBoolean');
       return;
     }
     if (
@@ -684,7 +685,7 @@ export const setTasksCompletion = async (
       ids.length > MAX_COMPLETION_IDS ||
       !ids.every((id) => typeof id === 'string' && id.trim() !== '')
     ) {
-      res.status(400).json({ error: `ids must list 1 to ${MAX_COMPLETION_IDS} task ids` });
+      sendError(res, req, 400, 'INVALID_IDS', 'errors.tasks.idsRange', { max: MAX_COMPLETION_IDS });
       return;
     }
 
@@ -768,7 +769,7 @@ export const setTasksCompletion = async (
     res.json({ tasks, next_occurrences: nextOccurrences });
   } catch (error) {
     console.error('Error setting task completion:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
 
@@ -791,7 +792,7 @@ export const setTasksOrder = async (
     const userId = req.user?.id;
 
     if (!userId) {
-      res.status(401).json({ error: 'User not authenticated' });
+      sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
@@ -803,11 +804,11 @@ export const setTasksOrder = async (
       !ids.every((id) => typeof id === 'string' && id.trim() !== '') ||
       new Set(ids).size !== ids.length
     ) {
-      res.status(400).json({ error: `ids must list 1 to ${MAX_ORDER_IDS} distinct task ids` });
+      sendError(res, req, 400, 'INVALID_IDS', 'errors.tasks.distinctIdsRange', { max: MAX_ORDER_IDS });
       return;
     }
     if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0) {
-      res.status(400).json({ error: 'offset must be a non-negative integer' });
+      sendError(res, req, 400, 'INVALID_OFFSET', 'errors.tasks.invalidOffset');
       return;
     }
 
@@ -819,6 +820,6 @@ export const setTasksOrder = async (
     res.status(204).end();
   } catch (error) {
     console.error('Error ordering tasks:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };

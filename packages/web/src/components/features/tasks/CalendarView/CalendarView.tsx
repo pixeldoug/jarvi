@@ -1,9 +1,11 @@
 import { useMemo, useState, useRef, useEffect, type DragEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import { CaretLeft, CaretRight, FireSimple, PencilSimple, Plus, Trash } from '@phosphor-icons/react';
 import type { Task } from '../../../../contexts/TaskContext';
 import { Button, Chip } from '../../../ui';
 import { TaskCheckbox } from '../TaskCheckbox';
+import { useFormat } from '../../../../i18n';
 import styles from './CalendarView.module.css';
 
 type CalendarViewMode = 'week' | 'month';
@@ -25,23 +27,12 @@ export interface CalendarViewProps {
   inboxOpen?: boolean;
 }
 
-const PT_MONTH_NAMES = [
-  'Janeiro',
-  'Fevereiro',
-  'Março',
-  'Abril',
-  'Maio',
-  'Junho',
-  'Julho',
-  'Agosto',
-  'Setembro',
-  'Outubro',
-  'Novembro',
-  'Dezembro',
-] as const;
-
-const PT_WEEKDAY_SHORT = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'] as const;
-const PT_WEEKDAY_LONG = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo'] as const;
+/**
+ * The week view is a planner layout (Monday–Friday on top, Saturday, Sunday
+ * and Sem data below), so it always starts on Monday. The month grid starts
+ * on the locale's first weekday (`getWeekStartsOn`).
+ */
+const WEEK_VIEW_STARTS_ON = 1;
 
 function parseDateKey(dateKey: string): Date {
   return new Date(`${dateKey}T00:00:00`);
@@ -58,11 +49,10 @@ function getTaskDateKey(task: Task): string | null {
   return task.due_date ? task.due_date.split('T')[0] : null;
 }
 
-function startOfWeek(date: Date): Date {
+function startOfWeek(date: Date, weekStartsOn: number): Date {
   const result = new Date(date);
-  const dayOfWeek = result.getDay();
-  const daysFromMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
-  result.setDate(result.getDate() - daysFromMonday);
+  const daysFromStart = (result.getDay() - weekStartsOn + 7) % 7;
+  result.setDate(result.getDate() - daysFromStart);
   result.setHours(0, 0, 0, 0);
   return result;
 }
@@ -83,25 +73,11 @@ function isSameDay(a: Date, b: Date): boolean {
   return toDateKey(a) === toDateKey(b);
 }
 
-function formatMonthYear(date: Date): string {
-  return `${PT_MONTH_NAMES[date.getMonth()]} ${date.getFullYear()}`;
-}
-
-function formatDayTitle(date: Date): string {
-  return `${date.getDate()} ${PT_MONTH_NAMES[date.getMonth()]}`;
-}
-
-function formatWeekTitle(days: Date[]): string {
-  const first = days[0];
-
-  return `${PT_MONTH_NAMES[first.getMonth()]} ${first.getFullYear()}`;
-}
-
-function buildMonthDays(anchorDate: Date): Date[] {
+function buildMonthDays(anchorDate: Date, weekStartsOn: number): Date[] {
   const firstOfMonth = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1);
   const lastOfMonth = new Date(anchorDate.getFullYear(), anchorDate.getMonth() + 1, 0);
-  const start = startOfWeek(firstOfMonth);
-  const end = addDays(startOfWeek(addDays(lastOfMonth, 6)), 6);
+  const start = startOfWeek(firstOfMonth, weekStartsOn);
+  const end = addDays(startOfWeek(addDays(lastOfMonth, 6), weekStartsOn), 6);
   const days: Date[] = [];
 
   for (let day = new Date(start); day <= end; day = addDays(day, 1)) {
@@ -145,6 +121,7 @@ function CalendarEmptySlot({
   onDeactivate: () => void;
   onCreateTask?: (title: string, dueDate?: string) => Promise<void>;
 }) {
+  const { t } = useTranslation('tasks');
   const [title, setTitle] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -186,7 +163,7 @@ function CalendarEmptySlot({
                 onDeactivate();
               }
             }}
-          placeholder="Nova tarefa..."
+          placeholder={t('calendar.newTaskPlaceholder')}
         />
       </form>
     );
@@ -201,7 +178,7 @@ function CalendarEmptySlot({
     >
       {isHovered && onCreateTask && (
         <span className={styles.emptySlotHint}>
-          <Plus size={13} aria-hidden /> Nova tarefa
+          <Plus size={13} aria-hidden /> {t('calendar.newTask')}
         </span>
       )}
     </div>
@@ -217,6 +194,7 @@ function MonthCellCreate({
   onCreateTask?: (title: string, dueDate?: string) => Promise<void>;
   onDeactivate: () => void;
 }) {
+  const { t } = useTranslation('tasks');
   const [title, setTitle] = useState('');
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -243,7 +221,7 @@ function MonthCellCreate({
           setTitle('');
           onDeactivate();
         }}
-        placeholder="Nova tarefa..."
+        placeholder={t('calendar.newTaskPlaceholder')}
       />
     </form>
   );
@@ -272,6 +250,8 @@ function CalendarTaskPill({
   onDragStart: (task: Task) => void;
   onDragEnd: () => void;
 }) {
+  const { t } = useTranslation('tasks');
+  const { formatTime } = useFormat();
   const classes = [
     styles.taskPill,
     compact && styles.taskPillCompact,
@@ -304,14 +284,14 @@ function CalendarTaskPill({
       <TaskCheckbox
         checked={task.completed}
         onChange={() => onToggleCompletion(task.id)}
-        ariaLabel={task.completed ? 'Marcar como não concluída' : 'Marcar como concluída'}
+        ariaLabel={task.completed ? t('calendar.markIncomplete') : t('calendar.markComplete')}
         className={styles.calendarCheckbox}
       />
       <span className={styles.taskTitle}>{task.title}</span>
       <div className={styles.taskActions}>
         <button
           className={styles.taskActionBtn}
-          title="Editar tarefa"
+          title={t('calendar.editTask')}
           onClick={(e) => { e.stopPropagation(); onTaskClick(task); }}
         >
           <PencilSimple size={14} />
@@ -319,7 +299,7 @@ function CalendarTaskPill({
         {onDelete && (
           <button
             className={styles.taskActionBtn}
-            title="Deletar tarefa"
+            title={t('calendar.deleteTask')}
             onClick={(e) => { e.stopPropagation(); onDelete(task.id); }}
           >
             <Trash size={14} />
@@ -334,7 +314,7 @@ function CalendarTaskPill({
         />
       )}
       {task.time && (
-        <Chip label={task.time} size="small" chipStyle="outline" className={styles.taskTimeChip} />
+        <Chip label={formatTime(task.time) || task.time} size="small" chipStyle="outline" className={styles.taskTimeChip} />
       )}
     </div>
   );
@@ -354,6 +334,8 @@ export function CalendarView({
   onDeleteTask,
   inboxOpen = false,
 }: CalendarViewProps) {
+  const { t } = useTranslation(['tasks', 'common']);
+  const { weekStartsOn, weekdayNames, formatDate } = useFormat();
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
   const [activeSlotKey, setActiveSlotKey] = useState<string | null>(null);
@@ -368,10 +350,13 @@ export function CalendarView({
   }, []);
   const parsedAnchorDate = useMemo(() => parseDateKey(anchorDate), [anchorDate]);
   const weekDays = useMemo(
-    () => Array.from({ length: 7 }, (_, index) => addDays(startOfWeek(parsedAnchorDate), index)),
+    () => Array.from({ length: 7 }, (_, index) => addDays(startOfWeek(parsedAnchorDate, WEEK_VIEW_STARTS_ON), index)),
     [parsedAnchorDate],
   );
-  const monthDays = useMemo(() => buildMonthDays(parsedAnchorDate), [parsedAnchorDate]);
+  const monthDays = useMemo(
+    () => buildMonthDays(parsedAnchorDate, weekStartsOn),
+    [parsedAnchorDate, weekStartsOn],
+  );
   const tasksByDate = useMemo(() => {
     const grouped = new Map<string, Task[]>();
 
@@ -390,7 +375,8 @@ export function CalendarView({
     return grouped;
   }, [tasks]);
 
-  const activeTitle = view === 'week' ? formatWeekTitle(weekDays) : formatMonthYear(parsedAnchorDate);
+  // Week view: the month of its first day
+  const activeTitle = formatDate(view === 'week' ? weekDays[0] : parsedAnchorDate, 'monthYear');
 
   const handlePrevious = () => {
     const nextDate = view === 'week'
@@ -488,7 +474,7 @@ export function CalendarView({
     setDropTargetKey(null);
   };
 
-  const renderWeekDayColumn = (day: Date, weekdayLabel: string, totalSlots: number) => {
+  const renderWeekDayColumn = (day: Date, totalSlots: number) => {
     const dateKey = toDateKey(day);
     const dayTasks = tasksByDate.get(dateKey) ?? [];
     const isToday = isSameDay(day, today);
@@ -512,8 +498,8 @@ export function CalendarView({
         onDrop={(event) => void handleDropOnDate(event, dateKey)}
       >
         <div className={`${styles.weekDayHeader} ${isToday ? styles.weekDayHeaderActive : ''}`}>
-          <span className={styles.weekDayNumber}>{formatDayTitle(day)}</span>
-          <span className={styles.weekDayName}>{weekdayLabel}</span>
+          <span className={styles.weekDayNumber}>{formatDate(day, 'dayLongMonth')}</span>
+          <span className={styles.weekDayName}>{formatDate(day, 'weekday')}</span>
         </div>
         <div className={styles.weekDayTasks}>
           {dayTasks.map((task) => (
@@ -549,7 +535,7 @@ export function CalendarView({
   };
 
   return (
-    <section className={styles.root} aria-label="Calendário de tarefas">
+    <section className={styles.root} aria-label={t('calendar.ariaLabel')}>
       <div className={styles.toolbar}>
         <div className={styles.periodControls}>
           <div className={styles.navControls}>
@@ -559,7 +545,7 @@ export function CalendarView({
               size="small"
               icon={CaretLeft}
               iconPosition="icon-only"
-              aria-label={view === 'week' ? 'Semana anterior' : 'Mês anterior'}
+              aria-label={view === 'week' ? t('common:time.previousWeek') : t('calendar.previousMonth')}
               onClick={handlePrevious}
             />
             <Button
@@ -568,7 +554,7 @@ export function CalendarView({
               size="small"
               icon={CaretRight}
               iconPosition="icon-only"
-              aria-label={view === 'week' ? 'Próxima semana' : 'Próximo mês'}
+              aria-label={view === 'week' ? t('common:time.nextWeek') : t('calendar.nextMonth')}
               onClick={handleNext}
             />
           </div>
@@ -580,7 +566,7 @@ export function CalendarView({
               className={styles.todayButton}
               onClick={handleToday}
             >
-              Hoje
+              {t('common:time.today')}
             </Button>
             <h2 className={styles.title}>{activeTitle}</h2>
           </div>
@@ -598,9 +584,7 @@ export function CalendarView({
                 (d) => (tasksByDate.get(toDateKey(d)) ?? []).length,
               );
               const weekdaySlots = Math.max(5, Math.max(...weekdayTaskCounts) + 1);
-              return weekDays.slice(0, 5).map((day, index) =>
-                renderWeekDayColumn(day, PT_WEEKDAY_LONG[index], weekdaySlots),
-              );
+              return weekDays.slice(0, 5).map((day) => renderWeekDayColumn(day, weekdaySlots));
             })()}
           </div>
 
@@ -666,11 +650,11 @@ export function CalendarView({
                 onDragLeave={() => setDropTargetKey(null)}
                 onDrop={(event) => void handleDropOnUndated(event)}
               >
-                {renderWeekDayColumn(weekDays[5], PT_WEEKDAY_LONG[5], bottomSlots)}
-                {renderWeekDayColumn(weekDays[6], PT_WEEKDAY_LONG[6], bottomSlots)}
+                {renderWeekDayColumn(weekDays[5], bottomSlots)}
+                {renderWeekDayColumn(weekDays[6], bottomSlots)}
                 <div className={styles.somedaySection}>
                   <div className={styles.weekDayHeader}>
-                    <span className={styles.weekDayNumber}>Sem data</span>
+                    <span className={styles.weekDayNumber}>{t('common:time.noDate')}</span>
                   </div>
                   <div className={styles.somedayInnerGrid}>
                     {renderSomedayCol(undatedCol0, 0)}
@@ -689,7 +673,7 @@ export function CalendarView({
             onScroll={() => { setOverflowPopoverKey(null); setPopoverAnchor(null); }}
           >
             <div className={styles.monthWeekdays}>
-              {PT_WEEKDAY_SHORT.map((weekday) => (
+              {weekdayNames('short', weekStartsOn).map((weekday) => (
                 <span key={weekday}>{weekday}</span>
               ))}
             </div>
@@ -738,6 +722,7 @@ export function CalendarView({
                           type="button"
                           className={`${styles.monthAddBtn} ${!isCellHovered ? styles.monthAddBtnIdle : ''}`}
                           onClick={() => setActiveSlotKey(cellSlotKey)}
+                          aria-label={t('calendar.newTask')}
                         >
                           <Plus size={12} aria-hidden />
                         </button>
@@ -766,7 +751,7 @@ export function CalendarView({
                         className={`${styles.moreButton} ${overflowPopoverKey === dateKey ? styles.moreButtonActive : ''}`}
                         onClick={(e) => handleOverflowClick(e, dateKey)}
                       >
-                        +{hiddenCount} tarefas
+                        {t('calendar.moreTasks', { count: hiddenCount })}
                       </button>
                     )}
 
@@ -779,7 +764,7 @@ export function CalendarView({
           {inboxOpen && (
             <aside
               className={`${styles.inboxPanel} ${dropTargetKey === 'undated' ? styles.dropTarget : ''}`}
-              aria-label="Sem data"
+              aria-label={t('common:time.noDate')}
               onDragEnter={() => setDropTargetKey('undated')}
               onDragOver={(event) => {
                 event.preventDefault();
@@ -790,13 +775,13 @@ export function CalendarView({
               onDrop={(event) => void handleDropOnUndated(event)}
             >
               <div className={styles.inboxHeader}>
-                <span>Sem data</span>
+                <span>{t('common:time.noDate')}</span>
                 <span className={styles.inboxCount}>{undatedTasks.length}</span>
               </div>
               <div className={styles.inboxList}>
                 {undatedTasks.length > 0 ? (
                   <>
-                    <p className={styles.inboxHint}>Arraste uma tarefa para um dia do calendário.</p>
+                    <p className={styles.inboxHint}>{t('calendar.inbox.dragHint')}</p>
                     {undatedTasks.map((task) => (
                       <CalendarTaskPill
                         key={task.id}
@@ -814,7 +799,7 @@ export function CalendarView({
                     ))}
                   </>
                 ) : (
-                  <p className={styles.inboxHint}>Nenhuma tarefa sem data.</p>
+                  <p className={styles.inboxHint}>{t('calendar.inbox.empty')}</p>
                 )}
               </div>
             </aside>
@@ -840,7 +825,7 @@ export function CalendarView({
               compact
               card
               isDragging={draggedTaskId === task.id}
-              onTaskClick={(t) => { onTaskClick(t); setOverflowPopoverKey(null); }}
+              onTaskClick={(clicked) => { onTaskClick(clicked); setOverflowPopoverKey(null); }}
               onToggleCompletion={onToggleCompletion}
               onDelete={onDeleteTask}
               onDragStart={(dragTask) => setDraggedTaskId(dragTask.id)}

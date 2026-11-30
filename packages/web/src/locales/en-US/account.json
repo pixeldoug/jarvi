@@ -1,0 +1,232 @@
+{
+  "password": {
+    "minLength": "Your password needs at least 8 characters.",
+    "newMinLength": "Your new password needs at least 8 characters.",
+    "mismatch": "The passwords don't match.",
+    "tooWeak": "Pick a stronger password.",
+    "helper": "At least 8 characters"
+  },
+  "addEmail": {
+    "form": {
+      "title": "Add email",
+      "description": "We'll send you a code to confirm the email is yours. Once it's confirmed, you can use it to sign in.",
+      "emailLabel": "Email",
+      "emailPlaceholder": "you@email.com",
+      "passwordLabel": "Password",
+      "passwordPlaceholder": "Create a password",
+      "confirmLabel": "Confirm password",
+      "confirmPlaceholder": "Enter it again",
+      "submit": "Send code"
+    },
+    "otp": {
+      "title": "Confirm your email",
+      "description": "Enter the 6-digit code we sent to {{email}}.",
+      "descriptionWithLocalCode": "Enter the 6-digit code we sent to {{email}}. Local code: {{code}}",
+      "resend": "Resend code"
+    },
+    "errors": {
+      "invalidEmail": "Enter a valid email.",
+      "addFailed": "Couldn't add your email.",
+      "resendFailed": "Couldn't resend the code.",
+      "invalidCode": "That code isn't valid."
+    },
+    "toast": {
+      "resent": "We sent a new code to this email.",
+      "confirmed": "Email confirmed. You can now also sign in with your email and password."
+    }
+  },
+  "changePassword": {
+    "title": "Change password",
+    "description": "Enter your current password and choose a new one for {{email}}.",
+    "currentLabel": "Current password",
+    "currentPlaceholder": "Enter your current password",
+    "forgot": "Forgot your password?",
+    "newLabel": "New password",
+    "newPlaceholder": "Enter a new password",
+    "confirmLabel": "Confirm new password",
+    "confirmPlaceholder": "Enter it again",
+    "submit": "Save password",
+    "error": "Couldn't update your password.",
+    "success": "Password updated!"
+  },
+  "deleteAccount": {
+    "title": "Delete account",
+    "intro": "This is <strong>permanent and can't be undone</strong>. When you confirm:",
+    "consequences": {
+      "data": "All your tasks, notes, categories and lists will be erased.",
+      "subscription": "Your Stripe subscription will be canceled right away.",
+      "connections": "Your WhatsApp and Google connections will be removed.",
+      "accessWhatsapp": "You'll lose access to Jarvi with this WhatsApp number.",
+      "accessEmail": "You'll lose access to Jarvi with this email."
+    },
+    "billingNote": "Your billing history stays in Stripe for auditing, but your personal data will be removed from the app.",
+    "confirmWord": "DELETE",
+    "confirmLabel": "Type {{word}} to confirm",
+    "submit": "Delete account",
+    "deleting": "Deleting...",
+    "error": "Couldn't delete your account",
+    "success": "Account deleted. Take care!"
+  },
+  "disconnectEmail": {
+    "title": "Disconnect email",
+    "description": "You'll stop signing in with {{email}} and use only WhatsApp.",
+    "descriptionNoEmail": "You'll stop signing in with this email and use only WhatsApp.",
+    "error": "Couldn't disconnect your email.",
+    "success": "Email disconnected. From now on, you'll sign in with WhatsApp only."
+  },
+  "disconnectWhatsApp": {
+    "title": "Disconnect WhatsApp",
+    "description": "You'll stop chatting with Jarvi on this number and sign in with email only. You can connect again later in Apps.",
+    "error": "Couldn't disconnect WhatsApp.",
+    "success": "WhatsApp disconnected."
+  },
+  "disconnectGoogle": {
+    "intro": {
+      "title": "Unlink Google",
+      "description": "You sign in to Jarvi with your Google account. To unlink it, first create a password — you'll use it to sign in with your email from now on.",
+      "descriptionWithEmail": "You sign in to Jarvi with your Google account ({{email}}). To unlink it, first create a password — you'll use it to sign in with your email from now on.",
+      "dataKept": "Your data, tasks, categories and settings will all stay put.",
+      "createPassword": "Create password"
+    },
+    "createPassword": {
+      "title": "Create a password",
+      "description": "You'll use this password to sign in with your email once Google is unlinked.",
+      "newLabel": "New password",
+      "newPlaceholder": "Enter a password",
+      "confirmLabel": "Confirm password",
+      "confirmPlaceholder": "Enter it again"
+    },
+    "confirm": {
+      "title": "Confirm unlinking",
+      "description": "Your password is saved. Once you unlink, you won't be able to sign in with Google — use <strong>{{email}}</strong> and the password you just created.",
+      "keepLinked": "Keep it linked",
+      "submit": "Unlink Google"
+    },
+    "confirmWhatsapp": {
+      "title": "Disconnect Google",
+      "description": "You'll stop signing in with Google and use only WhatsApp.",
+      "descriptionWithEmail": "You'll stop signing in with Google ({{email}}) and use only WhatsApp.",
+      "descriptionWithPhone": "You'll stop signing in with Google and use only WhatsApp ({{phone}}).",
+      "descriptionWithEmailAndPhone": "You'll stop signing in with Google ({{email}}) and use only WhatsApp ({{phone}})."
+    },
+    "noDataLost": "Nothing will be deleted. You can keep using your current session.",
+    "success": {
+      "title": "All set!",
+      "descriptionWhatsapp": "Google is unlinked. Next time, sign in with WhatsApp.",
+      "descriptionEmail": "Google is unlinked. Next time, sign in with <strong>{{email}}</strong> and your password.",
+      "gotIt": "Got it"
+    },
+    "errors": {
+      "createPasswordFailed": "Couldn't create your password.",
+      "passwordRequired": "Create a password before unlinking.",
+      "disconnectFailed": "Couldn't unlink Google."
+    },
+    "toast": {
+      "passwordCreated": "Password created!",
+      "disconnectedWhatsapp": "Google unlinked. From now on, you'll sign in with WhatsApp only.",
+      "disconnectedEmail": "Google unlinked. Use your email and password next time you sign in."
+    }
+  },
+  "profile": {
+    "avatar": {
+      "update": "Change photo",
+      "uploading": "Uploading...",
+      "removing": "Removing...",
+      "help": "Pick an image up to 4 MB.",
+      "invalidFormat": "That format won't work. Use JPG, PNG or WebP.",
+      "tooLarge": "That image is too big. 4 MB max.",
+      "updateError": "Couldn't update your photo",
+      "updated": "Photo updated!",
+      "readError": "Couldn't read the file",
+      "nothingToRemove": "You don't have a profile photo to remove.",
+      "removeError": "Couldn't remove your photo",
+      "removed": "Photo removed!"
+    },
+    "name": {
+      "label": "Name",
+      "placeholder": "Your name",
+      "error": "Couldn't update your name",
+      "updated": "Name updated!"
+    },
+    "preferredName": {
+      "label": "What should Jarvi call you?",
+      "placeholder": "e.g. Alex, Sam, Kate...",
+      "helper": "This is how Jarvi will refer to you everywhere in the app.",
+      "error": "Couldn't update your nickname",
+      "updated": "Nickname updated!"
+    },
+    "timezone": {
+      "label": "Time zone",
+      "helper": "Jarvi uses this to get the dates and times in your tasks right.",
+      "error": "Couldn't save your time zone",
+      "updated": "Time zone updated!",
+      "options": {
+        "saoPaulo": "Brasília (UTC-3)",
+        "manaus": "Manaus (UTC-4)",
+        "belem": "Belém / Fortaleza (UTC-3)",
+        "noronha": "Fernando de Noronha (UTC-2)",
+        "rioBranco": "Rio Branco (UTC-5)",
+        "newYork": "Eastern — New York / Miami (UTC-5/-4)",
+        "chicago": "Central — Chicago / Dallas (UTC-6/-5)",
+        "denver": "Mountain — Denver / Phoenix (UTC-7/-6)",
+        "losAngeles": "Pacific — Los Angeles / Seattle (UTC-8/-7)",
+        "anchorage": "Alaska — Anchorage (UTC-9/-8)",
+        "honolulu": "Hawaii (UTC-10)",
+        "toronto": "Toronto / Montreal (UTC-5/-4)",
+        "vancouver": "Vancouver (UTC-8/-7)",
+        "mexicoCity": "Mexico City (UTC-6/-5)",
+        "buenosAires": "Buenos Aires (UTC-3)",
+        "santiago": "Santiago (UTC-4/-3)",
+        "lima": "Lima / Bogotá (UTC-5)",
+        "lisbon": "Lisbon (UTC+0/+1)",
+        "london": "London (UTC+0/+1)",
+        "madrid": "Madrid / Paris (UTC+1/+2)",
+        "berlin": "Berlin / Amsterdam (UTC+1/+2)",
+        "rome": "Rome / Milan (UTC+1/+2)",
+        "moscow": "Moscow (UTC+3)",
+        "dubai": "Dubai (UTC+4)",
+        "kolkata": "India (UTC+5:30)",
+        "bangkok": "Bangkok / Jakarta (UTC+7)",
+        "singapore": "Singapore / Kuala Lumpur (UTC+8)",
+        "shanghai": "Shanghai / Beijing (UTC+8)",
+        "tokyo": "Tokyo (UTC+9)",
+        "sydney": "Sydney (UTC+10/+11)"
+      }
+    },
+    "linkGoogle": {
+      "success": "Google linked!",
+      "error": "Couldn't link Google."
+    },
+    "deleteAccount": {
+      "label": "Delete account",
+      "button": "Delete account",
+      "warning": "Deleting your account is permanent. You'll lose access to all your data right away."
+    }
+  },
+  "loginMethods": {
+    "title": "Ways to sign in",
+    "description": "Manage how you sign in to Jarvi.",
+    "manage": "Manage",
+    "changePassword": "Change password",
+    "email": {
+      "title": "Email",
+      "pending": "Waiting for confirmation at {{email}}.",
+      "connected": "Connected as {{email}}.",
+      "empty": "Add an email and password to sign in.",
+      "moreOptions": "More email options"
+    },
+    "whatsapp": {
+      "title": "WhatsApp",
+      "connected": "Connected to {{phone}}.",
+      "empty": "Sign in to Jarvi with WhatsApp.",
+      "moreOptions": "More WhatsApp options"
+    },
+    "google": {
+      "title": "Google",
+      "connected": "Connected as {{email}}.",
+      "signInWithEmail": "Sign in with your Google account, {{email}}.",
+      "signIn": "Sign in with your Google account.",
+      "moreOptions": "More Google options"
+    }
+  }
+}

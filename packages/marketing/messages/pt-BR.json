@@ -1,0 +1,99 @@
+{
+  "metadata": {
+    "home": {
+      "title": "Jarvi – App de tarefas com memória inteligente",
+      "description": "Jarvi é um app de tarefas com IA e memória inteligente que te ajuda a organizar desde pequenas tarefas até as mais complexas.",
+      "socialDescription": "Organize tarefas complexas e tarefas do dia a dia com o Jarvi, um app de produtividade com IA e memória inteligente."
+    },
+    "manifesto": {
+      "title": "Manifesto – Jarvi",
+      "description": "Por que estou criando a Jarvi: a vida pessoal não deveria acontecer apenas no tempo que sobra."
+    },
+    "terms": {
+      "title": "Termos de Uso – Jarvi",
+      "description": "Leia os Termos de Uso da plataforma Jarvi."
+    },
+    "privacy": {
+      "title": "Política de Privacidade – Jarvi",
+      "description": "Leia a Política de Privacidade da plataforma Jarvi."
+    },
+    "ogImage": {
+      "alt": "Jarvi – App de tarefas com memória inteligente",
+      "headline": "App de tarefas com memória inteligente",
+      "subline": "Organize desde pequenas tarefas até as mais complexas com IA."
+    }
+  },
+  "nav": {
+    "homeAriaLabel": "Jarvi – página inicial",
+    "manifesto": "Manifesto",
+    "login": "Login",
+    "signup": "Criar conta"
+  },
+  "landing": {
+    "betaTag": "VERSÃO BETA",
+    "heroTitle": "Assistente de tarefas com IA que funciona no WhatsApp",
+    "heroDescription": "Jarvi é um assistente de IA que te ajuda a anotar, organizar e lembrar o que importa. Aprende com você, no WhatsApp e em outros apps.",
+    "previewAlt": "Preview do app Jarvi",
+    "featuresTag": "FUNCIONALIDADES",
+    "featuresTitle": "Um app que aprende com você",
+    "featuresDescription": "A Jarvi cria memória a partir das suas tarefas e quanto mais você usa o app, mais ela aprende a ajudar você.",
+    "featuresTablistLabel": "Funcionalidades",
+    "playback": {
+      "restart": "Reiniciar apresentação",
+      "play": "Reproduzir apresentação",
+      "pause": "Pausar apresentação"
+    },
+    "features": {
+      "whatsapp": {
+        "title": "Crie tarefas pelo WhatsApp",
+        "description": "Envie textos, áudios ou documentos e a Jarvi entende o contexto e cria a tarefa para você."
+      },
+      "email": {
+        "title": "Centralize suas tarefas",
+        "description": "Integre suas ferramentas e acompanhe tudo o que precisa fazer em um único lugar, sem perder nada."
+      },
+      "calendar": {
+        "title": "Memória que evolui com você",
+        "description": "A Jarvi aprende com suas interações e com os dados de apps conectados para construir seu contexto."
+      },
+      "wand": {
+        "title": "Do seu jeito, com ou sem IA",
+        "description": "Crie e edite tarefas manualmente ou com ajuda da IA. Você escolhe o que for mais prático."
+      },
+      "cards": {
+        "title": "Organize suas ideias conversando com a Jarvi",
+        "description": "Interaja com a Jarvi para clarear prioridades e transformar pensamentos em ações."
+      },
+      "checks": {
+        "title": "A experiência com a sua cara",
+        "description": "Customize tema e visual para deixar tudo mais leve e agradável no dia a dia."
+      }
+    }
+  },
+  "cta": {
+    "title": "Pronto para experimentar?",
+    "description": "Seja um dos primeiros a testar a Jarvi e contribuir com feedbacks",
+    "button": "Criar conta"
+  },
+  "footer": {
+    "madeBy": "{year} – Uma empresa desenvolvida por <link>Strides Digital</link>",
+    "manifesto": "Manifesto",
+    "terms": "Termos de Uso",
+    "privacy": "Política de Privacidade",
+    "languageLabel": "Idioma"
+  },
+  "legal": {
+    "backToSite": "← Voltar ao site"
+  },
+  "notFound": {
+    "title": "Página não encontrada",
+    "description": "A página que você procura não existe ou foi movida.",
+    "backHome": "Voltar para o início"
+  },
+  "error": {
+    "title": "Algo deu errado",
+    "description": "Ocorreu um erro inesperado. Tente novamente ou volte para a página principal.",
+    "retry": "Tentar novamente",
+    "backHome": "Voltar para o início"
+  }
+}

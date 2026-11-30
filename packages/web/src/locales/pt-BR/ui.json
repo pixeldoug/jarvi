@@ -1,0 +1,189 @@
+{
+  "controlBar": {
+    "placeholder": "O que você tem em mente?",
+    "titlePlaceholder": "Digite o título da tarefa",
+    "descriptionPlaceholder": "Descrição",
+    "aiMode": "Modo AI",
+    "createTask": "Criar tarefa",
+    "attachFile": "Anexar arquivo",
+    "dropToAttach": "Solte para anexar",
+    "viewAttachment": "Visualizar {{name}}",
+    "removeAttachment": "Remover {{name}}",
+    "dateWithTime": "{{date}} {{time}}",
+    "chips": {
+      "category": "Categoria",
+      "priority": "Prioridade",
+      "priorityHigh": "Urgente",
+      "priorityMedium": "Média",
+      "priorityLow": "Baixa",
+      "recurrence": "Recorrência"
+    },
+    "toast": {
+      "taskCreated": "Tarefa criada com sucesso",
+      "view": "Visualizar",
+      "categoryExists": "Categoria já existe",
+      "categoryExistsHint": "Escolha um nome diferente",
+      "categoryCreateError": "Erro ao criar categoria"
+    }
+  },
+  "richTextEditor": {
+    "placeholder": "Adicionar descrição...",
+    "ariaLabel": "Descrição da tarefa",
+    "groupLabel": "Editor de descrição",
+    "dropToAttach": "Solte para anexar",
+    "fileTooLarge": "\"{{name}}\" excede o limite de {{limit}} MB.",
+    "imageInserted": "Imagem \"{{name}}\" inserida.",
+    "fileAttached": "Arquivo \"{{name}}\" anexado.",
+    "attachFailed": "Não foi possível anexar \"{{name}}\".",
+    "inlineAttachment": "Anexo: {{name}} ({{size}})",
+    "fileSize": {
+      "bytes": "{{size}} B",
+      "kilobytes": "{{size}} KB",
+      "megabytes": "{{size}} MB"
+    }
+  },
+  "attachments": {
+    "count_one": "{{count}} anexo",
+    "count_other": "{{count}} anexos",
+    "listLabel": "Arquivos anexados",
+    "view": "Visualizar {{name}}",
+    "remove": "Remover anexo {{name}}",
+    "fallbackLabel": "anexo"
+  },
+  "attachmentViewer": {
+    "dialogLabel": "Visualizar {{name}}",
+    "noPreview": "Prévia não disponível para este tipo de arquivo",
+    "delete": "Excluir anexo",
+    "download": "Baixar arquivo",
+    "close": "Fechar visualizador"
+  },
+  "editorToolbar": {
+    "label": "Barra de formatação",
+    "headingLevel": "Nível de título",
+    "headingLevels": "Níveis de título",
+    "headings": {
+      "text": "Texto",
+      "h1": "Título 1",
+      "h2": "Título 2",
+      "h3": "Título 3"
+    },
+    "ai": {
+      "improve": "Melhorar",
+      "improving": "Melhorando…",
+      "improveWithAi": "Melhorar com IA",
+      "textUpdated": "Texto atualizado"
+    },
+    "bold": "Negrito",
+    "boldTitle": "Negrito (⌘B)",
+    "italic": "Itálico",
+    "italicTitle": "Itálico (⌘I)",
+    "strike": "Tachado",
+    "link": "Link",
+    "insertLink": "Inserir link",
+    "pasteLink": "Cole o link",
+    "linkUrl": "URL do link",
+    "removeLink": "Remover",
+    "applyLink": "Aplicar",
+    "orderedList": "Lista numerada",
+    "bulletList": "Lista com marcadores",
+    "attachFile": "Anexar arquivo",
+    "taskList": "Itens de ação",
+    "moreFormatting": "Mais opções de formatação",
+    "redo": "Refazer",
+    "underline": "Sublinhado",
+    "inlineCode": "Código inline",
+    "codeBlock": "Bloco de código",
+    "insertImage": "Inserir imagem"
+  },
+  "slashCommands": {
+    "text": "Texto",
+    "heading1": "Título 1",
+    "heading2": "Título 2",
+    "heading3": "Título 3",
+    "bulletList": "Lista com marcadores",
+    "orderedList": "Lista numerada",
+    "actionItem": "Item de ação",
+    "codeBlock": "Bloco de código",
+    "image": "Imagem"
+  },
+  "aiRewrite": {
+    "actions": {
+      "grammar": "Corrigir gramática",
+      "improve": "Melhorar escrita",
+      "shorten": "Encurtar",
+      "expand": "Expandir"
+    },
+    "unavailable": {
+      "noSelection": "Selecione um trecho de texto",
+      "unsupported": "A IA funciona só com texto: tire imagens, anexos e código da seleção"
+    },
+    "errors": {
+      "tooLong": "O trecho é longo demais. Selecione uma parte menor.",
+      "rateLimited": "Muitas solicitações. Tente de novo em instantes.",
+      "proOnly": "Os recursos de IA fazem parte do plano Pro.",
+      "generic": "Não foi possível usar a IA agora. Tente de novo.",
+      "editorClosed": "O editor foi fechado.",
+      "textChanged": "O texto mudou enquanto a IA trabalhava. Tente de novo.",
+      "empty": "A IA não devolveu texto. Tente de novo.",
+      "linkedItems": "Selecione os itens que já são tarefas um de cada vez."
+    }
+  },
+  "whatsNewCard": {
+    "welcome": {
+      "eyebrow": "Seja bem-vindo!",
+      "heading": "Comece conectando a Jarvi no seu WhatsApp",
+      "bodyLabel": "Depois disso, você poderá",
+      "skip": "Pular por enquanto",
+      "features": {
+        "tasks": "Transformar mensagens em tarefas",
+        "reminders": "Receber lembretes automaticamente",
+        "chat": "Se organizar conversando com a Jarvi"
+      }
+    },
+    "floating": {
+      "eyebrow": "Conecte seu WhatsApp",
+      "heading": "Sua experiência fica muito melhor com a Jarvi no WhatsApp",
+      "dismiss": "Não mostrar mais",
+      "features": {
+        "tasks": "Transforme mensagens em tarefas",
+        "reminders": "Receba lembretes automaticamente",
+        "chat": "Organize-se conversando com a Jarvi"
+      }
+    }
+  },
+  "categoryRow": {
+    "edit": "Editar categoria",
+    "delete": "Deletar categoria",
+    "hideFromSidebar": "Ocultar da barra lateral",
+    "showInSidebar": "Mostrar na barra lateral"
+  },
+  "connectionChip": {
+    "connected": "Conectado",
+    "pending": "Pendente"
+  },
+  "themeToggle": {
+    "toLight": "Ativar modo claro",
+    "toDark": "Ativar modo escuro"
+  },
+  "chip": {
+    "clear": "Limpar"
+  },
+  "badge": {
+    "remove": "Remover {{label}}"
+  },
+  "collapsible": {
+    "collapse": "Recolher {{label}}",
+    "expand": "Expandir {{label}}"
+  },
+  "tagInput": {
+    "label": "Tags",
+    "placeholder": "Selecionar",
+    "toggle": "Abrir ou fechar opções"
+  },
+  "textInput": {
+    "action": "Ação"
+  },
+  "logo": {
+    "alt": "Logo da Jarvi"
+  }
+}

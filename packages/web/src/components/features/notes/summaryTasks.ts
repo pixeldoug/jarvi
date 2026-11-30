@@ -125,7 +125,12 @@ export function isConvertibleStep(item: SummaryTaskItem): boolean {
   return item.text !== '' && !item.taskId && !item.reviewOf;
 }
 
-const NEXT_STEPS_HEADING = 'proximos passos';
+/**
+ * The next-steps heading the AI writes, in every summary language (accents
+ * and case ignored). A summary keeps the language it was generated in, so a
+ * note summarized in pt-BR still splits after the user switches to en-US.
+ */
+const NEXT_STEPS_HEADINGS: ReadonlySet<string> = new Set(['proximos passos', 'next steps']);
 
 function headingKey(node: DocNode): string {
   if (node.type !== 'heading') return '';
@@ -149,7 +154,7 @@ export function splitNextStepsSection(raw: string | null | undefined): { body: s
   const doc = parseDoc(raw);
   if (!doc || !raw) return null;
   const blocks = doc.content ?? [];
-  const start = blocks.findIndex((node) => headingKey(node) === NEXT_STEPS_HEADING);
+  const start = blocks.findIndex((node) => NEXT_STEPS_HEADINGS.has(headingKey(node)));
   if (start < 0) return { body: raw, section: [] };
   let end = start + 1;
   while (end < blocks.length && blocks[end].type !== 'heading') end += 1;

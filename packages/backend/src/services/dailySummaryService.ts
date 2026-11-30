@@ -23,11 +23,18 @@
 import cron from 'node-cron';
 import { v4 as uuidv4 } from 'uuid';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
-import { getDateTimeForTimezone, getWeekdayNamePt } from './agent/core/time';
+import { getDateTimeForTimezone } from './agent/core/time';
 import { normalizeTaskDueDate } from './agent/core/tasks';
 import { localWallClockToUtcIso } from './reminderService';
-import { DAILY_SUMMARY_TEMPLATE_SIDS, sendDailySummaryMessage } from './whatsappService';
+import {
+  getDailySummaryTemplateSid,
+  resolveDailySummaryTemplateLocale,
+  sendDailySummaryMessage,
+} from './whatsappService';
 import { sanitizeTimeString } from '../utils/taskTime';
+import { withoutPlaceholderName } from '../utils/placeholderName';
+import { DEFAULT_LOCALE, getUserLocale, t, type Locale } from '../i18n';
+import { formatClockString, formatDayMonth, formatWeekday } from '../i18n/format';
 
 const FALLBACK_TIMEZONE = 'America/Sao_Paulo';
 export const DEFAULT_DAILY_SUMMARY_TIME = '08:00';
@@ -143,12 +150,12 @@ const daysBetween = (fromIso: string, toIso: string): number => {
   return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86_400_000);
 };
 
-const compareItems = (a: DailySummaryItem, b: DailySummaryItem): number => {
+const compareItems = (locale: Locale) => (a: DailySummaryItem, b: DailySummaryItem): number => {
   const dateCmp = (a.dueDate ?? '9999-99-99').localeCompare(b.dueDate ?? '9999-99-99');
   if (dateCmp !== 0) return dateCmp;
   const timeCmp = (a.time ?? '99:99').localeCompare(b.time ?? '99:99');
   if (timeCmp !== 0) return timeCmp;
-  return a.title.localeCompare(b.title, 'pt-BR');
+  return a.title.localeCompare(b.title, locale);
 };
 
 /**
@@ -160,6 +167,7 @@ export function selectDailySummaryItems(
   tasksDueToday: DailySummaryItem[],
   reminderTasks: DailySummaryItem[],
   todayIso: string,
+  locale: Locale = DEFAULT_LOCALE,
 ): DailySummaryContent {
   const today = new Map<string, DailySummaryItem>();
   const reminders = new Map<string, DailySummaryItem>();
@@ -178,33 +186,53 @@ export function selectDailySummaryItems(
   }
 
   return {
-    today: [...today.values()].sort(compareItems),
-    reminders: [...reminders.values()].sort(compareItems),
+    today: [...today.values()].sort(compareItems(locale)),
+    reminders: [...reminders.values()].sort(compareItems(locale)),
   };
 }
 
-const formatTimeLabel = (time: string | null): string | null => {
+/** pt-BR "08h30" (the summary's own style), en-US "8:30 AM". */
+const formatTimeLabel = (time: string | null, locale: Locale): string | null => {
   const match = time?.match(/^(\d{1,2}):(\d{2})/);
   if (!match) return null;
-  return `${match[1].padStart(2, '0')}h${match[2]}`;
+  if (locale === 'pt-BR') return `${match[1].padStart(2, '0')}h${match[2]}`;
+  return formatClockString(`${match[1]}:${match[2]}`, locale);
 };
 
-const formatDdMm = (isoDate: string): string => {
-  const [, m, d] = isoDate.split('-');
-  return `${d}/${m}`;
+/** A plain YYYY-MM-DD as a UTC instant (format it with timeZone 'UTC'). */
+const calendarDayUtc = (isoDate: string): Date | null => {
+  const match = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return null;
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12, 0, 0));
+  return Number.isNaN(date.getTime()) ? null : date;
 };
 
-/** "Vence amanhã" / "Vence quinta-feira" / "Vence 25/09" / "Venceu ontem" … */
-export function formatReminderDueLabel(dueDate: string | null, todayIso: string): string | null {
+/**
+ * "Vence amanhã" / "Vence quinta-feira" / "Vence 25/09" / "Venceu ontem" …
+ * (en-US: "Due tomorrow" / "Due Thursday" / "Due 09/25" / "Was due yesterday").
+ */
+export function formatReminderDueLabel(
+  dueDate: string | null,
+  todayIso: string,
+  locale: Locale = DEFAULT_LOCALE,
+): string | null {
   if (!dueDate) return null;
   const delta = daysBetween(todayIso, dueDate);
-  if (delta === 0) return 'Vence hoje';
-  if (delta === 1) return 'Vence amanhã';
-  if (delta === -1) return 'Venceu ontem';
-  const weekday = getWeekdayNamePt(dueDate);
-  if (delta > 1 && delta <= 6 && weekday) return `Vence ${weekday}`;
-  if (delta < -1 && delta >= -6 && weekday) return `Venceu ${weekday}`;
-  return delta > 0 ? `Vence ${formatDdMm(dueDate)}` : `Venceu ${formatDdMm(dueDate)}`;
+  if (delta === 0) return t(locale, 'notifications.dailySummary.due.today');
+  if (delta === 1) return t(locale, 'notifications.dailySummary.due.tomorrow');
+  if (delta === -1) return t(locale, 'notifications.dailySummary.due.yesterday');
+  const day = calendarDayUtc(dueDate);
+  const weekday = day ? formatWeekday(day, locale, 'UTC') : '';
+  if (delta > 1 && delta <= 6 && weekday) {
+    return t(locale, 'notifications.dailySummary.due.weekday', { weekday });
+  }
+  if (delta < -1 && delta >= -6 && weekday) {
+    return t(locale, 'notifications.dailySummary.due.pastWeekday', { weekday });
+  }
+  const date = day ? formatDayMonth(day, locale, 'UTC') : dueDate;
+  return delta > 0
+    ? t(locale, 'notifications.dailySummary.due.date', { date })
+    : t(locale, 'notifications.dailySummary.due.pastDate', { date });
 }
 
 /** Item separator inside a template variable (Meta forbids line breaks). */
@@ -220,29 +248,41 @@ const MAX_LIST_VARIABLE_LENGTH = 320;
 const sanitizeVariable = (value: string): string => value.replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
 
 /** Joins labels with " · ", truncating to "… e mais N" past the length cap. */
-const joinItems = (labels: string[]): string => {
+const joinItems = (labels: string[], locale: Locale): string => {
+  const andMore = (count: number) => t(locale, 'notifications.dailySummary.andMore', { count });
   const kept: string[] = [];
   for (let i = 0; i < labels.length; i += 1) {
     const candidate = [...kept, labels[i]].join(ITEM_SEPARATOR);
     const remaining = labels.length - (i + 1);
-    const suffix = remaining > 0 ? `${ITEM_SEPARATOR}e mais ${remaining}` : '';
+    const suffix = remaining > 0 ? `${ITEM_SEPARATOR}${andMore(remaining)}` : '';
     if (kept.length > 0 && candidate.length + suffix.length > MAX_LIST_VARIABLE_LENGTH) {
       const rest = labels.length - kept.length;
-      return `${kept.join(ITEM_SEPARATOR)}${ITEM_SEPARATOR}e mais ${rest}`;
+      return `${kept.join(ITEM_SEPARATOR)}${ITEM_SEPARATOR}${andMore(rest)}`;
     }
     kept.push(labels[i]);
   }
   return kept.join(ITEM_SEPARATOR);
 };
 
-const todayItemLabel = (item: DailySummaryItem): string => {
-  const time = formatTimeLabel(item.time);
-  return sanitizeVariable(`${item.title}${time ? ` às ${time}` : ''}`);
+const todayItemLabel = (item: DailySummaryItem, locale: Locale): string => {
+  const time = formatTimeLabel(item.time, locale);
+  return sanitizeVariable(
+    time
+      ? t(locale, 'notifications.dailySummary.itemAtTime', { title: item.title, time })
+      : item.title,
+  );
 };
 
-const reminderItemLabel = (item: DailySummaryItem, todayIso: string): string => {
-  const due = formatReminderDueLabel(item.dueDate, todayIso);
-  return sanitizeVariable(`${item.title}${due ? ` (${due.charAt(0).toLowerCase()}${due.slice(1)})` : ''}`);
+const reminderItemLabel = (item: DailySummaryItem, todayIso: string, locale: Locale): string => {
+  const due = formatReminderDueLabel(item.dueDate, todayIso, locale);
+  return sanitizeVariable(
+    due
+      ? t(locale, 'notifications.dailySummary.itemWithDue', {
+          title: item.title,
+          due: `${due.charAt(0).toLowerCase()}${due.slice(1)}`,
+        })
+      : item.title,
+  );
 };
 
 export type DailySummaryTemplateVariant = 'full' | 'today' | 'reminders';
@@ -250,6 +290,8 @@ export type DailySummaryTemplateVariant = 'full' | 'today' | 'reminders';
 export interface DailySummaryMessage {
   /** Which approved template to send. */
   variant: DailySummaryTemplateVariant;
+  /** Language the template and its variables are in (pick the SID with it). */
+  locale: Locale;
   /** Twilio contentVariables ("1", "2", …), already sanitized. */
   variables: Record<string, string>;
   /** Human-readable rendering of the template — stored in the delivery row. */
@@ -260,6 +302,12 @@ export interface DailySummaryMessageOptions {
   preferredName?: string | null;
   todayIso: string;
   /**
+   * Template language (resolveDailySummaryTemplateLocale), not blindly the
+   * user's locale: the variables must match the template that is sent.
+   * Default pt-BR.
+   */
+  locale?: Locale;
+  /**
    * Whether the `daily_summary_reminders` template can be sent. When false
    * (default follows the SID table) a reminders-only day uses the `full`
    * template with an explicit "nada com vencimento hoje" Hoje line.
@@ -267,12 +315,14 @@ export interface DailySummaryMessageOptions {
   remindersTemplateAvailable?: boolean;
 }
 
-/** Hoje line used when falling back to the full template without tasks due today. */
-export const NO_TASKS_DUE_TODAY_LABEL = 'nada com vencimento hoje';
+/** Hoje line used when falling back to the full template without tasks due today (pt-BR). */
+export const NO_TASKS_DUE_TODAY_LABEL = t(DEFAULT_LOCALE, 'notifications.dailySummary.noTasksDueToday');
 
-const firstName = (name: string | null | undefined): string => {
-  const first = name?.trim().split(/\s+/)[0] ?? '';
-  return sanitizeVariable(first).slice(0, 40) || 'tudo bem';
+const firstName = (name: string | null | undefined, locale: Locale): string => {
+  const first = withoutPlaceholderName(name?.trim().split(/\s+/)[0] ?? '', locale);
+  return (
+    sanitizeVariable(first).slice(0, 40) || t(locale, 'notifications.dailySummary.nameFallback')
+  );
 };
 
 /**
@@ -289,20 +339,38 @@ export function buildDailySummaryMessage(
   const total = content.today.length + content.reminders.length;
   if (total === 0) return null;
 
-  const name = firstName(options.preferredName);
-  const count = total === 1 ? '1 coisa' : `${total} coisas`;
-  const todayList = joinItems(content.today.map(todayItemLabel));
-  const reminderList = joinItems(content.reminders.map((item) => reminderItemLabel(item, options.todayIso)));
-  const remindersTemplateAvailable =
-    options.remindersTemplateAvailable ?? DAILY_SUMMARY_TEMPLATE_SIDS.reminders !== null;
+  const locale = options.locale ?? DEFAULT_LOCALE;
+  const tr = (key: Parameters<typeof t>[1], vars?: Parameters<typeof t>[2]) => t(locale, key, vars);
 
-  const header = `Bom dia, ${name}! ☀️`;
-  const footer = 'Tenha um bom dia! 💜';
+  const name = firstName(options.preferredName, locale);
+  const count = tr('notifications.dailySummary.thingCount', { count: total });
+  const todayList = joinItems(content.today.map((item) => todayItemLabel(item, locale)), locale);
+  const reminderList = joinItems(
+    content.reminders.map((item) => reminderItemLabel(item, options.todayIso, locale)),
+    locale,
+  );
+  const remindersTemplateAvailable =
+    options.remindersTemplateAvailable ?? getDailySummaryTemplateSid('reminders', locale) !== null;
+
+  const header = tr('notifications.dailySummary.header', { name });
+  const footer = tr('notifications.dailySummary.footer');
+  const intro = tr('notifications.dailySummary.intro', { things: count });
 
   const full = (todayLine: string): DailySummaryMessage => ({
     variant: 'full',
+    locale,
     variables: { '1': name, '2': count, '3': todayLine, '4': reminderList },
-    preview: [header, '', `Você tem ${count} para ficar de olho hoje:`, '', `Hoje: ${todayLine}`, '', `Lembretes: ${reminderList}`, '', footer].join('\n'),
+    preview: [
+      header,
+      '',
+      intro,
+      '',
+      tr('notifications.dailySummary.todayLine', { list: todayLine }),
+      '',
+      tr('notifications.dailySummary.remindersLine', { list: reminderList }),
+      '',
+      footer,
+    ].join('\n'),
   });
 
   if (content.today.length > 0 && content.reminders.length > 0) return full(todayList);
@@ -310,17 +378,37 @@ export function buildDailySummaryMessage(
   if (content.today.length > 0) {
     return {
       variant: 'today',
+      locale,
       variables: { '1': name, '2': count, '3': todayList },
-      preview: [header, '', `Você tem ${count} para ficar de olho hoje:`, '', `Hoje: ${todayList}`, '', footer].join('\n'),
+      preview: [
+        header,
+        '',
+        intro,
+        '',
+        tr('notifications.dailySummary.todayLine', { list: todayList }),
+        '',
+        footer,
+      ].join('\n'),
     };
   }
 
-  if (!remindersTemplateAvailable) return full(NO_TASKS_DUE_TODAY_LABEL);
+  if (!remindersTemplateAvailable) {
+    return full(tr('notifications.dailySummary.noTasksDueToday'));
+  }
 
   return {
     variant: 'reminders',
+    locale,
     variables: { '1': name, '2': count, '3': reminderList },
-    preview: [header, '', `Hoje você tem ${count} para se lembrar:`, '', reminderList, '', footer].join('\n'),
+    preview: [
+      header,
+      '',
+      tr('notifications.dailySummary.remindersIntro', { things: count }),
+      '',
+      reminderList,
+      '',
+      footer,
+    ].join('\n'),
   };
 }
 
@@ -607,16 +695,20 @@ export async function processDueDailySummaries(now: Date = new Date()): Promise<
     }
 
     try {
+      // Written in the language of the template that will be sent (pt-BR
+      // until the user's language has its own approved templates).
+      const templateLocale = resolveDailySummaryTemplateLocale(await getUserLocale(user.id));
       const [dueToday, reminderTasks] = await Promise.all([
         fetchTasksDueToday(user.id, isoDate),
         fetchReminderTasksForToday(user.id, isoDate, timezone),
       ]);
-      const content = selectDailySummaryItems(dueToday, reminderTasks, isoDate);
+      const content = selectDailySummaryItems(dueToday, reminderTasks, isoDate, templateLocale);
       const itemCount = content.today.length + content.reminders.length;
 
       const message = buildDailySummaryMessage(content, {
         preferredName: user.preferred_name || user.name,
         todayIso: isoDate,
+        locale: templateLocale,
       });
 
       if (!message) {

@@ -1,0 +1,193 @@
+{
+  "page": {
+    "title": "Notes",
+    "backToNotes": "Back to notes",
+    "askPlaceholder": "Ask anything about this note…",
+    "loadError": "We couldn't load this note.",
+    "notFound": {
+      "title": "Note not found",
+      "description": "It may have been deleted, or you no longer have access."
+    },
+    "record": {
+      "notFound": "Note not found.",
+      "loading": "Loading note…",
+      "readOnly": "You only have view access to this note."
+    },
+    "summary": {
+      "generate": "Generate summary",
+      "update": "Update summary"
+    },
+    "toast": {
+      "createFailed": "We couldn't create the note.",
+      "deleted": "Note deleted",
+      "deleteFailed": "We couldn't delete the note."
+    }
+  },
+  "toast": {
+    "summaryReady": "Summary ready",
+    "view": "View"
+  },
+  "list": {
+    "groups": {
+      "pinned": "Pinned",
+      "upcoming": "Upcoming",
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "week": "Last 7 days",
+      "older": "Older"
+    },
+    "loadError": "We couldn't load your notes.",
+    "empty": {
+      "title": "No notes yet",
+      "description": "Capture ideas, meetings and conversations. Create a note or tap Record."
+    },
+    "noContent": "No content"
+  },
+  "menu": {
+    "pin": "Pin to top",
+    "unpin": "Unpin",
+    "delete": "Delete note"
+  },
+  "header": {
+    "titleLabel": "Note title"
+  },
+  "tabs": {
+    "ariaLabel": "Note sections",
+    "summary": "Summary",
+    "notes": "Notes",
+    "transcript": "Transcript"
+  },
+  "copyMenu": {
+    "summary": "Copy summary",
+    "notes": "Copy notes",
+    "transcript": "Copy transcript"
+  },
+  "detail": {
+    "pinFailed": "We couldn't pin the note.",
+    "unpinFailed": "We couldn't unpin the note.",
+    "nothingToCopy": "Nothing to copy.",
+    "copyFailed": "We couldn't copy that."
+  },
+  "date": {
+    "label": "Date",
+    "updateFailed": "We couldn't change the date.",
+    "removeFailed": "We couldn't remove the date."
+  },
+  "category": {
+    "label": "Category",
+    "updateFailed": "We couldn't update the category.",
+    "createFailed": "We couldn't create the category."
+  },
+  "notesTab": {
+    "placeholder": "Write your notes… Type / for commands"
+  },
+  "summary": {
+    "generating": "Writing the summary…",
+    "empty": {
+      "title": "No summary yet",
+      "description": "Jarvi writes a summary from your notes and the transcript."
+    },
+    "needsSource": "Write a few notes or record some audio first.",
+    "failed": "We couldn't generate the summary.",
+    "generatedAt": "Generated {{when}}",
+    "regenerate": "Regenerate",
+    "stale": {
+      "both": "Your notes and the transcript have new details that aren't in the summary yet.",
+      "notes": "Your notes have new details that aren't in the summary yet.",
+      "transcript": "The transcript has new parts that aren't in the summary yet."
+    },
+    "reviewHint_one": "One step may repeat a task you already created.",
+    "reviewHint_other": "{{count}} steps may repeat tasks you already created.",
+    "review": "Review",
+    "taskMarker": "Task"
+  },
+  "nextSteps": {
+    "title": "Next steps",
+    "sync": "Sync to tasks",
+    "isItATask": "Already a task?"
+  },
+  "convertDialog": {
+    "title": "Sync to tasks",
+    "description": "The next steps you select go to Tasks.",
+    "alreadyTask": "Already a task",
+    "confirm": "Sync tasks"
+  },
+  "tasksSync": {
+    "synced_one": "1 task synced",
+    "synced_other": "{{count}} tasks synced",
+    "failed": "We couldn't create the tasks.",
+    "skipped_one": "One step changed and didn't become a task. Refresh the page and try again.",
+    "skipped_other": "{{count}} steps changed and didn't become tasks. Refresh the page and try again."
+  },
+  "stepReview": {
+    "title": "Is this step already a task?",
+    "description": "It looks like a step you already turned into a task. If it's the same one, it stays linked to that task. If it's different, you can create a separate task for it.",
+    "inSummary": "In the summary now",
+    "alreadyTask": "Already a task",
+    "existingFallback": "A step from this note that you already turned into a task",
+    "distinct": "It's a different step",
+    "same": "It's the same step",
+    "alreadyReviewed": "This step was already reviewed.",
+    "saveFailed": "We couldn't save your choice."
+  },
+  "deleteDialog": {
+    "title": "Delete note?",
+    "description": "This note's notes, summary and transcript will be deleted. This can't be undone."
+  },
+  "record": {
+    "start": "Record",
+    "startLabel": "Start recording",
+    "stop": "Stop",
+    "stopLabel": "Stop recording",
+    "elapsedLabel": "Recording time: {{elapsed}}",
+    "recordingChip": "Recording · {{elapsed}}",
+    "unsupported": "Your browser doesn't allow audio recording here.",
+    "interrupted": "The recording was interrupted.",
+    "errors": {
+      "permission": "Allow microphone access in your browser to record.",
+      "noMic": "No microphone found.",
+      "startFailed": "We couldn't start recording."
+    }
+  },
+  "micPicker": {
+    "default": "Default microphone",
+    "numbered": "Microphone {{number}}"
+  },
+  "transcript": {
+    "consent": "Always ask for consent before recording other people.",
+    "upload": "Upload audio",
+    "empty": {
+      "withUpload": "Start recording or upload audio to see the transcript here.",
+      "recordOnly": "Start recording to see the transcript here."
+    },
+    "status": {
+      "reading": "Reading the file…",
+      "transcribingFile": "Transcribing the file… {{done}} of {{total}}",
+      "transcribing": "Transcribing…",
+      "listening": "Listening…"
+    },
+    "chunkFailed": "We couldn't transcribe part of the audio."
+  },
+  "audioImport": {
+    "hint": "MP3, M4A, WAV, OGG… up to 2 hrs",
+    "unreadable": "We couldn't read this file. Try an MP3, M4A or WAV.",
+    "busy": "A file is already being transcribed. Wait for it to finish.",
+    "tooLarge": "The file is over 200 MB.",
+    "tooLong": "The audio is over 2 hours. Upload a shorter file.",
+    "fileFailed": "We couldn't transcribe the file.",
+    "cancelled": "File upload canceled.",
+    "allFailed": "We couldn't transcribe the audio.",
+    "someFailed_one": "{{failed}} of {{count}} audio clip wasn't transcribed. The summary wasn't generated.",
+    "someFailed_other": "{{failed}} of {{count}} audio clips weren't transcribed. The summary wasn't generated.",
+    "stopRecordingFirst": "Stop recording to upload a file.",
+    "busyElsewhere": "A file is already being transcribed in another note."
+  },
+  "autosave": {
+    "notesTooLarge": "This note is over the 10 MB limit. Remove large attachments to save.",
+    "summaryTooLarge": "The summary is over the 10 MB limit. Remove large attachments to save.",
+    "failed": "We couldn't save the note."
+  },
+  "plainText": {
+    "image": "[image]"
+  }
+}

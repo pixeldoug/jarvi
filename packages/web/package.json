@@ -7,6 +7,8 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "lint": "eslint src --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
+    "check:locales": "node scripts/check-locales.mjs",
+    "check:format": "node scripts/check-format.mjs",
     "storybook": "STORYBOOK_DISABLE_TELEMETRY=1 storybook dev -p 6006 --ci",
     "build-storybook": "storybook build",
     "tokens:import": "node src/design-system/scripts/import-from-figma.js",

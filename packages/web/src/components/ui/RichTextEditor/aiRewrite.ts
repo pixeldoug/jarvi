@@ -14,21 +14,21 @@ import type { Editor, JSONContent } from '@tiptap/react';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { aiApi, type TextRewriteAction } from '../../../lib/aiApi';
 import { ApiError } from '../../../lib/apiClient';
+import { i18n } from '../../../i18n';
 import { markdownToTiptapDoc } from '../../../utils/markdownToTiptapDoc';
 
-export const AI_REWRITE_ACTIONS: ReadonlyArray<{ action: TextRewriteAction; label: string }> = [
-  { action: 'grammar', label: 'Corrigir gramática' },
-  { action: 'improve', label: 'Melhorar escrita' },
-  { action: 'shorten', label: 'Encurtar' },
-  { action: 'expand', label: 'Expandir' },
-];
+/** Menu order. Labels: `ui:aiRewrite.actions.<action>`, resolved in render. */
+export const AI_REWRITE_ACTIONS: ReadonlyArray<TextRewriteAction> = ['grammar', 'improve', 'shorten', 'expand'];
 
 const UNSUPPORTED_NODES = new Set(['image', 'attachmentRef', 'codeBlock', 'horizontalRule']);
 
-/** Why the AI actions are off for the current selection, or null when they can run. */
+/**
+ * Why the AI actions are off for the current selection (in the active
+ * language), or null when they can run. Call it in render.
+ */
 export function aiRewriteUnavailableReason(editor: Editor): string | null {
   const { from, to, empty } = editor.state.selection;
-  if (empty) return 'Selecione um trecho de texto';
+  if (empty) return i18n.t('ui:aiRewrite.unavailable.noSelection');
   let unsupported = false;
   let hasText = false;
   editor.state.doc.nodesBetween(from, to, (node: PMNode) => {
@@ -36,8 +36,8 @@ export function aiRewriteUnavailableReason(editor: Editor): string | null {
     if (node.isText && node.text?.trim()) hasText = true;
     return !unsupported;
   });
-  if (unsupported) return 'A IA funciona só com texto: tire imagens, anexos e código da seleção';
-  if (!hasText) return 'Selecione um trecho de texto';
+  if (unsupported) return i18n.t('ui:aiRewrite.unavailable.unsupported');
+  if (!hasText) return i18n.t('ui:aiRewrite.unavailable.noSelection');
   return null;
 }
 
@@ -68,11 +68,11 @@ export type AiRewriteOutcome =
 
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.status === 413) return 'O trecho é longo demais. Selecione uma parte menor.';
-    if (error.status === 429) return 'Muitas solicitações. Tente de novo em instantes.';
-    if (error.status === 403) return 'Os recursos de IA fazem parte do plano Pro.';
+    if (error.status === 413) return i18n.t('ui:aiRewrite.errors.tooLong');
+    if (error.status === 429) return i18n.t('ui:aiRewrite.errors.rateLimited');
+    if (error.status === 403) return i18n.t('ui:aiRewrite.errors.proOnly');
   }
-  return 'Não foi possível usar a IA agora. Tente de novo.';
+  return i18n.t('ui:aiRewrite.errors.generic');
 }
 
 /**
@@ -100,13 +100,13 @@ export async function runAiRewrite(editor: Editor, action: TextRewriteAction): P
     return { ok: false, message: errorMessage(error) };
   }
 
-  if (editor.isDestroyed) return { ok: false, message: 'O editor foi fechado.' };
+  if (editor.isDestroyed) return { ok: false, message: i18n.t('ui:aiRewrite.errors.editorClosed') };
   if (!editor.state.doc.eq(docBefore)) {
-    return { ok: false, message: 'O texto mudou enquanto a IA trabalhava. Tente de novo.' };
+    return { ok: false, message: i18n.t('ui:aiRewrite.errors.textChanged') };
   }
 
   const blocks = markdownToTiptapDoc(markdown).content as JSONContent[];
-  if (blocks.length === 0) return { ok: false, message: 'A IA não devolveu texto. Tente de novo.' };
+  if (blocks.length === 0) return { ok: false, message: i18n.t('ui:aiRewrite.errors.empty') };
 
   // Inside one paragraph / heading: splice the text in, keeping that block.
   const replacement: JSONContent[] =
@@ -123,7 +123,7 @@ export async function runAiRewrite(editor: Editor, action: TextRewriteAction): P
     if (selected.some((node) => node.attrs.taskId)) {
       const rewritten = jsonTaskItems(blocks);
       if (rewritten.length !== selected.length) {
-        return { ok: false, message: 'Selecione os itens que já são tarefas um de cada vez.' };
+        return { ok: false, message: i18n.t('ui:aiRewrite.errors.linkedItems') };
       }
       selected.forEach((node, i) => {
         const taskId: unknown = node.attrs.taskId;

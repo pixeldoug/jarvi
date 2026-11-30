@@ -1,5 +1,6 @@
 import { NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
 import { Paperclip } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import { Chip } from '../Chip';
 import type { AttachmentRefOptions } from './AttachmentRefNode';
 
@@ -9,7 +10,8 @@ import type { AttachmentRefOptions } from './AttachmentRefNode';
  * opens the attachment viewer on click via the node's `onOpen` option.
  */
 export function AttachmentRefView({ node, extension }: NodeViewProps) {
-  const label = (node.attrs.label as string) || 'anexo';
+  const { t } = useTranslation('ui');
+  const label = (node.attrs.label as string) || t('attachments.fallbackLabel');
   const attachmentId = node.attrs.attachmentId as string | null;
   const { onOpen } = extension.options as AttachmentRefOptions;
 

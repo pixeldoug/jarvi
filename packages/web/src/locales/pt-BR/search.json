@@ -1,0 +1,124 @@
+{
+  "tabs": {
+    "all": "Tudo",
+    "tasks": "Tarefas",
+    "notes": "Notas"
+  },
+  "groups": {
+    "actions": "Ações",
+    "recent": "Recentes",
+    "navigation": "Navegação",
+    "notes": "Notas",
+    "tasks": "Tarefas",
+    "categories": "Categorias",
+    "apps": "Apps",
+    "settings": "Minha Conta"
+  },
+  "actions": {
+    "newNote": {
+      "description": "Cria uma nota em branco e abre.",
+      "keywords": "criar nota anotar reuniao escrever"
+    },
+    "newCategory": {
+      "label": "Nova categoria",
+      "description": "Abre Categorias em Minha Conta para criar uma.",
+      "keywords": "criar categoria tag etiqueta"
+    },
+    "theme": {
+      "enableDark": "Ativar modo escuro",
+      "enableLight": "Ativar modo claro",
+      "description": "Troca o tema do app.",
+      "keywords": "tema aparencia escuro claro dark light noturno"
+    },
+    "ideas": {
+      "label": "Sugerir ideias",
+      "description": "Conte para o time o que você gostaria de ver na Jarvi.",
+      "keywords": "feedback sugestao ideia"
+    },
+    "report": {
+      "label": "Reportar problema",
+      "description": "Avise o time sobre algo que não funcionou.",
+      "keywords": "bug erro feedback falha"
+    }
+  },
+  "nav": {
+    "tasks": {
+      "label": "Tarefas",
+      "description": "Todas as suas tarefas por data, em lista ou calendário.",
+      "keywords": "minhas tarefas lista calendario agenda hoje vencidas sem data"
+    },
+    "recurring": {
+      "label": "Recorrentes",
+      "description": "As tarefas que se repetem.",
+      "keywords": "repetir rotina recorrencia diaria semanal"
+    },
+    "notes": {
+      "label": "Notas",
+      "description": "Suas notas, gravações e resumos.",
+      "keywords": "reunioes anotacoes gravacoes transcricao resumo"
+    },
+    "chats": {
+      "label": "Chats",
+      "description": "Suas conversas com a Jarvi, para retomar quando quiser.",
+      "keywords": "conversas historico assistente ia jarvi"
+    },
+    "apps": {
+      "label": "Apps",
+      "description": "Conecte a Jarvi ao WhatsApp, aos assistentes de IA e a outros apps.",
+      "keywords": "integracoes conectar whatsapp aplicativos"
+    },
+    "account": {
+      "label": "Minha Conta",
+      "description": "Perfil, pagamentos, notificações, memória, categorias, tarefas e aparência.",
+      "keywords": "configuracoes ajustes conta perfil preferencias"
+    }
+  },
+  "settings": {
+    "openPage": "Abre {{page}} em Minha Conta.",
+    "keywordsBase": "minha conta configuracoes",
+    "keywords": {
+      "profile": "conta nome email senha foto perfil configuracoes",
+      "payments": "plano assinatura upgrade pro cobranca cartao fatura pagamento",
+      "notifications": "lembretes avisos alertas notificacao",
+      "memory": "lembrar contexto preferencias",
+      "categories": "tags etiquetas categoria",
+      "tasks": "recap vencidas atrasadas revisar tarefas",
+      "appearance": "tema escuro claro modo cores fundo aparencia"
+    }
+  },
+  "apps": {
+    "keywords": "app integracao conectar",
+    "aiKeywords": "chatgpt claude mcp"
+  },
+  "category": {
+    "pending_one": "{{count}} tarefa pendente nesta categoria.",
+    "pending_other": "{{count}} tarefas pendentes nesta categoria.",
+    "keywords": "categoria"
+  },
+  "task": {
+    "completed": "Concluída"
+  },
+  "ago": {
+    "now": "agora",
+    "minutes": "há {{minutes}} min",
+    "hours": "há {{hours}} h"
+  },
+  "empty": {
+    "searching": "Buscando…",
+    "noResults": "Nada encontrado para “{{query}}”.",
+    "loading": "Carregando…",
+    "noTasks": "Nenhuma tarefa pendente.",
+    "noNotes": "Nenhuma nota ainda.",
+    "recents": "Suas tarefas e notas recentes aparecem aqui."
+  },
+  "input": {
+    "placeholder": "Buscar tarefas, notas, páginas…",
+    "ariaLabel": "Buscar no app",
+    "clear": "Limpar"
+  },
+  "filterByType": "Filtrar por tipo",
+  "results": "Resultados",
+  "toast": {
+    "createNoteFailed": "Não foi possível criar a nota."
+  }
+}

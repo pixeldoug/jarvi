@@ -23,6 +23,9 @@ import {
   type ReactNode,
 } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
+import type { Locale } from '@jarvi/shared';
 import {
   Bug,
   ChatCircle,
@@ -50,10 +53,12 @@ import type { NoteListItem } from '../../../lib/notesApi';
 import { captureProductEvent } from '../../../lib/productAnalytics';
 import { formatFrequencyChip } from '../../../lib/recurrence';
 import { formatTaskDate, isToday, parseDateString } from '../../../lib/utils';
+import { formatDate, formatTime, useLocale } from '../../../i18n';
 import type { FeedbackKind } from '../../../lib/posthogFeedback';
-import { APPS } from '../apps/AppConnectPages';
+import { APPS, appDescription, appName } from '../apps/AppConnectPages';
 import { SIDEBAR_ITEMS, type SettingsPage } from '../account/SettingsDialog/SettingsDialog';
-import { docToPlainText, formatDateChip, noteDay } from '../notes/noteText';
+import { docToPlainText, noteDay } from '../notes/noteText';
+import { getCategoryLabel } from '../tasks/CategoryPicker/categoryLabels';
 import {
   findMatchRanges,
   matchScore,
@@ -67,11 +72,8 @@ import styles from './CommandPalette.module.css';
 
 type PaletteTab = 'all' | 'tasks' | 'notes';
 
-const TABS: ReadonlyArray<{ value: PaletteTab; label: string }> = [
-  { value: 'all', label: 'Tudo' },
-  { value: 'tasks', label: 'Tarefas' },
-  { value: 'notes', label: 'Notas' },
-];
+/** Labels: `search:tabs.<value>`, resolved in render */
+const TAB_VALUES: readonly PaletteTab[] = ['all', 'tasks', 'notes'];
 
 type GroupId =
   | 'actions'
@@ -82,17 +84,6 @@ type GroupId =
   | 'categories'
   | 'apps'
   | 'settings';
-
-const GROUP_LABELS: Record<GroupId, string> = {
-  actions: 'Ações',
-  recent: 'Recentes',
-  navigation: 'Navegação',
-  notes: 'Notas',
-  tasks: 'Tarefas',
-  categories: 'Categorias',
-  apps: 'Apps',
-  settings: 'Minha Conta',
-};
 
 /** Tie-break between groups while searching in Tudo */
 const GROUP_ORDER: GroupId[] = [
@@ -147,39 +138,43 @@ export interface CommandPaletteProps {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-const SETTINGS_KEYWORDS: Partial<Record<SettingsPage, string>> = {
-  profile: 'conta nome email senha foto perfil configuracoes',
-  payments: 'plano assinatura upgrade pro cobranca cartao fatura pagamento',
-  notifications: 'lembretes avisos alertas notificacao',
-  memory: 'lembrar contexto preferencias',
-  categories: 'tags etiquetas categoria',
-  tasks: 'recap vencidas atrasadas revisar tarefas',
-  appearance: 'tema escuro claro modo cores fundo aparencia',
-};
+/** `t` of the palette (search first, then common and layout) */
+type PaletteT = TFunction<['search', 'common', 'layout']>;
 
-/** "agora", "há 5 min", "há 3 h", "Ontem", then the day */
-function formatShortAgo(iso: string, now = Date.now()): string {
+/** What the item builders need to write their text in the current language */
+interface PaletteText {
+  t: PaletteT;
+  locale: Locale;
+}
+
+/** "agora", "há 5 min", "há 3 h", "Ontem", then the day (en: "now", "5 min ago"…) */
+function formatShortAgo(iso: string, { t, locale }: PaletteText, now = Date.now()): string {
   const time = Date.parse(iso);
   if (Number.isNaN(time)) return '';
   const minutes = Math.floor((now - time) / 60_000);
-  if (minutes < 1) return 'agora';
-  if (minutes < 60) return `há ${minutes} min`;
+  if (minutes < 1) return t('ago.now');
+  if (minutes < 60) return t('ago.minutes', { minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `há ${hours} h`;
+  if (hours < 24) return t('ago.hours', { hours });
   const yesterday = new Date(now);
   yesterday.setDate(yesterday.getDate() - 1);
-  if (new Date(time).toDateString() === yesterday.toDateString()) return 'Ontem';
-  return formatDateChip(iso);
+  if (new Date(time).toDateString() === yesterday.toDateString()) return t('common:time.yesterday');
+  return formatDate(iso, 'dayMonthAuto', locale);
 }
 
-function formatTaskDay(task: Task): string | null {
+/** "Hoje, 14:00", "Amanhã", else the date (en: "Today, 2:00 PM"…) */
+function formatTaskDay(task: Task, { t, locale }: PaletteText): string | null {
   if (!task.due_date) return null;
-  const time = task.time?.trim() ? `, ${task.time.trim()}` : '';
-  if (isToday(task.due_date)) return `Hoje${time}`;
+  const rawTime = task.time?.trim() ?? '';
+  const withTime = (day: string) =>
+    rawTime
+      ? t('common:time.dateWithTime', { date: day, time: formatTime(rawTime, 'clock', locale) || rawTime })
+      : day;
+  if (isToday(task.due_date)) return withTime(t('common:time.today'));
   const date = parseDateString(task.due_date);
   const tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate() + 1);
-  if (date && date.toDateString() === tomorrow.toDateString()) return `Amanhã${time}`;
+  if (date && date.toDateString() === tomorrow.toDateString()) return withTime(t('common:time.tomorrow'));
   return formatTaskDate(task.due_date, task.time);
 }
 
@@ -215,24 +210,40 @@ const updatedAtMs = (row: { updated_at: string }): number => Date.parse(row.upda
 const byRecency = (a: { updated_at: string }, b: { updated_at: string }) => updatedAtMs(b) - updatedAtMs(a);
 
 /** Recents show when it was last edited; results show the note's day. */
-function noteItem(note: NoteListItem, group: 'notes' | 'recent', run: () => void): PaletteItem {
-  const title = note.title.trim() || 'Nova nota';
-  const day = note.date_removed ? null : formatDateChip(noteDay(note));
+function noteItem(
+  note: NoteListItem,
+  group: 'notes' | 'recent',
+  text: PaletteText,
+  run: () => void,
+): PaletteItem {
+  const title = note.title.trim() || text.t('common:actions.newNote');
+  const day = note.date_removed ? null : formatDate(noteDay(note), 'dayMonthAuto', text.locale);
   return {
     key: `${group}:note:${note.id}`,
     group,
     label: title,
     icon: note.has_transcript ? Microphone : NoteIcon,
-    meta: group === 'recent' ? formatShortAgo(note.updated_at) : day ?? undefined,
+    meta: group === 'recent' ? formatShortAgo(note.updated_at, text) : day ?? undefined,
     search: { title, keywords: note.category ?? undefined, body: note.preview },
     run,
   };
 }
 
+/**
+ * Search keywords for a stored category: the label on screen plus the stored
+ * name when they differ ("Work Trabalho"), so either one finds it.
+ */
+function categoryKeywords(name: string | null | undefined): string | undefined {
+  if (!name) return undefined;
+  const label = getCategoryLabel(name);
+  return label === name ? name : `${label} ${name}`;
+}
+
 /** Recents show when it was last edited; results show when it is due. */
-function taskItem(task: Task, group: 'tasks' | 'recent', run: () => void): PaletteItem {
+function taskItem(task: Task, group: 'tasks' | 'recent', text: PaletteText, run: () => void): PaletteItem {
   const frequency = formatFrequencyChip(task.recurrence_type, task.recurrence_config);
-  const details = [frequency, task.category ? `# ${task.category}` : null].filter(Boolean).join(' · ');
+  const categoryLabel = getCategoryLabel(task.category);
+  const details = [frequency, categoryLabel ? `# ${categoryLabel}` : null].filter(Boolean).join(' · ');
   return {
     key: `${group}:task:${task.id}`,
     group,
@@ -240,12 +251,12 @@ function taskItem(task: Task, group: 'tasks' | 'recent', run: () => void): Palet
     icon: task.completed ? CheckCircle : Circle,
     meta:
       group === 'recent'
-        ? formatShortAgo(task.updated_at)
+        ? formatShortAgo(task.updated_at, text)
         : task.completed
-          ? 'Concluída'
-          : formatTaskDay(task) ?? undefined,
+          ? text.t('task.completed')
+          : formatTaskDay(task, text) ?? undefined,
     description: details || undefined,
-    search: { title: task.title, keywords: task.category, body: descriptionToText(task.description) },
+    search: { title: task.title, keywords: categoryKeywords(task.category), body: descriptionToText(task.description) },
     boost: task.completed ? -10 : 0,
     run,
   };
@@ -303,6 +314,9 @@ function CommandPaletteBody({
   onOpenSettings,
   onOpenFeedback,
 }: Omit<CommandPaletteProps, 'isOpen'>) {
+  const { t } = useTranslation(['search', 'common', 'layout']);
+  const locale = useLocale();
+  const text = useMemo<PaletteText>(() => ({ t, locale }), [t, locale]);
   const navigate = useNavigate();
   const { tasks } = useTasks();
   const { isLight, toggleTheme } = useTheme();
@@ -331,179 +345,154 @@ function CommandPaletteBody({
         navigate(`/notes/${created.id}`);
       } catch (error) {
         console.error('Failed to create note:', error);
-        toast.error('Não foi possível criar a nota.');
+        toast.error(t('toast.createNoteFailed'));
       }
     };
+
+    const newNoteLabel = t('common:actions.newNote');
+    const themeLabel = isLight ? t('actions.theme.enableDark') : t('actions.theme.enableLight');
 
     const actions: PaletteItem[] = [
       {
         key: 'action:new-note',
         group: 'actions',
-        label: 'Nova nota',
+        label: newNoteLabel,
         icon: NewNoteIcon,
-        description: 'Cria uma nota em branco e abre.',
-        search: { title: 'Nova nota', keywords: 'criar nota anotar reuniao escrever' },
+        description: t('actions.newNote.description'),
+        search: { title: newNoteLabel, keywords: t('actions.newNote.keywords') },
         run: () => void createNoteAndOpen(),
       },
       {
         key: 'action:new-category',
         group: 'actions',
-        label: 'Nova categoria',
+        label: t('actions.newCategory.label'),
         icon: Plus,
-        description: 'Abre Categorias em Minha Conta para criar uma.',
-        search: { title: 'Nova categoria', keywords: 'criar categoria tag etiqueta' },
+        description: t('actions.newCategory.description'),
+        search: { title: t('actions.newCategory.label'), keywords: t('actions.newCategory.keywords') },
         run: () => onOpenSettings('categories'),
       },
       {
         key: 'action:theme',
         group: 'actions',
-        label: isLight ? 'Ativar modo escuro' : 'Ativar modo claro',
+        label: themeLabel,
         icon: isLight ? Moon : Sun,
-        description: 'Troca o tema do app.',
-        search: {
-          title: isLight ? 'Ativar modo escuro' : 'Ativar modo claro',
-          keywords: 'tema aparencia escuro claro dark light noturno',
-        },
+        description: t('actions.theme.description'),
+        search: { title: themeLabel, keywords: t('actions.theme.keywords') },
         run: toggleTheme,
       },
       {
         key: 'action:ideas',
         group: 'actions',
-        label: 'Sugerir ideias',
+        label: t('actions.ideas.label'),
         icon: Lightbulb,
-        description: 'Conte para o time o que você gostaria de ver na Jarvi.',
-        search: { title: 'Sugerir ideias', keywords: 'feedback sugestao ideia' },
+        description: t('actions.ideas.description'),
+        search: { title: t('actions.ideas.label'), keywords: t('actions.ideas.keywords') },
         run: () => onOpenFeedback('ideas'),
       },
       {
         key: 'action:report',
         group: 'actions',
-        label: 'Reportar problema',
+        label: t('actions.report.label'),
         icon: Bug,
-        description: 'Avise o time sobre algo que não funcionou.',
-        search: { title: 'Reportar problema', keywords: 'bug erro feedback falha' },
+        description: t('actions.report.description'),
+        search: { title: t('actions.report.label'), keywords: t('actions.report.keywords') },
         run: () => onOpenFeedback('report'),
       },
     ];
 
+    /** A page of the app: label, description and search synonyms from `search:nav.<id>` */
+    const navItem = (
+      id: 'tasks' | 'recurring' | 'notes' | 'chats' | 'apps' | 'account',
+      icon: ElementType,
+      run: () => void,
+    ): PaletteItem => ({
+      key: `nav:${id}`,
+      group: 'navigation',
+      label: t(`nav.${id}.label`),
+      icon,
+      description: t(`nav.${id}.description`),
+      search: { title: t(`nav.${id}.label`), keywords: t(`nav.${id}.keywords`) },
+      run,
+    });
+
     const navigation: PaletteItem[] = [
-      {
-        key: 'nav:tasks',
-        group: 'navigation',
-        label: 'Tarefas',
-        icon: Checks,
-        description: 'Todas as suas tarefas por data, em lista ou calendário.',
-        search: {
-          title: 'Tarefas',
-          keywords: 'minhas tarefas lista calendario agenda hoje vencidas sem data',
-        },
-        run: () => onSelectList('all'),
-      },
-      {
-        key: 'nav:recurring',
-        group: 'navigation',
-        label: 'Recorrentes',
-        icon: Repeat,
-        description: 'As tarefas que se repetem.',
-        search: { title: 'Recorrentes', keywords: 'repetir rotina recorrencia diaria semanal' },
-        run: () => onSelectList('recurring'),
-      },
-      {
-        key: 'nav:notes',
-        group: 'navigation',
-        label: 'Notas',
-        icon: NoteIcon,
-        description: 'Suas notas, gravações e resumos.',
-        search: { title: 'Notas', keywords: 'reunioes anotacoes gravacoes transcricao resumo' },
-        run: () => navigate('/notes'),
-      },
-      {
-        key: 'nav:chats',
-        group: 'navigation',
-        label: 'Chats',
-        icon: ChatCircle,
-        description: 'Suas conversas com a Jarvi, para retomar quando quiser.',
-        search: { title: 'Chats', keywords: 'conversas historico assistente ia jarvi' },
-        run: () => navigate('/chats'),
-      },
-      {
-        key: 'nav:apps',
-        group: 'navigation',
-        label: 'Apps',
-        icon: CirclesFour,
-        description: 'Conecte a Jarvi ao WhatsApp, aos assistentes de IA e a outros apps.',
-        search: { title: 'Apps', keywords: 'integracoes conectar whatsapp aplicativos' },
-        run: () => navigate('/apps'),
-      },
-      {
-        key: 'nav:account',
-        group: 'navigation',
-        label: 'Minha Conta',
-        icon: Gear,
-        description: 'Perfil, pagamentos, notificações, memória, categorias, tarefas e aparência.',
-        search: { title: 'Minha Conta', keywords: 'configuracoes ajustes conta perfil preferencias' },
-        run: () => onOpenSettings('profile'),
-      },
+      navItem('tasks', Checks, () => onSelectList('all')),
+      navItem('recurring', Repeat, () => onSelectList('recurring')),
+      navItem('notes', NoteIcon, () => navigate('/notes')),
+      navItem('chats', ChatCircle, () => navigate('/chats')),
+      navItem('apps', CirclesFour, () => navigate('/apps')),
+      navItem('account', Gear, () => onOpenSettings('profile')),
     ];
 
-    const settings: PaletteItem[] = SIDEBAR_ITEMS.map((page) => ({
-      key: `settings:${page.id}`,
-      group: 'settings',
-      label: page.label,
-      icon: page.icon,
-      description: `Abre ${page.label} em Minha Conta.`,
-      search: { title: page.label, keywords: `minha conta configuracoes ${SETTINGS_KEYWORDS[page.id] ?? ''}` },
-      run: () => onOpenSettings(page.id),
-    }));
+    const settings: PaletteItem[] = SIDEBAR_ITEMS.map((page) => {
+      const pageLabel = t(`layout:settingsPages.${page.id}`);
+      return {
+        key: `settings:${page.id}`,
+        group: 'settings',
+        label: pageLabel,
+        icon: page.icon,
+        description: t('settings.openPage', { page: pageLabel }),
+        search: {
+          title: pageLabel,
+          keywords: `${t('settings.keywordsBase')} ${t(`settings.keywords.${page.id}`)}`,
+        },
+        run: () => onOpenSettings(page.id),
+      };
+    });
 
     const apps: PaletteItem[] = APPS.map((app) => ({
       key: `app:${app.id}`,
       group: 'apps',
-      label: app.name,
+      label: appName(app.id),
       ...(app.id === 'ai'
         ? { icon: Plugs }
         : { iconNode: <img src={app.icon} alt="" className={styles.appLogo} draggable={false} /> }),
-      meta: app.available ? undefined : 'Em breve',
+      meta: app.available ? undefined : t('common:status.comingSoon'),
       search: {
-        title: app.name,
-        keywords: `app integracao conectar ${app.id === 'ai' ? 'chatgpt claude mcp' : ''}`,
-        body: app.description,
+        title: appName(app.id),
+        keywords: `${t('apps.keywords')} ${app.id === 'ai' ? t('apps.aiKeywords') : ''}`,
+        body: appDescription(app.id),
       },
       run: () => navigate(app.available ? `/apps?app=${app.id}` : '/apps'),
     }));
 
     return { actions, navigation, settings, apps };
-  }, [createNote, navigate, isLight, toggleTheme, onOpenSettings, onOpenFeedback, onSelectList]);
+  }, [t, createNote, navigate, isLight, toggleTheme, onOpenSettings, onOpenFeedback, onSelectList]);
 
   const categoryItems = useMemo<PaletteItem[]>(
     () =>
-      categories.map((category) => ({
-        key: `category:${category.id}`,
-        group: 'categories',
-        label: category.name,
-        icon: Hash,
-        meta: category.count > 0 ? String(category.count) : undefined,
-        description:
-          category.count === 1
-            ? '1 tarefa pendente nesta categoria.'
-            : `${category.count} tarefas pendentes nesta categoria.`,
-        search: { title: category.name, keywords: 'categoria' },
-        run: () => onSelectCategory(category.name),
-      })),
-    [categories, onSelectCategory],
+      categories.map((category) => {
+        // Default categories show a translated label ("Work"); the stored
+        // name stays a keyword so "Trabalho" still finds it.
+        const label = getCategoryLabel(category.name);
+        const keywords =
+          label === category.name ? t('category.keywords') : `${category.name} ${t('category.keywords')}`;
+        return {
+          key: `category:${category.id}`,
+          group: 'categories',
+          label,
+          icon: Hash,
+          meta: category.count > 0 ? String(category.count) : undefined,
+          description: t('category.pending', { count: category.count }),
+          search: { title: label, keywords },
+          // The stored name, not the label: the filter matches stored data.
+          run: () => onSelectCategory(category.name),
+        };
+      }),
+    [t, categories, onSelectCategory],
   );
 
   const noteItems = useMemo(
-    () => (notes ?? []).map((note) => noteItem(note, 'notes', () => navigate(`/notes/${note.id}`))),
-    [notes, navigate],
+    () => (notes ?? []).map((note) => noteItem(note, 'notes', text, () => navigate(`/notes/${note.id}`))),
+    [notes, text, navigate],
   );
 
   const taskItems = useMemo(
     () =>
       dedupeRecurringTasks(tasks).map((task) =>
-        taskItem(task, 'tasks', () => navigate('/tasks', { state: { openTaskId: task.id } })),
+        taskItem(task, 'tasks', text, () => navigate('/tasks', { state: { openTaskId: task.id } })),
       ),
-    [tasks, navigate],
+    [tasks, text, navigate],
   );
 
   /** Last edited first; pending tasks only (finished ones are still found by searching). */
@@ -513,7 +502,7 @@ function CommandPaletteBody({
       .slice(0, RECENT_ITEMS)
       .map((note) => ({
         at: updatedAtMs(note),
-        item: noteItem(note, 'recent', () => navigate(`/notes/${note.id}`)),
+        item: noteItem(note, 'recent', text, () => navigate(`/notes/${note.id}`)),
       }));
     const taskRows = dedupeRecurringTasks(tasks)
       .filter((task) => !task.completed)
@@ -521,7 +510,7 @@ function CommandPaletteBody({
       .slice(0, RECENT_ITEMS)
       .map((task) => ({
         at: updatedAtMs(task),
-        item: taskItem(task, 'recent', () => navigate('/tasks', { state: { openTaskId: task.id } })),
+        item: taskItem(task, 'recent', text, () => navigate('/tasks', { state: { openTaskId: task.id } })),
       }));
     return {
       all: [...noteRows, ...taskRows]
@@ -531,7 +520,7 @@ function CommandPaletteBody({
       tasks: taskRows.map((row) => row.item),
       notes: noteRows.map((row) => row.item),
     };
-  }, [notes, tasks, navigate]);
+  }, [notes, tasks, text, navigate]);
 
   // ── Results ───────────────────────────────────────────────────────────────
 
@@ -628,15 +617,17 @@ function CommandPaletteBody({
   const notesLoading = notesQuery.isLoading && tab !== 'tasks';
   const emptyMessage = isSearching
     ? notesLoading
-      ? 'Buscando…'
-      : `Nada encontrado para “${query.trim()}”.`
+      ? t('empty.searching')
+      : t('empty.noResults', { query: query.trim() })
     : notesLoading
-      ? 'Carregando…'
+      ? t('empty.loading')
       : tab === 'tasks'
-        ? 'Nenhuma tarefa pendente.'
+        ? t('empty.noTasks')
         : tab === 'notes'
-          ? 'Nenhuma nota ainda.'
-          : 'Suas tarefas e notas recentes aparecem aqui.';
+          ? t('empty.noNotes')
+          : t('empty.recents');
+
+  const tabItems = TAB_VALUES.map((value) => ({ value, label: t(`tabs.${value}`) }));
 
   // A tab of one kind needs no group headers while searching.
   const showGroupLabels = !isSearching || tab === 'all';
@@ -653,8 +644,8 @@ function CommandPaletteBody({
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Buscar tarefas, notas, páginas…"
-          aria-label="Buscar no app"
+          placeholder={t('input.placeholder')}
+          aria-label={t('input.ariaLabel')}
           role="combobox"
           aria-expanded
           aria-controls={listboxId}
@@ -666,7 +657,7 @@ function CommandPaletteBody({
         {query && (
           <>
             <Button variant="ghost" size="small" onClick={clearQuery}>
-              Limpar
+              {t('input.clear')}
             </Button>
             <Divider orientation="vertical" className={styles.headerDivider} />
           </>
@@ -676,21 +667,21 @@ function CommandPaletteBody({
           size="small"
           icon={X}
           iconPosition="icon-only"
-          aria-label="Fechar"
+          aria-label={t('common:actions.close')}
           onClick={onClose}
         />
       </div>
 
       <div className={styles.tabs}>
-        <SegmentedControl items={TABS} value={tab} onChange={changeTab} aria-label="Filtrar por tipo" />
+        <SegmentedControl items={tabItems} value={tab} onChange={changeTab} aria-label={t('filterByType')} />
       </div>
 
-      <div ref={listRef} className={styles.results} id={listboxId} role="listbox" aria-label="Resultados">
+      <div ref={listRef} className={styles.results} id={listboxId} role="listbox" aria-label={t('results')}>
         {groups.map((group) => (
-          <div key={group.id} role="group" aria-label={GROUP_LABELS[group.id]} className={styles.group}>
+          <div key={group.id} role="group" aria-label={t(`groups.${group.id}`)} className={styles.group}>
             {showGroupLabels && (
               <div className={styles.groupLabel} aria-hidden>
-                {GROUP_LABELS[group.id]}
+                {t(`groups.${group.id}`)}
               </div>
             )}
             {group.items.map((item) => {

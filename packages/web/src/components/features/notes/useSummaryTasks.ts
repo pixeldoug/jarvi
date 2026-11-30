@@ -33,6 +33,7 @@ import {
 import { captureProductEvent } from '../../../lib/productAnalytics';
 import type { TasksNavigationState } from '../../layout/Sidebar';
 import { toast } from '../../ui/Sonner';
+import { i18n } from '../../../i18n';
 import type { SummaryNextStepsState } from './NoteSummaryTab';
 import {
   diffLinkedCheckedItems,
@@ -264,19 +265,15 @@ export function useSummaryTasks({
     }
     if (createdTaskIds.length > 0) {
       captureProductEvent('note_tasks_created', { count: createdTaskIds.length });
-      toast.success(createdTaskIds.length === 1 ? '1 tarefa sincronizada' : `${createdTaskIds.length} tarefas sincronizadas`, {
+      toast.success(i18n.t('notes:tasksSync.synced', { count: createdTaskIds.length }), {
         hasButton: true,
         duration: 6000,
-        action: { label: 'Ver', onClick: () => navigate('/tasks') },
+        action: { label: i18n.t('notes:toast.view'), onClick: () => navigate('/tasks') },
       });
     }
-    if (failed) toast.error('Não foi possível criar as tarefas.');
+    if (failed) toast.error(i18n.t('notes:tasksSync.failed'));
     else if (skipped > 0) {
-      toast.error(
-        skipped === 1
-          ? 'Um passo mudou e não virou tarefa. Atualize a página e tente de novo.'
-          : `${skipped} passos mudaram e não viraram tarefas. Atualize a página e tente de novo.`,
-      );
+      toast.error(i18n.t('notes:tasksSync.skipped', { count: skipped }));
     }
     // Kept open for a retry only when nothing was linked.
     if (!failed || links.length > 0) setDialogItems(null);
@@ -306,11 +303,11 @@ export function useSummaryTasks({
         setEditorEpoch((epoch) => epoch + 1);
       }
       if (result.status === 'resolved') captureProductEvent('note_step_reviewed', { decision });
-      else toast.info('Esse passo já foi revisado.');
+      else toast.info(i18n.t('notes:stepReview.alreadyReviewed'));
       setReviewing(null);
     } catch (error) {
       console.error('Failed to save the step review:', error);
-      toast.error('Não foi possível salvar sua escolha.');
+      toast.error(i18n.t('notes:stepReview.saveFailed'));
     } finally {
       setResolving(null);
     }

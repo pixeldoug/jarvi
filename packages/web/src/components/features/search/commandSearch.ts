@@ -1,5 +1,7 @@
 /**
- * Matching and ranking for the CommandPalette (pt-BR).
+ * Matching and ranking for the CommandPalette, in any language: the
+ * synonyms it matches against come from the `search` catalog of the
+ * current language.
  *
  * Accents and case are ignored ("reuniao" finds "Reunião"). Every word of the
  * query must appear in one of the item's fields; the title counts the most,

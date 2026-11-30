@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from 'react';
 import { usePostHog } from 'posthog-js/react';
+import { useTranslation } from 'react-i18next';
 import { Button, Dialog, TextArea, toast } from '../../ui';
 import {
   captureFeedbackDismissed,
@@ -21,6 +22,7 @@ export interface FeedbackDialogProps {
 }
 
 export function FeedbackDialog({ kind, isOpen, onClose }: FeedbackDialogProps) {
+  const { t } = useTranslation(['layout', 'common']);
   const posthog = usePostHog();
   const config = kind ? FEEDBACK_SURVEYS[kind] : null;
   const [primary, setPrimary] = useState('');
@@ -57,7 +59,7 @@ export function FeedbackDialog({ kind, isOpen, onClose }: FeedbackDialogProps) {
     setIsSaving(true);
     captureFeedbackSent(posthog, config, [primary.trim(), secondary.trim()]);
     setDidSubmit(true);
-    toast.success(config.successToast);
+    toast.success(t(`feedback.${config.kind}.successToast`));
     setIsSaving(false);
     onClose();
   };
@@ -73,8 +75,8 @@ export function FeedbackDialog({ kind, isOpen, onClose }: FeedbackDialogProps) {
       showCloseButton
     >
       <header className={styles.header}>
-        <h3 className={styles.title}>{config.title}</h3>
-        <p className={styles.subtitle}>{config.subtitle}</p>
+        <h3 className={styles.title}>{t(`feedback.${config.kind}.title`)}</h3>
+        <p className={styles.subtitle}>{t(`feedback.${config.kind}.subtitle`)}</p>
       </header>
 
       <form className={styles.form} onSubmit={handleSubmit}>
@@ -82,10 +84,10 @@ export function FeedbackDialog({ kind, isOpen, onClose }: FeedbackDialogProps) {
           <div className={styles.field}>
             <TextArea
               id={`feedback-${config.kind}-primary`}
-              label={config.questions[0].label}
+              label={t(`feedback.${config.kind}.primaryLabel`)}
               value={primary}
               onChange={(event) => setPrimary(event.target.value)}
-              placeholder={config.questions[0].placeholder}
+              placeholder={t(`feedback.${config.kind}.primaryPlaceholder`)}
               disabled={isSaving}
               required
             />
@@ -93,10 +95,10 @@ export function FeedbackDialog({ kind, isOpen, onClose }: FeedbackDialogProps) {
           <div className={styles.field}>
             <TextArea
               id={`feedback-${config.kind}-secondary`}
-              label={config.questions[1].label}
+              label={t(`feedback.${config.kind}.secondaryLabel`)}
               value={secondary}
               onChange={(event) => setSecondary(event.target.value)}
-              placeholder={config.questions[1].placeholder}
+              placeholder={t(`feedback.${config.kind}.secondaryPlaceholder`)}
               disabled={isSaving}
             />
           </div>
@@ -111,7 +113,7 @@ export function FeedbackDialog({ kind, isOpen, onClose }: FeedbackDialogProps) {
               onClick={handleClose}
               disabled={isSaving}
             >
-              Cancelar
+              {t('common:actions.cancel')}
             </Button>
             <Button
               type="submit"
@@ -120,7 +122,7 @@ export function FeedbackDialog({ kind, isOpen, onClose }: FeedbackDialogProps) {
               disabled={!canSubmit}
               loading={isSaving}
             >
-              {config.submitLabel}
+              {t('common:actions.send')}
             </Button>
           </div>
         </div>

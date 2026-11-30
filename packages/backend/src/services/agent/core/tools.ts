@@ -12,7 +12,11 @@
 import type { ChatCompletionTool } from 'openai/resources/chat/completions';
 import { v4 as uuidv4 } from 'uuid';
 import { getDatabase, getPool, isPostgreSQL } from '../../../database';
-import { sanitizeTimeString, extractTimeFromText } from '../../../utils/taskTime';
+import { sanitizeTimeString } from '../../../utils/taskTime';
+import { t } from '../../../i18n';
+import { extractClockTime } from './clock';
+import { agentLocale, joinItems, type Locale } from './locale';
+import { localizeToolEnUS } from './toolsEnUS';
 import { hasIO, getIO } from '../../../utils/ioManager';
 import {
   fetchRecentEmails,
@@ -456,14 +460,26 @@ export function strictifyTool(tool: ChatCompletionTool): ChatCompletionTool {
   };
 }
 
-export function getToolsForChannel(profile: ChannelProfile): ChatCompletionTool[] {
-  const tools = profile.toolsAvailable.map((name) => ALL_TOOLS[name]).filter(Boolean);
+/**
+ * Tools for this channel. `locale` only changes the model-facing descriptions
+ * (en-US: toolsEnUS.ts); names, types and validation are the same.
+ */
+export function getToolsForChannel(profile: ChannelProfile, locale: Locale = 'pt-BR'): ChatCompletionTool[] {
+  const tools = profile.toolsAvailable
+    .map((name) => ALL_TOOLS[name])
+    .filter(Boolean)
+    .map((tool) => (locale === 'en-US' ? localizeToolEnUS(tool) : tool));
   return profile.reliableExecution ? tools.map(strictifyTool) : tools;
 }
 
-export function getToolDefinition(name: string, profile: ChannelProfile): ChatCompletionTool | undefined {
-  const tool = ALL_TOOLS[name as ToolName];
-  if (!tool) return undefined;
+export function getToolDefinition(
+  name: string,
+  profile: ChannelProfile,
+  locale: Locale = 'pt-BR',
+): ChatCompletionTool | undefined {
+  const base = ALL_TOOLS[name as ToolName];
+  if (!base) return undefined;
+  const tool = locale === 'en-US' ? localizeToolEnUS(base) : base;
   return profile.reliableExecution ? strictifyTool(tool) : tool;
 }
 
@@ -508,14 +524,16 @@ function reconcileDueDateArg(
 } {
   if (!profile.reliableExecution) return { dueDate: proposed, held: false, notes: [] };
 
+  const locale = agentLocale(ctx);
   const decision = reconcileDueDate(
     proposed ?? undefined,
     ctx.originalUserMessage,
     ctx.timezone,
+    locale,
   );
   const notes: string[] = [];
   let pendingQuestion: AgentPendingQuestion | undefined = decision.pendingQuestion
-    ? periodQuestion(decision.pendingQuestion.expression, ctx.timezone)
+    ? periodQuestion(decision.pendingQuestion.expression, ctx.timezone, undefined, locale)
     : undefined;
 
   if (decision.action === 'hold') {
@@ -523,7 +541,7 @@ function reconcileDueDateArg(
       // The task must not be born overdue AND the prazo question is still
       // open: the backend asks it (the executor drops it again if the task
       // already had a prazo of its own).
-      pendingQuestion = dueDateQuestion('past_date_held');
+      pendingQuestion = dueDateQuestion('past_date_held', undefined, locale);
     }
     notes.push(
       decision.pastDate
@@ -552,22 +570,24 @@ async function executeCreateTask(
   profile: ChannelProfile,
 ): Promise<ToolExecutionResult> {
   const now = new Date().toISOString();
+  const locale = agentLocale(ctx);
   const title = capitalizeTaskTitle(String(args.title || '').trim());
   if (!title) {
-    return { success: false, error_code: 'invalid_arguments', message: 'title é obrigatório' };
+    return { success: false, error_code: 'invalid_arguments', message: t(locale, 'agent.toolErrors.titleRequired') };
   }
 
   const description = args.description
-    ? prepareDescriptionForStorage(String(args.description), ctx.timezone)
+    ? prepareDescriptionForStorage(String(args.description), ctx.timezone, locale)
     : null;
   const priority = args.priority ? String(args.priority) : null;
   const proposedDueDate = args.due_date ? normalizeTaskDueDate(String(args.due_date)) : null;
   const dueDecision = reconcileDueDateArg(proposedDueDate, ctx, profile);
   const dueDate = dueDecision.dueDate;
   // Deterministic safety net: if the model failed to extract the time, try to
-  // recover it from the original user message ("quarta 13h30" → "13:30").
+  // recover it from the original user message ("quarta 13h30" → "13:30",
+  // "Wednesday 1:30pm" → "13:30").
   const time = normalizeClockTime(
-    sanitizeTimeString(args.time) ?? extractTimeFromText(ctx.originalUserMessage),
+    sanitizeTimeString(args.time) ?? extractClockTime(ctx.originalUserMessage),
   );
   // Deterministic guard: only accept categories that already exist for this
   // user. Anything the model invents is dropped (null) so the curated set never
@@ -646,7 +666,7 @@ function triadPolicyEnabled(profile: ChannelProfile): boolean {
 
 /** What the tríade can ask for this user (reminders need a way to deliver them). */
 export function triadPolicyFor(ctx: AgentContext, extra: Partial<TriadPolicy> = {}): TriadPolicy {
-  return { canRemind: Boolean(ctx.whatsappVerified), ...extra };
+  return { canRemind: Boolean(ctx.whatsappVerified), locale: agentLocale(ctx), ...extra };
 }
 
 /** Executor note telling the model a system question is already on screen. */
@@ -774,6 +794,7 @@ async function executeCreateTaskAsActive(
   const dueLabel = formatDueDateLabel(
     normalizeTaskDueDate(dueDate),
     normalizeTaskTime(time),
+    agentLocale(ctx),
   );
 
   const persisted = {
@@ -889,9 +910,10 @@ async function executeUpdateTask(
   profile: ChannelProfile,
 ): Promise<ToolExecutionResult> {
   const now = new Date().toISOString();
+  const locale = agentLocale(ctx);
   const taskId = String(args.task_id || '');
   if (!taskId) {
-    return { success: false, error_code: 'invalid_arguments', message: 'task_id é obrigatório' };
+    return { success: false, error_code: 'invalid_arguments', message: t(locale, 'agent.toolErrors.taskIdRequired') };
   }
 
   const task = await getTaskById(taskId, ctx.userId);
@@ -899,7 +921,7 @@ async function executeUpdateTask(
     return {
       success: false,
       error_code: 'not_found',
-      message: 'Tarefa não encontrada',
+      message: t(locale, 'agent.toolErrors.taskNotFound'),
       entity: { type: 'task', id: taskId },
     };
   }
@@ -970,7 +992,7 @@ async function executeUpdateTask(
     if (args[key] === undefined) continue;
 
     if (key === 'description') {
-      const merged = mergeAgentDescriptionUpdate(task.description, args[key], ctx.timezone);
+      const merged = mergeAgentDescriptionUpdate(task.description, args[key], ctx.timezone, locale);
       if (merged.skip) {
         if (args[key] === null) notes.push('description não limpa: a tarefa tem anexos protegidos.');
         continue;
@@ -1112,7 +1134,7 @@ async function executeUpdateTask(
   // Deterministic label for the persisted schedule, so confirmations never
   // have to format dates themselves.
   if ('due_date' in changes || 'time' in changes) {
-    changes.due_label = formatDueDateLabel(finalDue, finalTime);
+    changes.due_label = formatDueDateLabel(finalDue, finalTime, locale);
     data.due_label = changes.due_label;
   }
 
@@ -1134,7 +1156,7 @@ async function executeUpdateTask(
       triadPolicyFor(ctx, {
         // The person named a time the model dropped: never guess it, never ask it.
         timeNamedButUnsaved:
-          finalTime === null && args.time === undefined && extractTimeFromText(ctx.originalUserMessage) !== null,
+          finalTime === null && args.time === undefined && extractClockTime(ctx.originalUserMessage) !== null,
       }),
     ) ?? undefined;
     if (pendingQuestion) notes.push(systemAskedNote(pendingQuestion));
@@ -1161,7 +1183,7 @@ async function executeCompleteTask(
   const now = new Date().toISOString();
   const taskId = String(args.task_id || '');
   if (!taskId) {
-    return { success: false, error_code: 'invalid_arguments', message: 'task_id é obrigatório' };
+    return { success: false, error_code: 'invalid_arguments', message: t(agentLocale(ctx), 'agent.toolErrors.taskIdRequired') };
   }
 
   // Fetch the title BEFORE mutating so both the model's confirmation text and
@@ -1174,7 +1196,7 @@ async function executeCompleteTask(
     return {
       success: false,
       error_code: 'not_found',
-      message: 'Tarefa não encontrada',
+      message: t(agentLocale(ctx), 'agent.toolErrors.taskNotFound'),
       entity: { type: 'task', id: taskId },
     };
   }
@@ -1213,7 +1235,7 @@ async function executeDeleteTask(
 ): Promise<ToolExecutionResult> {
   const taskId = String(args.task_id || '');
   if (!taskId) {
-    return { success: false, error_code: 'invalid_arguments', message: 'task_id é obrigatório' };
+    return { success: false, error_code: 'invalid_arguments', message: t(agentLocale(ctx), 'agent.toolErrors.taskIdRequired') };
   }
 
   // Fetch BEFORE deleting — once the row is gone there's no way to recover
@@ -1223,7 +1245,7 @@ async function executeDeleteTask(
     return {
       success: false,
       error_code: 'not_found',
-      message: 'Tarefa não encontrada',
+      message: t(agentLocale(ctx), 'agent.toolErrors.taskNotFound'),
       entity: { type: 'task', id: taskId },
     };
   }
@@ -1252,7 +1274,7 @@ async function executeUpdateMemory(
   ctx: AgentContext,
 ): Promise<ToolExecutionResult> {
   const summary = String(args.summary || '').trim();
-  if (!summary) return { success: false, message: 'summary vazio' };
+  if (!summary) return { success: false, message: t(agentLocale(ctx), 'agent.toolErrors.summaryEmpty') };
   await persistMemory(ctx.userId, summary);
   return { success: true };
 }
@@ -1304,7 +1326,7 @@ async function executeCreateCategory(
 ): Promise<ToolExecutionResult> {
   const now = new Date().toISOString();
   const categoryName = String(args.name || '').trim();
-  if (!categoryName) return { success: false, message: 'Nome da categoria é obrigatório' };
+  if (!categoryName) return { success: false, message: t(agentLocale(ctx), 'agent.toolErrors.categoryNameRequired') };
 
   const color = args.color ? String(args.color) : null;
   const icon = args.icon ? String(args.icon) : null;
@@ -1349,7 +1371,7 @@ async function executeUpdateCategory(
 ): Promise<ToolExecutionResult> {
   const now = new Date().toISOString();
   const categoryId = String(args.category_id || '');
-  if (!categoryId) return { success: false, message: 'category_id é obrigatório' };
+  if (!categoryId) return { success: false, message: t(agentLocale(ctx), 'agent.toolErrors.categoryIdRequired') };
 
   let existing: CategoryRow | null = null;
   if (isPostgreSQL()) {
@@ -1369,7 +1391,7 @@ async function executeUpdateCategory(
     return {
       success: false,
       error_code: 'not_found',
-      message: 'Categoria não encontrada',
+      message: t(agentLocale(ctx), 'agent.toolErrors.categoryNotFound'),
       entity: { type: 'category', id: categoryId },
     };
   }
@@ -1456,7 +1478,7 @@ async function executeDeleteCategory(
   ctx: AgentContext,
 ): Promise<ToolExecutionResult> {
   const categoryId = String(args.category_id || '');
-  if (!categoryId) return { success: false, message: 'category_id é obrigatório' };
+  if (!categoryId) return { success: false, message: t(agentLocale(ctx), 'agent.toolErrors.categoryIdRequired') };
 
   if (isPostgreSQL()) {
     const result = await getPool().query(
@@ -1531,7 +1553,7 @@ async function executeShowCategory(
   ctx: AgentContext,
 ): Promise<ToolExecutionResult> {
   const categoryId = String(args.category_id || '');
-  if (!categoryId) return { success: false, message: 'category_id é obrigatório' };
+  if (!categoryId) return { success: false, message: t(agentLocale(ctx), 'agent.toolErrors.categoryIdRequired') };
 
   let row: CategoryRow | null = null;
   if (isPostgreSQL()) {
@@ -1547,7 +1569,7 @@ async function executeShowCategory(
         [categoryId, ctx.userId],
       )) || null;
   }
-  if (!row) return { success: false, message: 'Categoria não encontrada' };
+  if (!row) return { success: false, message: t(agentLocale(ctx), 'agent.toolErrors.categoryNotFound') };
 
   return {
     success: true,
@@ -1567,8 +1589,7 @@ async function executeScanGmail(
   if (!tokens) {
     return {
       success: false,
-      message:
-        'Gmail não está conectado. O usuário precisa conectar o Gmail em Configurações → Apps → Gmail.',
+      message: t(agentLocale(ctx), 'agent.toolErrors.gmailNotConnected'),
     };
   }
 
@@ -1577,11 +1598,11 @@ async function executeScanGmail(
     return {
       success: true,
       data: { analyzed: 0, created: 0 },
-      message: 'Nenhum email encontrado na caixa de entrada dos últimos 3 dias.',
+      message: t(agentLocale(ctx), 'agent.toolErrors.gmailEmpty'),
     };
   }
 
-  const results = await analyzeEmails(emails);
+  const results = await analyzeEmails(emails, { locale: agentLocale(ctx) });
   let created = 0;
   const nowTs = new Date().toISOString();
   const expiresAt = new Date(
@@ -1674,10 +1695,10 @@ async function executeSearchWeb(
   ctx: AgentContext,
 ): Promise<ToolExecutionResult> {
   const query = String(args.query || '').trim();
-  if (!query) return { success: false, message: 'query é obrigatório' };
+  if (!query) return { success: false, message: t(agentLocale(ctx), 'agent.toolErrors.queryRequired') };
 
   try {
-    const result = await searchWeb(query, { timezone: ctx.timezone });
+    const result = await searchWeb(query, { timezone: ctx.timezone, locale: agentLocale(ctx) });
     return {
       success: true,
       data: {
@@ -1687,7 +1708,7 @@ async function executeSearchWeb(
       },
     };
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Falha ao pesquisar na web';
+    const message = error instanceof Error ? error.message : t(agentLocale(ctx), 'agent.toolErrors.webSearchFailed');
     console.error('search_web failed:', error);
     return { success: false, message };
   }
@@ -1702,22 +1723,27 @@ function parseOfferChoices(value: unknown): string[] {
     .slice(0, 5);
 }
 
-function executeOfferChoices(args: Record<string, unknown>): ToolExecutionResult {
+function executeOfferChoices(args: Record<string, unknown>, ctx: AgentContext): ToolExecutionResult {
   const question = typeof args.question === 'string' ? args.question.trim() : '';
   const choices = parseOfferChoices(args.choices);
-  if (!question) return { success: false, message: 'question é obrigatório' };
+  if (!question) return { success: false, message: t(agentLocale(ctx), 'agent.toolErrors.questionRequired') };
   if (choices.length < 2) {
-    return { success: false, message: 'Informe pelo menos 2 opções curtas' };
+    return { success: false, message: t(agentLocale(ctx), 'agent.toolErrors.choicesTooFew') };
   }
   return { success: true, data: { question, choices } };
 }
 
 export type NotificationSettingKey = 'weekly_planning' | 'daily_summary';
 
+/** pt-BR names (kept for older callers); see `notificationLabel` for the localized one. */
 export const NOTIFICATION_LABELS: Record<NotificationSettingKey, string> = {
   weekly_planning: 'Planejamento semanal',
   daily_summary: 'Resumo do dia',
 };
+
+export function notificationLabel(key: NotificationSettingKey, locale: Locale = 'pt-BR'): string {
+  return t(locale, key === 'weekly_planning' ? 'agent.notifications.weekly_planning' : 'agent.notifications.daily_summary');
+}
 
 /**
  * Ligar/desligar/mudar horário do Resumo do dia ou do Planejamento semanal.
@@ -1734,35 +1760,35 @@ async function executeUpdateNotificationSettings(
     return {
       success: false,
       error_code: 'invalid_arguments',
-      message: 'notification deve ser weekly_planning ou daily_summary',
+      message: t(agentLocale(ctx), 'agent.toolErrors.notificationInvalid'),
     };
   }
 
   const patch: { enabled?: boolean; sendTime?: string } = {};
   if (args.enabled !== undefined && args.enabled !== null) {
     if (typeof args.enabled !== 'boolean') {
-      return { success: false, error_code: 'invalid_arguments', message: 'enabled deve ser true ou false' };
+      return { success: false, error_code: 'invalid_arguments', message: t(agentLocale(ctx), 'agent.toolErrors.enabledInvalid') };
     }
     patch.enabled = args.enabled;
   }
   if (args.time !== undefined && args.time !== null && args.time !== '') {
     const normalized = parseDailySummaryTime(args.time);
     if (!normalized) {
-      return { success: false, error_code: 'invalid_arguments', message: 'time deve estar no formato HH:MM' };
+      return { success: false, error_code: 'invalid_arguments', message: t(agentLocale(ctx), 'agent.toolErrors.timeInvalid') };
     }
     patch.sendTime = normalized;
     // Changing the time is an implicit "keep sending" unless told otherwise.
     if (patch.enabled === undefined) patch.enabled = true;
   }
   if (patch.enabled === undefined && patch.sendTime === undefined) {
-    return { success: false, error_code: 'invalid_arguments', message: 'Informe enabled e/ou time' };
+    return { success: false, error_code: 'invalid_arguments', message: t(agentLocale(ctx), 'agent.toolErrors.enabledOrTimeRequired') };
   }
 
   const settings =
     notification === 'weekly_planning'
       ? await updateWeeklyPlanningSettings(ctx.userId, patch)
       : await updateDailySummarySettings(ctx.userId, patch);
-  if (!settings) return { success: false, error_code: 'not_found', message: 'Usuário não encontrado' };
+  if (!settings) return { success: false, error_code: 'not_found', message: t(agentLocale(ctx), 'agent.toolErrors.userNotFound') };
 
   const changes: Record<string, unknown> = { notification };
   if (patch.enabled !== undefined) changes.enabled = settings.enabled;
@@ -1772,7 +1798,7 @@ async function executeUpdateNotificationSettings(
     success: true,
     data: { notification, enabled: settings.enabled, time: settings.sendTime, timezone: settings.timezone },
     changes,
-    entity: { type: 'notification', id: notification, title: NOTIFICATION_LABELS[notification] },
+    entity: { type: 'notification', id: notification, title: notificationLabel(notification, agentLocale(ctx)) },
   };
 }
 
@@ -1782,21 +1808,24 @@ async function executeCompleteOnboardingJourney(
   profile: ChannelProfile,
 ): Promise<ToolExecutionResult> {
   if (profile.id !== 'web') {
-    return { success: false, message: 'complete_onboarding_journey só está disponível no web' };
+    return { success: false, message: t(agentLocale(ctx), 'agent.toolErrors.webOnly') };
   }
+  const locale = agentLocale(ctx);
   const taskRows = await fetchOnboardingJourneyTasks(ctx.userId);
   const tasks = taskRows.map((row) => ({
     id: row.id,
     title: row.title,
-    due_label: formatDueDateLabel(normalizeTaskDueDate(row.due_date), normalizeTaskTime(row.time)),
+    due_label: formatDueDateLabel(normalizeTaskDueDate(row.due_date), normalizeTaskTime(row.time), locale),
   }));
-  const titles = tasks.map((t) => (t.due_label ? `${t.title} (${t.due_label})` : t.title));
+  const titles = tasks.map((task) => (task.due_label ? `${task.title} (${task.due_label})` : task.title));
   const tasksLine = (
     titles.length === 0
-      ? 'suas primeiras tarefas'
+      ? t(locale, 'agent.journey.firstTasksFallback')
       : titles.length === 1
         ? titles[0]!
-        : `${titles.slice(0, -1).join(', ')} e ${titles[titles.length - 1]}`
+        : locale === 'en-US'
+          ? joinItems(titles, locale)
+          : `${titles.slice(0, -1).join(', ')} e ${titles[titles.length - 1]}`
   ).slice(0, 120);
   const marked = await markOnboardingJourneyComplete(ctx.userId, new Date().toISOString());
   return { success: true, data: { alreadyCompleted: !marked, tasks, tasksLine } };
@@ -1838,12 +1867,12 @@ export async function executeToolCall(
     case 'search_web':
       return executeSearchWeb(args, ctx);
     case 'offer_choices':
-      return executeOfferChoices(args);
+      return executeOfferChoices(args, ctx);
     case 'update_notification_settings':
       return executeUpdateNotificationSettings(args, ctx);
     case 'complete_onboarding_journey':
       return executeCompleteOnboardingJourney(ctx, profile);
     default:
-      return { success: false, message: `Tool desconhecida: ${toolName}` };
+      return { success: false, message: t(agentLocale(ctx), 'agent.toolErrors.unknownTool', { tool: toolName }) };
   }
 }

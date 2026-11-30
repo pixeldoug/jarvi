@@ -1,4 +1,5 @@
 import { ATTRIBUTION_KEYS, persistAttribution, readAttribution } from './attribution';
+import { LOCALE_QUERY_PARAM, type Locale } from '../../i18n/locale';
 
 /**
  * App origin for CTA / login links. Override on preview deploys with
@@ -8,7 +9,22 @@ export const APP_URL = (
   process.env.NEXT_PUBLIC_APP_URL ?? 'https://app.jarvi.life'
 ).replace(/\/$/, '');
 
+/** App routes the site links to. `/criar-conta` is fixed (ads depend on it). */
+export const APP_LOGIN_PATH = '/';
+export const APP_SIGNUP_PATH = '/criar-conta';
+
 const MAX_VALUE_LENGTH = 200;
+
+/**
+ * Hands the site language to the app (`?lang=en-US`) so app.jarvi.life opens
+ * in the same language. On jarvi.life the `jarvi_locale` cookie on
+ * `.jarvi.life` carries it too (see proxy.ts).
+ */
+function setLocaleParam(url: URL, locale?: Locale): void {
+  if (locale && !url.searchParams.has(LOCALE_QUERY_PARAM)) {
+    url.searchParams.set(LOCALE_QUERY_PARAM, locale);
+  }
+}
 
 type SearchRecord = Record<string, string | string[] | undefined>;
 
@@ -24,13 +40,15 @@ function firstSearchValue(
 
 /**
  * Server-safe copy of landing query params onto an app URL (no cookie).
- * Used so the first HTML already has UTM/oppref on the CTA.
+ * Used so the first HTML already has UTM/oppref (and `lang`) on the CTA.
  */
 export function withAttributionFromSearch(
   appPath: string,
   search: URLSearchParams | SearchRecord,
+  locale?: Locale,
 ): string {
   const url = new URL(appPath, `${APP_URL}/`);
+  setLocaleParam(url, locale);
   for (const key of ATTRIBUTION_KEYS) {
     const value = firstSearchValue(search, key);
     if (value && !url.searchParams.has(key)) {
@@ -44,9 +62,10 @@ export function withAttributionFromSearch(
  * Copies paid-traffic identifiers from the current landing URL (and cookie)
  * onto an app URL so attribution survives the jarvi.life → app.jarvi.life hop.
  */
-export function withAttribution(appPath: string): string {
+export function withAttribution(appPath: string, locale?: Locale): string {
   persistAttribution();
   const url = new URL(appPath, `${APP_URL}/`);
+  setLocaleParam(url, locale);
   if (typeof window === 'undefined') return url.toString();
 
   const attrs = readAttribution();

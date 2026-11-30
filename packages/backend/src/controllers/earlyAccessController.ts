@@ -3,6 +3,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
 import type { SlackNewAccountPayload } from '../services/slackApprovalService';
 import { postNewAccountNotification } from '../services/slackApprovalService';
+import { sendError } from '../i18n/http';
+import { t, type TranslationKey } from '../i18n';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const WHATSAPP_REGEX = /^\+?\d{10,15}$/;
@@ -66,31 +68,32 @@ const getOtherDetails = (value: unknown): Record<string, unknown> => {
   return value as Record<string, unknown>;
 };
 
-const getWizardValidationError = (payload: NormalizedWizardPayload): string | null => {
+/** Catalog key of the first validation problem, or null. */
+const getWizardValidationError = (payload: NormalizedWizardPayload): TranslationKey | null => {
   const isSimplifiedWebOnboarding =
     payload.flowVersion === 'web-onboarding-v2' || payload.flowVersion === 'web-onboarding-v3';
-  if (!payload.name) return 'Nome é obrigatório';
-  if (!payload.email) return 'Email é obrigatório';
-  if (!EMAIL_REGEX.test(payload.email)) return 'Formato de email inválido';
-  if (payload.trackingMethods.length === 0) return 'Selecione ao menos uma forma de registro';
-  if (payload.painPoints.length === 0) return 'Selecione ao menos um desafio atual';
+  if (!payload.name) return 'errors.earlyAccess.nameRequired';
+  if (!payload.email) return 'errors.earlyAccess.emailRequired';
+  if (!EMAIL_REGEX.test(payload.email)) return 'errors.earlyAccess.invalidEmail';
+  if (payload.trackingMethods.length === 0) return 'errors.earlyAccess.trackingMethodRequired';
+  if (payload.painPoints.length === 0) return 'errors.earlyAccess.painPointRequired';
   if (!isSimplifiedWebOnboarding && payload.desiredCapabilities.length === 0) {
-    return 'Selecione ao menos uma expectativa';
+    return 'errors.earlyAccess.expectationRequired';
   }
-  if (!payload.memorySeedText) return 'Texto de memória inicial é obrigatório';
+  if (!payload.memorySeedText) return 'errors.earlyAccess.memorySeedRequired';
 
   if (payload.trackingMethods.includes('other') && !payload.trackingMethodsOther) {
-    return 'Detalhe o campo "Outros" em métodos de registro';
+    return 'errors.earlyAccess.trackingMethodOtherRequired';
   }
   if (payload.painPoints.includes('other') && !payload.painPointsOther) {
-    return 'Detalhe o campo "Outros" em desafios';
+    return 'errors.earlyAccess.painPointOtherRequired';
   }
   if (payload.desiredCapabilities.includes('other') && !payload.desiredCapabilitiesOther) {
-    return 'Detalhe o campo "Outra coisa" em expectativas';
+    return 'errors.earlyAccess.expectationOtherRequired';
   }
   if (payload.interviewAvailability === 'yes') {
-    if (!payload.contactValue) return 'Contato é obrigatório para entrevista';
-    if (!payload.contactType) return 'Informe um WhatsApp ou email válido para contato';
+    if (!payload.contactValue) return 'errors.earlyAccess.contactRequired';
+    if (!payload.contactType) return 'errors.earlyAccess.contactInvalid';
   }
 
   return null;
@@ -424,10 +427,21 @@ export const notifyNewAccountCreated = async (
 export const persistOnboardingLead = async (
   rawPayload: Record<string, unknown>,
   options?: { emailOverride?: string }
-): Promise<{ ok: boolean; created: boolean; error?: string }> => {
+): Promise<{
+  ok: boolean;
+  created: boolean;
+  /** Stable code and catalog key of the validation error (localize with the request locale). */
+  errorCode?: string;
+  errorKey?: TranslationKey;
+}> => {
   const normalizedPayload = parseWizardPayload(rawPayload);
   if (!normalizedPayload) {
-    return { ok: false, created: false, error: 'Payload do onboarding inválido' };
+    return {
+      ok: false,
+      created: false,
+      errorCode: 'INVALID_ONBOARDING_PAYLOAD',
+      errorKey: 'errors.earlyAccess.invalidPayload',
+    };
   }
 
   if (options?.emailOverride) {
@@ -437,7 +451,7 @@ export const persistOnboardingLead = async (
 
   const wizardValidationError = getWizardValidationError(normalizedPayload);
   if (wizardValidationError) {
-    return { ok: false, created: false, error: wizardValidationError };
+    return { ok: false, created: false, errorCode: 'VALIDATION', errorKey: wizardValidationError };
   }
 
   const now = new Date().toISOString();
@@ -711,26 +725,30 @@ export const joinEarlyAccess = async (req: Request, res: Response): Promise<void
     if (isWizardPayload(payload)) {
       const result = await persistOnboardingLead(payload);
       if (!result.ok) {
-        res.status(400).json({ error: result.error });
+        sendError(
+          res,
+          req,
+          400,
+          result.errorCode ?? 'VALIDATION',
+          result.errorKey ?? 'errors.validation',
+        );
         return;
       }
 
       res.status(result.created ? 201 : 200).json({
         success: true,
         message: result.created
-          ? 'Cadastro recebido! Em breve entraremos em contato.'
-          : 'Seu onboarding foi atualizado com sucesso.',
+          ? t(req.locale, 'common.messages.earlyAccess.received')
+          : t(req.locale, 'common.messages.earlyAccess.updated'),
       });
       return;
     }
 
     // Fluxo legado de captura de acesso antecipado (email + WhatsApp) foi
     // descontinuado. Mantemos apenas o fluxo do questionario (wizard) acima.
-    res.status(410).json({
-      error: 'O acesso antecipado foi encerrado.',
-    });
+    sendError(res, req, 410, 'EARLY_ACCESS_CLOSED', 'errors.earlyAccess.closed');
   } catch (error) {
     console.error('Early access lead error:', error);
-    res.status(500).json({ error: 'Falha ao registrar acesso antecipado' });
+    sendError(res, req, 500, 'INTERNAL', 'errors.earlyAccess.failed');
   }
 };

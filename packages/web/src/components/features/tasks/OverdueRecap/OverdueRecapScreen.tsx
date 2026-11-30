@@ -27,6 +27,8 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
+import { getCategoryLabel } from '../CategoryPicker/categoryLabels';
 import {
   AnimatePresence,
   MotionConfig,
@@ -54,6 +56,7 @@ import { useTasks, type Task } from '../../../../contexts/TaskContext';
 import { useNotesList } from '../../../../hooks/useNotes';
 import { captureProductEvent } from '../../../../lib/productAnalytics';
 import { formatTaskDate, parseDateString } from '../../../../lib/utils';
+import { formatDate, formatRelativeDay, formatTime, i18n, useLocale } from '../../../../i18n';
 import { capitalizeTaskTitle } from '../../../../lib/taskTitle';
 import { formatFrequencyChip } from '../../../../lib/recurrence';
 import { getTaskAppSource } from '../../../../lib/taskAppSource';
@@ -147,22 +150,33 @@ const CARD_VARIANTS: Variants = {
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
-/** "27 out" / "27 out, 14:00" — the screen's lowercase date */
+/** "27 out" / "27 out, 14:00" (en "Oct 27" / "Oct 27, 2:00 PM") — the screen's lowercase date */
 function formatShortDate(dueDate?: string, time?: string): string | null {
   const date = parseDateString(dueDate);
   if (!date) return null;
-  const month = date.toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '');
-  const day = `${date.getDate()} ${month}`;
-  return time ? `${day}, ${time}` : day;
+  const day = formatDate(date, 'dayMonthLower');
+  return time
+    ? i18n.t('common:time.dateWithTime', { date: day, time: formatTime(time) || time })
+    : day;
+}
+
+/** "hoje", "amanhã" or "29 out", for use mid-sentence */
+function describeDay(dateKey: string, todayKey: string): string {
+  const now = parseDateString(todayKey) ?? new Date();
+  return formatRelativeDay(dateKey, { fallback: 'dayMonthLower', lowercase: true, now }) || formatShortDate(dateKey) || dateKey;
 }
 
 /** "hoje", "amanhã" or "29 out" */
-function describeUpcoming(task: Task, todayKey: string, tomorrowKey: string): string {
+function describeUpcoming(task: Task, todayKey: string): string {
   const dueKey = taskDateKey(task);
-  if (dueKey === todayKey) return 'hoje';
-  if (dueKey === tomorrowKey) return 'amanhã';
-  return formatShortDate(task.due_date) ?? dueKey ?? '';
+  return dueKey ? describeDay(dueKey, todayKey) : '';
 }
+
+/** Reschedule shortcuts: mnemonics of the menu's words in each language */
+const RESCHEDULE_KEYS = {
+  'pt-BR': { today: 'h', tomorrow: 'a', date: 'd' },
+  'en-US': { today: 't', tomorrow: 'm', date: 'd' },
+} as const;
 
 // ── Screen ───────────────────────────────────────────────────────────────────
 
@@ -178,6 +192,8 @@ export function OverdueRecapScreen({ session, onClose }: OverdueRecapScreenProps
 }
 
 function RecapBody({ session, onClose }: { session: OverdueRecapSession; onClose: () => void }) {
+  const { t } = useTranslation(['tasks', 'common']);
+  const locale = useLocale();
   const { items } = session;
   const { tasks, setTasksCompleted, updateTask } = useTasks();
   const { data: notes } = useNotesList();
@@ -415,7 +431,7 @@ function RecapBody({ session, onClose }: { session: OverdueRecapSession; onClose
       hasButton: true,
       duration: 4000,
       action: {
-        label: 'Desfazer',
+        label: t('common:actions.undo'),
         onClick: () => {
           const entries = historyRef.current;
           if (entries[entries.length - 1] === entry) undo('toast');
@@ -445,8 +461,8 @@ function RecapBody({ session, onClose }: { session: OverdueRecapSession; onClose
       source: 'overdue_recap',
       occurrences: openIds.length,
     });
-    offerUndo(entry, openIds.length > 1 ? `${openIds.length} tarefas concluídas` : 'Tarefa concluída');
-    pending.catch(() => restoreAfterFailure(entry, `Não foi possível concluir “${title}”.`));
+    offerUndo(entry, t('overdueRecap.toast.completed', { count: openIds.length }));
+    pending.catch(() => restoreAfterFailure(entry, t('overdueRecap.toast.completeFailed', { title })));
     return true;
   };
 
@@ -473,10 +489,8 @@ function RecapBody({ session, onClose }: { session: OverdueRecapSession; onClose
     const taskId = task.id;
     const pending = queueWrite([taskId], () => updateTask(taskId, { dueDate: toKey }));
     track(action, input);
-    const when =
-      toKey === todayKey ? 'hoje' : toKey === tomorrowKey ? 'amanhã' : formatShortDate(toKey) ?? toKey;
-    offerUndo(entry, `Reagendada para ${when}`);
-    pending.catch(() => restoreAfterFailure(entry, `Não foi possível reagendar “${title}”.`));
+    offerUndo(entry, t('overdueRecap.toast.rescheduled', { when: describeDay(toKey, todayKey) }));
+    pending.catch(() => restoreAfterFailure(entry, t('overdueRecap.toast.rescheduleFailed', { title })));
   };
 
   const undo = (input: Input) => {
@@ -491,7 +505,7 @@ function RecapBody({ session, onClose }: { session: OverdueRecapSession; onClose
     setView('card');
     setPosition(entry.position);
     captureProductEvent('overdue_recap_action_undone', { action: entry.kind, input });
-    const undoFailed = () => toast.error('Não foi possível desfazer.');
+    const undoFailed = () => toast.error(t('overdueRecap.toast.undoFailed'));
     // Queued after the save it reverses (whatever its outcome) and before any new action on the task
     if (entry.kind === 'complete') {
       void queueWrite(entry.taskIds, () => setTasksCompleted(entry.taskIds, false)).catch(undoFailed);
@@ -500,7 +514,7 @@ function RecapBody({ session, onClose }: { session: OverdueRecapSession; onClose
     }
   };
 
-  // ── Keyboard: → ← H A D, ⌘Z, Escape ──
+  // ── Keyboard: → ← H A D (en: T M D), ⌘Z, Escape ──
   // Capture phase on window: runs before the Dropdown's own Escape listener, while `menuOpen` is still current.
   const keyHandlerRef = useRef<(event: KeyboardEvent) => void>(() => {});
   keyHandlerRef.current = (event: KeyboardEvent) => {
@@ -528,6 +542,7 @@ function RecapBody({ session, onClose }: { session: OverdueRecapSession; onClose
     }
     if (mod || event.altKey || event.repeat || menuOpen || view !== 'card' || !current) return;
 
+    const shortcuts = RESCHEDULE_KEYS[locale];
     switch (event.key) {
       case 'ArrowRight':
         event.preventDefault();
@@ -537,18 +552,13 @@ function RecapBody({ session, onClose }: { session: OverdueRecapSession; onClose
         event.preventDefault();
         skip('key');
         break;
-      case 'h':
-      case 'H':
-        if (canChangeDate) reschedule(todayKey, 'today', 'key');
-        break;
-      case 'a':
-      case 'A':
-        if (canChangeDate) reschedule(tomorrowKey, 'tomorrow', 'key');
-        break;
-      case 'd':
-      case 'D':
-        if (canChangeDate) setView('date');
-        break;
+      default: {
+        const key = event.key.toLowerCase();
+        if (!canChangeDate) break;
+        if (key === shortcuts.today) reschedule(todayKey, 'today', 'key');
+        else if (key === shortcuts.tomorrow) reschedule(tomorrowKey, 'tomorrow', 'key');
+        else if (key === shortcuts.date) setView('date');
+      }
     }
   };
   useEffect(() => {
@@ -570,7 +580,7 @@ function RecapBody({ session, onClose }: { session: OverdueRecapSession; onClose
         className={`${styles.screen} ${styles.doneScreen}`}
         role="dialog"
         aria-modal="true"
-        aria-label="Recap concluído"
+        aria-label={t('overdueRecap.doneAriaLabel')}
         tabIndex={-1}
         data-toast-floor
       >
@@ -587,7 +597,7 @@ function RecapBody({ session, onClose }: { session: OverdueRecapSession; onClose
                 size="medium"
                 icon={X}
                 iconPosition="icon-only"
-                aria-label="Fechar"
+                aria-label={t('common:actions.close')}
                 onClick={onClose}
               />
             </div>
@@ -601,13 +611,11 @@ function RecapBody({ session, onClose }: { session: OverdueRecapSession; onClose
             transition={{ duration: 0.35, ease: EASE }}
           >
             <RecapCelebration className={styles.celebration} />
-            <h1 className={styles.doneTitle}>Tudo revisado!</h1>
-            <p className={styles.doneText}>
-              As tarefas atrasadas foram revisadas. Agora você pode seguir em frente.
-            </p>
+            <h1 className={styles.doneTitle}>{t('overdueRecap.done.title')}</h1>
+            <p className={styles.doneText}>{t('overdueRecap.done.body')}</p>
             <div className={styles.doneAction} data-theme="dark">
               <Button type="button" variant="secondary" fullWidth onClick={onClose}>
-                Continuar
+                {t('common:actions.continue')}
               </Button>
             </div>
           </motion.div>
@@ -623,10 +631,13 @@ function RecapBody({ session, onClose }: { session: OverdueRecapSession; onClose
   const dueKey = task ? taskDateKey(task) : null;
   const overdueLabel =
     openIds.length > 1
-      ? `${openIds.length} vencidas desde ${formatShortDate(current?.oldestDueDate) ?? current?.oldestDueDate}`
+      ? t('overdueRecap.overdueSince', {
+          count: openIds.length,
+          date: formatShortDate(current?.oldestDueDate) ?? current?.oldestDueDate,
+        })
       : dueKey
         ? describeOverdue(dueKey, todayKey)
-        : 'Vencida';
+        : t('overdueRecap.overdue');
 
   return (
     <MotionConfig reducedMotion="user">
@@ -635,7 +646,7 @@ function RecapBody({ session, onClose }: { session: OverdueRecapSession; onClose
         className={styles.screen}
         role="dialog"
         aria-modal="true"
-        aria-label="Recap das tarefas vencidas"
+        aria-label={t('overdueRecap.ariaLabel')}
         tabIndex={-1}
         data-toast-floor
       >
@@ -643,12 +654,12 @@ function RecapBody({ session, onClose }: { session: OverdueRecapSession; onClose
           <div className={styles.headerInner}>
             <div className={styles.brand}>
               <Logo />
-              <span className={styles.brandName}>Recap</span>
+              <span className={styles.brandName}>{t('overdueRecap.brandName')}</span>
             </div>
 
             <div className={styles.progress}>
               <span className={styles.progressLabel} aria-live="polite">
-                {shownPosition} de {total}
+                {t('overdueRecap.progress', { position: shownPosition, total })}
               </span>
               {segmented ? (
                 <div className={styles.segments} aria-hidden="true">
@@ -675,7 +686,7 @@ function RecapBody({ session, onClose }: { session: OverdueRecapSession; onClose
                 size="medium"
                 icon={X}
                 iconPosition="icon-only"
-                aria-label="Fechar"
+                aria-label={t('common:actions.close')}
                 onClick={onClose}
               />
             </div>
@@ -714,7 +725,7 @@ function RecapBody({ session, onClose }: { session: OverdueRecapSession; onClose
                         iconPosition="left"
                         onClick={() => setView('card')}
                       >
-                        Voltar
+                        {t('common:actions.back')}
                       </Button>
                     </div>
                   ) : (
@@ -730,7 +741,7 @@ function RecapBody({ session, onClose }: { session: OverdueRecapSession; onClose
                         {frequency && (
                           <Chip label={frequency} icon={<Repeat size={16} weight="regular" />} size="medium" />
                         )}
-                        {task.category && <Chip label={task.category} size="medium" />}
+                        {task.category && <Chip label={getCategoryLabel(task.category)} size="medium" />}
                         {appSource && sourceLabel && (
                           <Chip
                             label={sourceLabel}
@@ -748,7 +759,7 @@ function RecapBody({ session, onClose }: { session: OverdueRecapSession; onClose
 
                       <div className={styles.actions}>
                         <Button type="button" variant="secondary" icon={Tray} iconPosition="left" onClick={() => skip('button')}>
-                          Ignorar
+                          {t('overdueRecap.actions.skip')}
                         </Button>
                         <Button
                           type="button"
@@ -758,7 +769,9 @@ function RecapBody({ session, onClose }: { session: OverdueRecapSession; onClose
                           disabled={openIds.length === 0}
                           onClick={() => complete('button')}
                         >
-                          {openIds.length > 1 ? `Concluir as ${openIds.length}` : 'Concluir'}
+                          {openIds.length > 1
+                            ? t('overdueRecap.actions.completeAll', { count: openIds.length })
+                            : t('common:actions.complete')}
                         </Button>
                         {canChangeDate && (
                           <div ref={setRescheduleAnchor} className={styles.menuAnchor}>
@@ -772,7 +785,7 @@ function RecapBody({ session, onClose }: { session: OverdueRecapSession; onClose
                               aria-expanded={menuOpen}
                               onClick={() => setMenuOpen((open) => !open)}
                             >
-                              Reagendar
+                              {t('overdueRecap.actions.reschedule')}
                             </Button>
                           </div>
                         )}
@@ -781,9 +794,10 @@ function RecapBody({ session, onClose }: { session: OverdueRecapSession; onClose
                       {current.isRecurring && (
                         <p className={styles.note}>
                           {openIds.length > 1
-                            ? `Tarefa recorrente: concluir marca as ${openIds.length} vencidas como feitas.`
-                            : 'Tarefa recorrente.'}
-                          {upcoming && ` A próxima é ${describeUpcoming(upcoming, todayKey, tomorrowKey)}.`}
+                            ? t('overdueRecap.recurring.completesAll', { count: openIds.length })
+                            : t('overdueRecap.recurring.single')}
+                          {upcoming &&
+                            ` ${t('overdueRecap.recurring.next', { when: describeUpcoming(upcoming, todayKey) })}`}
                         </p>
                       )}
                     </>
@@ -805,21 +819,21 @@ function RecapBody({ session, onClose }: { session: OverdueRecapSession; onClose
             gap={8}
             zIndex={1100}
           >
-            <div role="menu" aria-label="Reagendar para" ref={focusFirstMenuItem} onKeyDown={handleMenuKeyDown}>
+            <div role="menu" aria-label={t('overdueRecap.menu.ariaLabel')} ref={focusFirstMenuItem} onKeyDown={handleMenuKeyDown}>
               <ListItem
-                label="Hoje"
+                label={t('common:time.today')}
                 icon={Flag}
                 onClick={() => reschedule(todayKey, 'today', 'button')}
                 buttonProps={{ role: 'menuitem' }}
               />
               <ListItem
-                label="Amanhã"
+                label={t('common:time.tomorrow')}
                 icon={SunHorizon}
                 onClick={() => reschedule(tomorrowKey, 'tomorrow', 'button')}
                 buttonProps={{ role: 'menuitem' }}
               />
               <ListItem
-                label="Escolher data"
+                label={t('overdueRecap.menu.pickDate')}
                 icon={CalendarBlank}
                 onClick={() => {
                   setMenuOpen(false);
@@ -851,6 +865,7 @@ function SwipeCard({
   onSwipe: (side: 'left' | 'right') => boolean;
   children: ReactNode;
 }) {
+  const { t } = useTranslation(['tasks', 'common']);
   const x = useMotionValue(0);
   const rotate = useTransform(x, [-300, 0, 300], [-6, 0, 6]);
   const completeHint = useTransform(x, [24, SWIPE_DISTANCE], [0, 1]);
@@ -897,10 +912,10 @@ function SwipeCard({
     >
       <motion.span className={`${styles.swipeHint} ${styles.swipeHintComplete}`} style={{ opacity: completeHint }} aria-hidden="true">
         <Check size={16} weight="bold" />
-        Concluir
+        {t('common:actions.complete')}
       </motion.span>
       <motion.span className={`${styles.swipeHint} ${styles.swipeHintSkip}`} style={{ opacity: skipHint }} aria-hidden="true">
-        Ignorar
+        {t('overdueRecap.actions.skip')}
       </motion.span>
       {children}
     </motion.div>

@@ -14,6 +14,7 @@ import {
   pinNote,
   reviewNoteStep,
 } from '../controllers/noteController';
+import { localizedError } from '../i18n/http';
 
 const router = Router();
 
@@ -26,12 +27,16 @@ router.use(requireActiveSubscription);
 const userKey = (req: Request): string =>
   req.user?.id || (req.ip ? ipKeyGenerator(req.ip) : 'unknown');
 
+// `{ error: <localized>, code: 'RATE_LIMITED' }` in the request language.
+const aiRateLimited = (req: Request) => localizedError(req, 'RATE_LIMITED', 'errors.rateLimited');
+const rateLimited = (req: Request) => localizedError(req, 'RATE_LIMITED', 'errors.tooManyRequests');
+
 // ~30 s segments → 2/min while recording; headroom for retries.
 const transcriptionLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 40,
   keyGenerator: userKey,
-  message: { error: 'rate_limited' },
+  message: aiRateLimited,
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -40,7 +45,7 @@ const summaryLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 10,
   keyGenerator: userKey,
-  message: { error: 'rate_limited' },
+  message: aiRateLimited,
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -50,7 +55,7 @@ const tasksLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 20,
   keyGenerator: userKey,
-  message: { error: 'rate_limited' },
+  message: rateLimited,
   standardHeaders: true,
   legacyHeaders: false,
 });

@@ -1,4 +1,5 @@
 import { Fragment, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { CaretDown, CaretUp, X } from '@phosphor-icons/react';
 import { Chip } from '../../../ui';
 import { TaskDatePicker } from '../TaskDatePicker';
@@ -9,6 +10,7 @@ import {
   isPickDateChoice,
   isPickTimeChoice,
 } from '../../../../lib/choiceUiInstrumentation';
+import { useFormat } from '../../../../i18n';
 import { TaskMention } from './TaskMention';
 import styles from './AIChatPanel.module.css';
 
@@ -25,14 +27,6 @@ interface ChoicePromptProps {
   children: ReactNode;
 }
 
-function formatPickedDate(date: Date): string {
-  return date.toLocaleDateString('pt-BR', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
-}
-
 export function ChoicePrompt({
   question,
   choices,
@@ -44,6 +38,8 @@ export function ChoicePrompt({
   onDismiss,
   children,
 }: ChoicePromptProps) {
+  const { t } = useTranslation('chat');
+  const { formatDate, formatTime } = useFormat();
   const [collapsed, setCollapsed] = useState(false);
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [timePickerOpen, setTimePickerOpen] = useState(false);
@@ -80,7 +76,7 @@ export function ChoicePrompt({
           <button
             type="button"
             className={styles.choiceArtifactIconButton}
-            aria-label={collapsed ? 'Mostrar opções' : 'Recolher opções'}
+            aria-label={collapsed ? t('choice.show') : t('choice.collapse')}
             aria-expanded={!collapsed}
             onClick={() => {
               setCollapsed((value) => {
@@ -94,7 +90,7 @@ export function ChoicePrompt({
           <button
             type="button"
             className={styles.choiceArtifactIconButton}
-            aria-label="Dispensar opções"
+            aria-label={t('choice.dismiss')}
             onClick={onDismiss}
           >
             <X size={12} weight="bold" />
@@ -109,7 +105,7 @@ export function ChoicePrompt({
             <div
               className={styles.choiceArtifactChips}
               role="group"
-              aria-label={question || 'Opções'}
+              aria-label={question || t('choice.groupLabel')}
             >
               {chips.map((choice) => {
                 const isDate = isPickDateChoice(choice);
@@ -148,7 +144,8 @@ export function ChoicePrompt({
         onDateSelect={(date) => {
           if (!date) return;
           setDatePickerOpen(false);
-          onSelect(formatPickedDate(date));
+          // Sent as the user's answer, in their language ("3 de novembro de 2026" / "November 3, 2026")
+          onSelect(formatDate(date, 'longDate'));
         }}
         anchorRef={dateChipRef}
       />
@@ -157,7 +154,7 @@ export function ChoicePrompt({
         onClose={() => setTimePickerOpen(false)}
         onTimeSelect={(time) => {
           setTimePickerOpen(false);
-          onSelect(`às ${time}`);
+          onSelect(t('choice.pickedTime', { time: formatTime(time) || time }));
         }}
         anchorRef={timeChipRef}
       />

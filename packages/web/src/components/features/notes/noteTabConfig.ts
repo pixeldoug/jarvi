@@ -5,11 +5,15 @@ import { SummaryIcon } from './SummaryIcon';
 
 export type NoteTab = 'notas' | 'resumo' | 'transcricao';
 
-export const NOTE_TABS: Array<{ id: NoteTab; label: string; icon: Icon }> = [
-  { id: 'resumo', label: 'Resumo', icon: SummaryIcon },
-  { id: 'notas', label: 'Notas', icon: NoteIcon },
-  { id: 'transcricao', label: 'Transcrição', icon: Subtitles },
-];
+/**
+ * The ids are stored in the URL (`?tab=resumo`) and never translated; the
+ * visible label is `t(labelKey)` in the `notes` namespace, resolved in render.
+ */
+export const NOTE_TABS = [
+  { id: 'resumo', labelKey: 'tabs.summary', icon: SummaryIcon },
+  { id: 'notas', labelKey: 'tabs.notes', icon: NoteIcon },
+  { id: 'transcricao', labelKey: 'tabs.transcript', icon: Subtitles },
+] as const satisfies ReadonlyArray<{ id: NoteTab; labelKey: string; icon: Icon }>;
 
 export function parseNoteTab(value: string | null | undefined, fallback: NoteTab = 'notas'): NoteTab {
   return value === 'notas' || value === 'resumo' || value === 'transcricao' ? value : fallback;

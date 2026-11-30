@@ -1,0 +1,103 @@
+{
+  "priority": {
+    "pickerTitle": "Defina uma prioridade",
+    "labels": {
+      "high": "Urgente",
+      "medium": "Média",
+      "low": "Baixa",
+      "urgent": "Urgente"
+    }
+  },
+  "category": {
+    "defaults": {
+      "work": "Trabalho",
+      "personal": "Pessoal",
+      "shopping": "Compras"
+    },
+    "picker": {
+      "nameTitle": "Nome da categoria",
+      "namePlaceholder": "Ex: Trabalho, Casa, Saúde...",
+      "create": "Criar",
+      "emptyDescription": "Use categorias para filtrar, priorizar e visualizar melhor o que importa.",
+      "newCategory": "Nova Categoria",
+      "listTitle": "Lista de categorias",
+      "remove": "Remover categoria"
+    }
+  },
+  "checkbox": {
+    "markComplete": "Marcar como concluída",
+    "markIncomplete": "Marcar como não concluída",
+    "toggle": "Alternar conclusão da tarefa"
+  },
+  "chips": {
+    "setDate": "Definir",
+    "category": "Categoria",
+    "priority": "Prioridade",
+    "recurrence": "Recorrência",
+    "dateWithTime": "{{date}} {{time}}"
+  },
+  "sidebar": {
+    "ariaLabel": "Detalhes da tarefa",
+    "titleLabel": "Título da tarefa",
+    "editTitle": "Editar título da tarefa",
+    "descriptionLabel": "Descrição da tarefa",
+    "descriptionPlaceholder": "Adicione uma descrição. Digite / para comandos rápidos.",
+    "openAssistant": "Abrir assistente AI",
+    "deleteTask": "Excluir tarefa",
+    "remindersSaveError": "Não foi possível salvar os lembretes."
+  },
+  "footer": {
+    "createdOn": "Criada em {{date}}"
+  },
+  "peek": {
+    "close": "Fechar (Esc)",
+    "openFullPage": "Abrir em página inteira",
+    "openSidePanel": "Abrir no painel lateral",
+    "openTasksIn": "Abrir tarefas em…",
+    "openTasksInMode": "Abrir tarefas em: {{mode}}",
+    "modes": {
+      "side": "Painel lateral",
+      "full": "Página inteira"
+    },
+    "previous": "Tarefa anterior",
+    "next": "Próxima tarefa"
+  },
+  "item": {
+    "menu": {
+      "editTitle": "Editar título",
+      "viewDetails": "Ver detalhes",
+      "deleteTask": "Excluir tarefa"
+    }
+  },
+  "subtasks": {
+    "title": "Sub-tasks",
+    "delete": "Excluir sub-task",
+    "placeholder": "Nome da sub-task...",
+    "add": "Adicionar sub-task"
+  },
+  "pending": {
+    "reject": "Rejeitar",
+    "rejectTask": "Rejeitar tarefa",
+    "confirmTask": "Confirmar tarefa",
+    "description": "Descrição",
+    "originalContent": "Conteúdo original",
+    "toast": {
+      "confirmed": "Tarefa confirmada e criada com sucesso.",
+      "rejected": "Sugestão rejeitada.",
+      "suggested": "Nova tarefa sugerida via {{source}}."
+    },
+    "errors": {
+      "load": "Não foi possível carregar as tarefas pendentes."
+    }
+  },
+  "source": {
+    "note": "Nota"
+  },
+  "toast": {
+    "createdViaWhatsapp": "Nova tarefa criada via WhatsApp."
+  },
+  "errors": {
+    "fetchTasks": "Não foi possível carregar as tarefas.",
+    "fetchCategories": "Não foi possível carregar as categorias."
+  }
+}

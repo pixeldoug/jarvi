@@ -2,6 +2,7 @@
  * DeleteNoteDialog — confirm before deleting a note (DeleteAccountDialog pattern).
  */
 
+import { useTranslation } from 'react-i18next';
 import { Button, Dialog } from '../../ui';
 import styles from './DeleteNoteDialog.module.css';
 
@@ -13,6 +14,7 @@ export interface DeleteNoteDialogProps {
 }
 
 export function DeleteNoteDialog({ isOpen, isDeleting, onClose, onConfirm }: DeleteNoteDialogProps) {
+  const { t } = useTranslation(['notes', 'common']);
   return (
     <Dialog
       isOpen={isOpen}
@@ -23,19 +25,18 @@ export function DeleteNoteDialog({ isOpen, isDeleting, onClose, onConfirm }: Del
     >
       <div className={styles.body}>
         <div className={styles.textBlock}>
-          <h2 className={styles.title}>Excluir nota?</h2>
+          <h2 className={styles.title}>{t('deleteDialog.title')}</h2>
           <p className={styles.description}>
-            As notas, o resumo e a transcrição desta nota serão apagados. Essa ação não pode ser
-            desfeita.
+            {t('deleteDialog.description')}
           </p>
         </div>
 
         <div className={styles.actions}>
           <Button variant="secondary" onClick={onClose} disabled={isDeleting}>
-            Cancelar
+            {t('common:actions.cancel')}
           </Button>
           <Button variant="destructive" onClick={onConfirm} loading={isDeleting}>
-            Excluir
+            {t('common:actions.delete')}
           </Button>
         </div>
       </div>

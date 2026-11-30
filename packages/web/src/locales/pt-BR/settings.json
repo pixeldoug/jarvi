@@ -1,0 +1,114 @@
+{
+  "dialog": {
+    "title": "Minha Conta"
+  },
+  "nav": {
+    "profile": "Meu perfil",
+    "payments": "Pagamentos",
+    "notifications": "Notificações",
+    "memory": "Memória",
+    "categories": "Categorias",
+    "tasks": "Tarefas",
+    "appearance": "Aparência"
+  },
+  "appearance": {
+    "darkMode": "Ativar modo escuro",
+    "backgroundTitle": "Escolher imagem de fundo",
+    "backgroundAria": "Fundo {{id}}"
+  },
+  "categories": {
+    "title": "Categorias",
+    "subtitle": "Gerencie as categorias que aparecem na sua barra lateral.",
+    "newCategory": "Nova Categoria",
+    "namePlaceholder": "Nome da categoria",
+    "loading": "Carregando…",
+    "empty": "Nenhuma categoria ainda. Clique em \"Nova Categoria\" para começar.",
+    "toast": {
+      "created": "Categoria criada com sucesso",
+      "duplicate": "Já existe uma categoria com esse nome.",
+      "createFailed": "Não foi possível criar a categoria. Tente novamente.",
+      "deleteFailed": "Não foi possível excluir a categoria. Tente novamente."
+    }
+  },
+  "categoryManager": {
+    "title": "Gerenciar Categorias",
+    "subtitle": "Organize suas tarefas com categorias personalizadas",
+    "newCategory": "Nova Categoria",
+    "stats": {
+      "total": "Total",
+      "default": "Padrão",
+      "custom": "Personalizadas"
+    },
+    "defaultSection": "Categorias Padrão",
+    "customSection": "Categorias Personalizadas",
+    "systemBadge": "Sistema",
+    "customBadge": "Personalizada",
+    "emptyTitle": "Nenhuma categoria personalizada",
+    "emptyDescription": "Crie suas próprias categorias para organizar melhor suas tarefas",
+    "createFirst": "Criar primeira categoria",
+    "deleteConfirmTitle": "Clique novamente para confirmar",
+    "deleteTitle": "Excluir categoria",
+    "deleteConfirmHint": "Clique novamente em excluir para confirmar",
+    "modal": {
+      "title": "Nova Categoria",
+      "nameLabel": "Nome da Categoria",
+      "namePlaceholder": "Ex: Trabalho, Pessoal, Estudos...",
+      "colorLabel": "Cor da Categoria",
+      "previewLabel": "Preview",
+      "previewEmpty": "Digite um nome para ver o preview",
+      "submit": "Criar Categoria"
+    },
+    "colors": {
+      "blue": "Azul",
+      "green": "Verde",
+      "purple": "Roxo",
+      "red": "Vermelho",
+      "yellow": "Amarelo",
+      "orange": "Laranja",
+      "gray": "Cinza"
+    }
+  },
+  "memory": {
+    "description": "Gerencie o que a Jarvi sabe sobre você para respostas mais relevantes e personalizadas.",
+    "save": "Salvar Memória",
+    "loadError": "Não foi possível carregar sua memória.",
+    "saveError": "Erro ao salvar memória",
+    "saved": "Memória atualizada com sucesso!"
+  },
+  "notifications": {
+    "daily": {
+      "name": "Resumo do dia",
+      "description": "Receba no WhatsApp suas tarefas e lembretes do dia.",
+      "switchAria": "Ativar Resumo do dia",
+      "timeLabel": "Horário do Resumo do dia",
+      "helper": "No seu fuso horário ({{timezone}}). Só enviamos quando há algo para hoje.",
+      "saveError": "Erro ao salvar o Resumo do Dia",
+      "enabled": "Resumo do dia ativado.",
+      "disabled": "Resumo do dia desativado.",
+      "timeSaved": "Resumo do dia às {{time}}."
+    },
+    "weekly": {
+      "name": "Planejamento semanal",
+      "description": "Todo domingo, no WhatsApp, para você contar o que precisa resolver na semana.",
+      "switchAria": "Ativar Planejamento semanal",
+      "timeLabel": "Horário do Planejamento semanal",
+      "helper": "Aos domingos, no seu fuso horário ({{timezone}}).",
+      "saveError": "Erro ao salvar o Planejamento Semanal",
+      "enabled": "Planejamento semanal ativado.",
+      "disabled": "Planejamento semanal desativado.",
+      "timeSaved": "Planejamento semanal às {{time}}."
+    },
+    "connectNotice": "Conecte seu WhatsApp para receber essas mensagens.",
+    "connectWhatsapp": "Conectar WhatsApp"
+  },
+  "tasks": {
+    "recap": {
+      "name": "Recap de tarefas vencidas",
+      "description": "Uma vez por dia, ao abrir Tarefas, revise uma a uma as que passaram do prazo.",
+      "switchAria": "Ativar Recap de tarefas vencidas",
+      "enabled": "Recap de tarefas vencidas ativado.",
+      "disabled": "Recap de tarefas vencidas desativado.",
+      "saveError": "Erro ao salvar o Recap de tarefas vencidas"
+    }
+  }
+}

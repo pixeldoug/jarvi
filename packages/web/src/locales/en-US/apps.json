@@ -1,0 +1,127 @@
+{
+  "page": {
+    "title": "Apps"
+  },
+  "catalog": {
+    "whatsapp": {
+      "name": "WhatsApp",
+      "description": "Chat with Jarvi right in WhatsApp."
+    },
+    "ai": {
+      "name": "AI assistants",
+      "description": "Use your tasks in ChatGPT, Claude and more."
+    },
+    "gmail": {
+      "name": "Gmail",
+      "description": "Let Jarvi help you with your Gmail inbox."
+    },
+    "outlook-mail": {
+      "name": "Outlook Mail",
+      "description": "Let Jarvi help you with your Outlook inbox."
+    },
+    "google-calendar": {
+      "name": "Google Calendar",
+      "description": "Share your Google Calendar with Jarvi."
+    },
+    "alexa": {
+      "name": "Alexa",
+      "description": "Talk to Jarvi through Alexa."
+    },
+    "siri": {
+      "name": "Siri",
+      "description": "Talk to Jarvi through Siri."
+    }
+  },
+  "list": {
+    "connected": "Connected",
+    "available": "Available",
+    "connectApp": "Connect {{app}}",
+    "manage": "Manage",
+    "manageApp": "Manage {{app}}",
+    "moreOptions": "More options for {{app}}",
+    "connectedTo": "Connected to {{phone}}."
+  },
+  "whatsapp": {
+    "title": "WhatsApp",
+    "iconAlt": "WhatsApp",
+    "subtitle": "Chat with Jarvi right in WhatsApp.",
+    "phoneLabel": "WhatsApp number",
+    "phonePlaceholder": "+15555551234",
+    "phoneHelper": "Include country code + area code + number",
+    "sendCode": "Send code",
+    "resendCode": "Resend code",
+    "codeLabel": "Verification code",
+    "codePlaceholder": "Enter the 6-digit code",
+    "addEmailToUnlink": "Add an email in My profile to be able to disconnect WhatsApp.",
+    "errors": {
+      "sendCode": "We couldn't send the verification code",
+      "sendCodeShort": "We couldn't send the code",
+      "resendCode": "We couldn't resend the code",
+      "verifyCode": "We couldn't verify the code",
+      "unlink": "We couldn't disconnect WhatsApp"
+    },
+    "success": {
+      "codeSent": "Code sent.",
+      "codeResent": "Code sent again.",
+      "linked": "WhatsApp connected.",
+      "unlinked": "WhatsApp disconnected."
+    }
+  },
+  "gmail": {
+    "title": "Gmail",
+    "subtitle": "Connect Gmail so Jarvi can spot the emails that need action and turn them into tasks for you.",
+    "connectWithGoogle": "Connect with Google",
+    "redirectHelper": "You'll be sent to Google to sign in. Jarvi only asks for read access to your email.",
+    "syncNew": "Sync new",
+    "reanalyzeAll": "Re-check everything",
+    "syncHelper": "\"Sync new\" only checks emails Jarvi hasn't seen yet. \"Re-check everything\" goes over the last 3 full days again.",
+    "syncResultCreated": "{{created}} suggested task(s) from {{analyzed}} email(s) checked.",
+    "syncResultNone": "{{analyzed}} email(s) checked. Nothing needs your action.",
+    "success": {
+      "connected": "Gmail connected!",
+      "disconnected": "Gmail disconnected."
+    },
+    "errors": {
+      "connectFailed": "Couldn't connect Gmail: {{reason}}",
+      "status": "We couldn't check your Gmail status",
+      "startConnect": "We couldn't start connecting Gmail",
+      "connect": "We couldn't connect Gmail",
+      "disconnect": "We couldn't disconnect Gmail",
+      "sync": "We couldn't sync your emails",
+      "resync": "We couldn't re-sync your emails"
+    }
+  },
+  "ai": {
+    "title": "AI assistants",
+    "intro": "Connect ChatGPT, Claude or another compatible app to read and update your tasks. The conversation stays in their app.",
+    "addressLabel": "Address",
+    "addressLoading": "Loading address",
+    "steps": {
+      "chatgpt": "In ChatGPT, open Settings, then Connectors, and add this address.",
+      "claude": "In Claude, open Settings, then Connectors, and use the same address.",
+      "firstTime": "The first time, Jarvi asks you to sign in and allow access to your tasks."
+    },
+    "connectedTitle": "Connected",
+    "clientFallbackName": "App",
+    "clientDescription": "Can read and update your tasks.",
+    "keysTitle": "Key for apps without sign-in",
+    "keysIntro": "Only use a key if the app asks for a token instead of signing in. You'll see it just once.",
+    "keyNamePlaceholder": "Key name",
+    "create": "Create",
+    "creating": "Creating",
+    "copyKey": "Copy key",
+    "revoke": "Revoke",
+    "createdOn": "Created {{date}}",
+    "notices": {
+      "addressCopied": "Address copied.",
+      "keyCopied": "Key copied."
+    },
+    "errors": {
+      "load": "We couldn't load the connection.",
+      "copy": "We couldn't copy that.",
+      "create": "We couldn't create the key.",
+      "revoke": "We couldn't revoke the key.",
+      "disconnect": "We couldn't disconnect."
+    }
+  }
+}

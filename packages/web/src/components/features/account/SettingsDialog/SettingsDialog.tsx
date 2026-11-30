@@ -22,7 +22,9 @@ import {
   Hash,
   Checks,
 } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import { Dialog, ListItem } from '../../../ui';
+import { i18n } from '../../../../i18n';
 import { ProfilePage } from './pages/ProfilePage';
 import { PaymentsPage } from './pages/PaymentsPage';
 import { NotificationsPage } from './pages/NotificationsPage';
@@ -50,7 +52,14 @@ export type SettingsPage =
 
 export interface SettingsSidebarItem {
   id: SettingsPage;
-  label: string;
+  /** Key in the `settings` namespace (`nav.<id>`). Resolve it with `t()` while rendering. */
+  labelKey: `nav.${SettingsPage}`;
+  /**
+   * The label in the current language, read from i18n each time it is
+   * accessed (a getter), so existing `item.label` readers stay correct after a
+   * language switch as long as they read it while rendering.
+   */
+  readonly label: string;
   icon?: ElementType;
   iconWeight?: 'thin' | 'light' | 'regular' | 'bold' | 'fill' | 'duotone';
 }
@@ -59,14 +68,26 @@ export interface SettingsSidebarItem {
 // SIDEBAR ITEMS
 // ============================================================================
 
+function sidebarItem(id: SettingsPage, icon: ElementType): SettingsSidebarItem {
+  const labelKey = `nav.${id}` as const;
+  return {
+    id,
+    icon,
+    labelKey,
+    get label() {
+      return i18n.t(labelKey, { ns: 'settings' });
+    },
+  };
+}
+
 export const SIDEBAR_ITEMS: SettingsSidebarItem[] = [
-  { id: 'profile',    label: 'Meu perfil', icon: User },
-  { id: 'payments',   label: 'Pagamentos', icon: CreditCard },
-  { id: 'notifications', label: 'Notificações', icon: Bell },
-  { id: 'memory',     label: 'Memória',    icon: Brain },
-  { id: 'categories', label: 'Categorias', icon: Hash },
-  { id: 'tasks',      label: 'Tarefas',    icon: Checks },
-  { id: 'appearance', label: 'Aparência',  icon: Palette },
+  sidebarItem('profile', User),
+  sidebarItem('payments', CreditCard),
+  sidebarItem('notifications', Bell),
+  sidebarItem('memory', Brain),
+  sidebarItem('categories', Hash),
+  sidebarItem('tasks', Checks),
+  sidebarItem('appearance', Palette),
 ];
 
 // Pages that render their own full header (title + extras)
@@ -129,6 +150,7 @@ export function SettingsDialog({
   onOpenProfileOverlay,
   onGoToApps,
 }: SettingsDialogProps) {
+  const { t } = useTranslation(['settings', 'common']);
   const [activePage, setActivePage] = useState<SettingsPage>(initialPage);
 
   useEffect(() => {
@@ -152,19 +174,19 @@ export function SettingsDialog({
           type="button"
           className={styles.closeButton}
           onClick={onClose}
-          aria-label="Fechar"
+          aria-label={t('common:actions.close')}
         >
           <X size={20} weight="regular" />
         </button>
 
         {/* Sidebar */}
         <aside className={styles.sidebar}>
-          <h2 className={styles.sidebarTitle}>Minha Conta</h2>
+          <h2 className={styles.sidebarTitle}>{t('settings:dialog.title')}</h2>
           <nav className={styles.sidebarNav}>
             {SIDEBAR_ITEMS.map((item) => (
               <ListItem
                 key={item.id}
-                label={item.label}
+                label={t(item.labelKey, { ns: 'settings' })}
                 icon={item.icon}
                 iconWeight={item.iconWeight}
                 active={activePage === item.id}
@@ -177,7 +199,7 @@ export function SettingsDialog({
         {/* Canvas */}
         <main className={styles.canvas}>
           {!PAGES_WITH_CUSTOM_HEADER.has(activePage) && (
-            <h1 className={styles.pageHeader}>{activeItem?.label}</h1>
+            <h1 className={styles.pageHeader}>{activeItem ? t(activeItem.labelKey, { ns: 'settings' }) : null}</h1>
           )}
 
           <SettingsPageContent

@@ -5,6 +5,7 @@
  * the summary until the user answers here.
  */
 
+import { useTranslation } from 'react-i18next';
 import { Button, Dialog } from '../../ui';
 import type { NoteStepDecision } from '../../../lib/notesApi';
 import type { SummaryStepReview } from './summaryTasks';
@@ -19,6 +20,7 @@ export interface StepReviewDialogProps {
 }
 
 export function StepReviewDialog({ review, resolving, onClose, onResolve }: StepReviewDialogProps) {
+  const { t } = useTranslation('notes');
   const isResolving = resolving !== null;
   return (
     <Dialog
@@ -31,22 +33,21 @@ export function StepReviewDialog({ review, resolving, onClose, onResolve }: Step
       {review && (
         <div className={styles.body}>
           <div className={styles.textBlock}>
-            <h2 className={styles.title}>Este passo já é uma tarefa?</h2>
+            <h2 className={styles.title}>{t('stepReview.title')}</h2>
             <p className={styles.description}>
-              Ele parece com um passo que você já transformou em tarefa. Se for o mesmo, ele fica ligado a
-              essa tarefa. Se for outro, você pode criar uma tarefa só para ele.
+              {t('stepReview.description')}
             </p>
           </div>
 
           <dl className={styles.compare}>
             <div className={styles.compareRow}>
-              <dt className={styles.label}>No resumo agora</dt>
+              <dt className={styles.label}>{t('stepReview.inSummary')}</dt>
               <dd className={styles.text}>{review.text}</dd>
             </div>
             <div className={styles.compareRow}>
-              <dt className={styles.label}>Já é uma tarefa</dt>
+              <dt className={styles.label}>{t('stepReview.alreadyTask')}</dt>
               <dd className={styles.text}>
-                {review.existingText ?? 'Um passo desta nota que você já transformou em tarefa'}
+                {review.existingText ?? t('stepReview.existingFallback')}
               </dd>
             </div>
           </dl>
@@ -58,7 +59,7 @@ export function StepReviewDialog({ review, resolving, onClose, onResolve }: Step
               disabled={isResolving && resolving !== 'distinct'}
               loading={resolving === 'distinct'}
             >
-              É outro passo
+              {t('stepReview.distinct')}
             </Button>
             <Button
               variant="primary"
@@ -66,7 +67,7 @@ export function StepReviewDialog({ review, resolving, onClose, onResolve }: Step
               disabled={isResolving && resolving !== 'same'}
               loading={resolving === 'same'}
             >
-              É o mesmo passo
+              {t('stepReview.same')}
             </Button>
           </div>
         </div>

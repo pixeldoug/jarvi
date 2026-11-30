@@ -7,9 +7,10 @@
 
 import { useRef, useState } from 'react';
 import { Hash } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import { Chip } from '../../ui';
 import { toast } from '../../ui/Sonner';
-import { CategoryPicker, type Category } from '../tasks/CategoryPicker';
+import { CategoryPicker, getCategoryLabel, type Category } from '../tasks/CategoryPicker';
 import { useCategories } from '../../../contexts/CategoryContext';
 import { useMergedTaskCategories } from '../../../hooks/useMergedTaskCategories';
 import { useNoteMutations } from '../../../hooks/useNotes';
@@ -20,6 +21,7 @@ export interface NoteCategoryControlProps {
 }
 
 export function NoteCategoryControl({ noteId, category }: NoteCategoryControlProps) {
+  const { t } = useTranslation('notes');
   const anchorRef = useRef<HTMLDivElement>(null);
   const [isOpen, setIsOpen] = useState(false);
   const categories = useMergedTaskCategories();
@@ -31,7 +33,7 @@ export function NoteCategoryControl({ noteId, category }: NoteCategoryControlPro
       await updateNoteMeta(noteId, { category: next });
     } catch (error) {
       console.error('Failed to update note category:', error);
-      toast.error('Não foi possível atualizar a categoria.');
+      toast.error(t('category.updateFailed'));
     }
   };
 
@@ -41,14 +43,14 @@ export function NoteCategoryControl({ noteId, category }: NoteCategoryControlPro
       await save(created.name);
     } catch (error) {
       console.error('Failed to create category:', error);
-      toast.error('Não foi possível criar a categoria.');
+      toast.error(t('category.createFailed'));
     }
   };
 
   return (
     <div ref={anchorRef} style={{ display: 'inline-flex' }}>
       <Chip
-        label={category || 'Categoria'}
+        label={getCategoryLabel(category) || t('category.label')}
         icon={<Hash size={16} weight="regular" />}
         size="medium"
         interactive

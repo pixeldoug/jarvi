@@ -10,6 +10,7 @@ import { notesApi, type NoteDetail } from '../../../lib/notesApi';
 import { cacheSummary, notesKeys } from '../../../hooks/useNotes';
 import { captureProductEvent } from '../../../lib/productAnalytics';
 import { toast } from '../../ui/Sonner';
+import { i18n } from '../../../i18n';
 import { flushNoteSaves } from './noteAutosave';
 import { transcriptionQueue } from './transcriptionQueue';
 
@@ -52,9 +53,9 @@ export function generateNoteSummary(
     } catch (error) {
       console.error('Failed to generate note summary:', error);
       if (error instanceof ApiError && error.status === 422) {
-        toast.error('Escreva algumas notas ou grave um áudio primeiro.');
+        toast.error(i18n.t('notes:summary.needsSource'));
       } else if (!(error instanceof ApiError && error.status === 404)) {
-        toast.error('Não foi possível gerar o resumo.');
+        toast.error(i18n.t('notes:summary.failed'));
       }
       return false;
     } finally {

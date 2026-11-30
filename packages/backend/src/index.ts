@@ -4,7 +4,11 @@ import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import { authenticateToken } from './middleware/auth';
-import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator, type Options as RateLimitOptions } from 'express-rate-limit';
+import { localeMiddleware } from './middleware/locale';
+import { sendError } from './i18n/http';
+import { LOCALE_HEADER } from './i18n/locale';
+import type { TranslationKey } from './i18n';
 import { createServer } from 'http';
 import { initializeDatabase } from './database';
 import taskRoutes from './routes/taskRoutes';
@@ -42,6 +46,13 @@ const PORT = process.env.PORT || 3001;
 // Keep original protocol/host when running behind reverse proxies (Railway, etc.).
 app.set('trust proxy', 1);
 
+// Rate-limit responses are `{ error, code: 'RATE_LIMITED' }` in the request
+// language (req.locale is set by localeMiddleware, which runs first).
+const localizedRateLimitHandler =
+  (key: TranslationKey): RateLimitOptions['handler'] =>
+  (req, res, _next, options) =>
+    sendError(res, req, options.statusCode, 'RATE_LIMITED', key);
+
 // Global rate limiter – per IP
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -49,7 +60,7 @@ const limiter = rateLimit({
   // MCP tool calls and OAuth can arrive from a shared client egress IP.
   // Those routes have their own limits.
   skip: (req) => req.path === '/mcp' || req.path.startsWith('/oauth'),
-  message: { error: 'Too many requests from this IP, please try again later.' },
+  handler: localizedRateLimitHandler('errors.tooManyRequests'),
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -60,7 +71,7 @@ const aiLimiter = rateLimit({
   max: 20,
   keyGenerator: (req) =>
     (req as any).user?.id || (req.ip ? ipKeyGenerator(req.ip) : 'unknown'),
-  message: { error: 'Too many AI requests, please wait a moment.' },
+  handler: localizedRateLimitHandler('errors.rateLimited'),
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -70,7 +81,7 @@ const aiLimiter = rateLimit({
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: process.env.NODE_ENV === 'production' ? 20 : 200,
-  message: { error: 'Too many authentication attempts, please try again later.' },
+  handler: localizedRateLimitHandler('errors.tooManyAuthAttempts'),
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -133,7 +144,7 @@ app.use((req, res, next) => {
 
   res.header(
     'Access-Control-Allow-Headers',
-    'Content-Type, Authorization, X-Requested-With, Mcp-Protocol-Version, Mcp-Session-Id, Last-Event-ID',
+    `Content-Type, Authorization, X-Requested-With, Mcp-Protocol-Version, Mcp-Session-Id, Last-Event-ID, ${LOCALE_HEADER}`,
   );
 
   if (req.method === 'OPTIONS') {
@@ -143,6 +154,8 @@ app.use((req, res, next) => {
   }
 });
 app.use(morgan('combined'));
+// Request language (req.locale) before any route or limiter can answer.
+app.use(localeMiddleware);
 
 // Webhooks need raw body (Stripe JSON) - must be before express.json()
 app.use(

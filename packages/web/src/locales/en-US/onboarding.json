@@ -1,0 +1,139 @@
+{
+  "options": {
+    "tracking": {
+      "mobileNotes": "Notes on my phone",
+      "paperNotebook": "Pen & paper",
+      "selfWhatsapp": "Texting myself",
+      "agendaCalendar": "Planner & calendar",
+      "spreadsheets": "Spreadsheets",
+      "productivityApps": "Productivity apps (Notion, ClickUp, etc.)",
+      "memoryOnly": "I try to keep it all in my head",
+      "noSystem": "I don't have a system for this",
+      "other": "Other"
+    },
+    "pain": {
+      "forgetFastCapture": "I forget things if I don't write them down right away",
+      "hardPrioritization": "I struggle to decide what matters most",
+      "overwhelmedManyTasks": "I feel overwhelmed by everything on my plate",
+      "procrastinateImportant": "I put off important tasks",
+      "dontKnowStart": "I don't know where to start",
+      "other": "Other"
+    }
+  },
+  "interview": {
+    "prompts": {
+      "name": "What should we call you?",
+      "tracking": "How do you keep track of your tasks today?",
+      "pain": "Do any of these sound familiar?",
+      "open": "What would the perfect Jarvi look like in your day?"
+    },
+    "firstTasksTitle": "Let's create<br/>your first tasks",
+    "firstTasksSubtitle": "Add a few things you need to do or remember.",
+    "placeholders": {
+      "name": "Type here...",
+      "trackingOther": "Tell us how you do it now...",
+      "painOther": "Tell us more about it...",
+      "open": "One or two sentences is plenty. Your answer really helps us make Jarvi better."
+    },
+    "createTasks": "Create my tasks",
+    "progressLabel": "Step progress"
+  },
+  "validation": {
+    "name": "Tell us what you'd like to be called.",
+    "selectOption": "Pick at least one option.",
+    "selectChallenge": "Pick at least one challenge.",
+    "describeOther": "Tell us what \"Other\" means for you.",
+    "firstTask": "Add at least one thing you need to do."
+  },
+  "errors": {
+    "sessionExpired": "Your session expired. Reload the page.",
+    "completeFailed": "We couldn't finish that right now."
+  },
+  "whatsapp": {
+    "haveAccount": "Already have an account?",
+    "signIn": "Log in"
+  },
+  "ideas": {
+    "toggle": "Need ideas?",
+    "title": "A few ideas for you",
+    "tabsLabel": "Idea categories",
+    "topics": {
+      "health": {
+        "title": "Health",
+        "examples": {
+          "checkup": "Schedule my annual checkup",
+          "dentist": "Book a dentist appointment",
+          "eyeDoctor": "Book an eye exam",
+          "vaccines": "Check which vaccines are due"
+        }
+      },
+      "money": {
+        "title": "Money",
+        "examples": {
+          "creditCard": "Pay the credit card bill",
+          "emergencyFund": "Put money into the emergency fund",
+          "subscriptions": "Review app subscriptions",
+          "monthlySpending": "Go over last month's spending"
+        }
+      },
+      "home": {
+        "title": "Home",
+        "examples": {
+          "airConditioner": "Schedule AC maintenance",
+          "household": "Replace the smoke detector batteries",
+          "internet": "Pay the internet bill",
+          "waterFilter": "Replace the water filter"
+        }
+      },
+      "documents": {
+        "title": "Paperwork",
+        "examples": {
+          "driversLicense": "Renew my driver's license",
+          "passport": "Renew my passport",
+          "vehicle": "Renew my car registration",
+          "taxes": "File my taxes"
+        }
+      },
+      "people": {
+        "title": "People",
+        "examples": {
+          "callRelative": "Call a family member",
+          "lunch": "Set up a lunch with a friend",
+          "birthday": "Remember a birthday",
+          "message": "Text someone back"
+        }
+      }
+    }
+  },
+  "composer": {
+    "placeholder": "Type whatever comes to mind...",
+    "dateChip": "Date",
+    "newTask": "New task",
+    "draftAria": "{{title}} (draft)",
+    "removeTask": "Remove task"
+  },
+  "preparing": {
+    "title": "Getting everything ready for you...",
+    "readyTitle": "All set. Let's get started.",
+    "readyLabel": "All set",
+    "previewBadge": "Preview · reloads in a loop",
+    "steps": {
+      "understanding": "Understanding what's on your mind...",
+      "firstTask": "Creating your first task...",
+      "agent": "Setting up your agent...",
+      "nextSteps": "Organizing your next steps..."
+    }
+  },
+  "memory": {
+    "name": "You go by {{name}}.",
+    "tracking": "Right now you keep track of tasks using: {{list}}.",
+    "pain": "Your main challenges right now: {{list}}.",
+    "idealOutcome": "What the ideal Jarvi looks like in your day: {{text}}",
+    "empty": "Tell Jarvi a bit about your routine so it can help you better."
+  },
+  "chatSeed": {
+    "welcome": "Welcome!",
+    "welcomeName": "Welcome, {{name}}!",
+    "readyAck": "All set, I created your first tasks."
+  }
+}

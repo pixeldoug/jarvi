@@ -153,7 +153,7 @@ const scanUserEmails = async (userId: string): Promise<void> => {
     const emails = await fetchRecentEmails(userId);
     if (emails.length === 0) return;
 
-    const results = await analyzeEmails(emails);
+    const results = await analyzeEmails(emails, { userId });
     const successfullyAnalyzedIds: string[] = [];
 
     for (const { email, suggestion, analyzed } of results) {

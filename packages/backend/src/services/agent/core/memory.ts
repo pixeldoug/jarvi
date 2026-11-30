@@ -13,6 +13,8 @@ import { PostHogOpenAI } from '@posthog/ai/openai';
 import { v4 as uuidv4 } from 'uuid';
 import { getDatabase, getPool, isPostgreSQL } from '../../../database';
 import { getPostHogClient } from '../../posthogService';
+import { getUserLocale } from '../../../i18n';
+import { isEnglish, type Locale } from './locale';
 import { getDateTimeForTimezone } from './time';
 import { getUserAllTasks } from './tasks';
 import { chatCompletionsSamplingParams, getMemoryModel } from './models';
@@ -45,6 +47,7 @@ interface PosthogCallParams {
 function buildMemoryPosthogParams(
   span: 'memory_extraction' | 'memory_reconciliation',
   userId: string,
+  locale?: Locale,
 ): PosthogCallParams {
   if (!getPostHogClient()) return {};
   // Seeded eval user in helpers.ts — never bill eval memory calls to prod LLM analytics.
@@ -55,6 +58,7 @@ function buildMemoryPosthogParams(
       span,
       user_id: userId,
       environment: process.env.NODE_ENV ?? 'development',
+      ...(locale ? { locale } : {}),
     },
   };
 }
@@ -216,12 +220,33 @@ export async function persistMemory(userId: string, summary: string): Promise<vo
  * personal info (names, relationships, location, habits, etc.) and merges
  * it into the existing memory.
  */
+function extractionPromptEn(currentMemory: string, userMessage: string): string {
+  return [
+    'Read the message below and extract ANY new personal information about the user.',
+    '',
+    'CURRENT MEMORY:',
+    currentMemory || '(empty)',
+    '',
+    "USER'S MESSAGE:",
+    userMessage,
+    '',
+    'If there is new information (names of people/pets, relationships, location, preferences, habits, important dates, work/personal context), return the COMPLETE updated memory, merging what was already there with what is new. Write in the third person, in US English, concisely (translate anything already stored in another language).',
+    'If there is NO new personal information, return exactly: NO_UPDATE',
+  ].join('\n');
+}
+
+/**
+ * `locale` is the language the memory is written in (the user's language).
+ * When omitted it is read from `users.locale`, so older callers keep working.
+ */
 export async function extractMemoryPostResponse(
   userId: string,
   userMessage: string,
   currentMemory: string,
+  locale?: Locale,
 ): Promise<void> {
   if (!userMessage.trim()) return;
+  const memoryLocale = locale ?? (await getUserLocale(userId));
 
   const openai = getOpenAIClient();
   const model = getMemoryModel();
@@ -230,7 +255,7 @@ export async function extractMemoryPostResponse(
     messages: [
       {
         role: 'user',
-        content: [
+        content: isEnglish(memoryLocale) ? extractionPromptEn(currentMemory, userMessage) : [
           'Analise a mensagem abaixo e extraia QUALQUER informação pessoal nova sobre o usuário.',
           '',
           'MEMÓRIA ATUAL:',
@@ -246,7 +271,7 @@ export async function extractMemoryPostResponse(
     ],
     max_completion_tokens: 800,
     ...chatCompletionsSamplingParams(model),
-    ...buildMemoryPosthogParams('memory_extraction', userId),
+    ...buildMemoryPosthogParams('memory_extraction', userId, memoryLocale),
   });
 
   const result = response.choices[0]?.message?.content?.trim();
@@ -326,8 +351,10 @@ export async function reconcileMemory(
   userId: string,
   currentMemory: string,
   timezone: string,
+  locale: Locale = 'pt-BR',
 ): Promise<string> {
   if (!currentMemory.trim()) return currentMemory;
+  const english = isEnglish(locale);
 
   const tasks = await getUserAllTasks(userId);
   const activeTasks = tasks.filter((t) => !t.completed);
@@ -336,18 +363,45 @@ export async function reconcileMemory(
   const activeList = activeTasks.length
     ? activeTasks
         .map(
-          (t) => `  - "${t.title}"${t.due_date ? ` (vence: ${t.due_date})` : ''}`,
+          (t) =>
+            `  - "${t.title}"${t.due_date ? (english ? ` (due: ${t.due_date})` : ` (vence: ${t.due_date})`) : ''}`,
         )
         .join('\n')
-    : '  (nenhuma)';
+    : english
+      ? '  (none)'
+      : '  (nenhuma)';
 
   const completedList = completedTasks.length
     ? completedTasks.slice(0, 20).map((t) => `  - "${t.title}"`).join('\n')
-    : '  (nenhuma)';
+    : english
+      ? '  (none)'
+      : '  (nenhuma)';
 
-  const { formatted: now } = getDateTimeForTimezone(timezone);
+  const { formatted: now } = getDateTimeForTimezone(timezone, new Date(), locale);
 
-  const prompt = `Você é um assistente que mantém o perfil de memória de um usuário.
+  const prompt = english
+    ? `You maintain a user's memory profile.
+
+Current date/time: ${now}
+
+CURRENT MEMORY:
+${currentMemory}
+
+USER'S ACTIVE TASKS:
+${activeList}
+
+COMPLETED TASKS (most recent):
+${completedList}
+
+Your job: rewrite the memory so it reflects the user's CURRENT state.
+Rules:
+- Keep every permanent fact (names of people, relationships, location, preferences, habits).
+- Update transient states: if the memory says "is considering X" but task X is already completed, write "did X" or "bought X".
+- If an intention in the memory has no matching active or completed task, keep it as "considered/thought about X", with time context when possible.
+- Remove redundancy. Be concise but complete.
+- Write in the third person, in US English (translate anything stored in another language).
+- Return ONLY the updated memory text, with no extra explanation.`
+    : `Você é um assistente que mantém o perfil de memória de um usuário.
 
 Data/hora atual: ${now}
 
@@ -377,7 +431,7 @@ Regras:
       messages: [{ role: 'user', content: prompt }],
       max_completion_tokens: 800,
       ...chatCompletionsSamplingParams(model),
-      ...buildMemoryPosthogParams('memory_reconciliation', userId),
+      ...buildMemoryPosthogParams('memory_reconciliation', userId, locale),
     });
     const updated = response.choices[0]?.message?.content?.trim();
     return updated || currentMemory;
@@ -401,8 +455,11 @@ export function triggerMemoryReconciliation(userId: string): void {
       const claimed = await tryClaimReconciliation(userId);
       if (!claimed) return;
 
-      const { memory, timezone } = await getUserProfile(userId);
-      const reconciled = await reconcileMemory(userId, memory, timezone);
+      const [{ memory, timezone }, locale] = await Promise.all([
+        getUserProfile(userId),
+        getUserLocale(userId),
+      ]);
+      const reconciled = await reconcileMemory(userId, memory, timezone, locale);
       if (reconciled !== memory) {
         await persistMemory(userId, reconciled);
       }

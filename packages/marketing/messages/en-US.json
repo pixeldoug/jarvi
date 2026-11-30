@@ -1,0 +1,99 @@
+{
+  "metadata": {
+    "home": {
+      "title": "Jarvi – The to-do app with a smart memory",
+      "description": "Jarvi is an AI to-do app with a smart memory that helps you organize everything from quick errands to your most complex tasks.",
+      "socialDescription": "Handle big projects and everyday to-dos with Jarvi, an AI productivity app with a smart memory."
+    },
+    "manifesto": {
+      "title": "Manifesto – Jarvi",
+      "description": "Why I'm building Jarvi: your personal life shouldn't only happen in the time that's left over."
+    },
+    "terms": {
+      "title": "Terms of Use – Jarvi",
+      "description": "Read the Terms of Use for the Jarvi platform."
+    },
+    "privacy": {
+      "title": "Privacy Policy – Jarvi",
+      "description": "Read the Privacy Policy for the Jarvi platform."
+    },
+    "ogImage": {
+      "alt": "Jarvi – The to-do app with a smart memory",
+      "headline": "The to-do app with a smart memory",
+      "subline": "Organize everything from small tasks to big ones, with AI."
+    }
+  },
+  "nav": {
+    "homeAriaLabel": "Jarvi – home",
+    "manifesto": "Manifesto",
+    "login": "Log in",
+    "signup": "Sign up"
+  },
+  "landing": {
+    "betaTag": "NOW IN BETA",
+    "heroTitle": "The AI task assistant that works in WhatsApp",
+    "heroDescription": "Jarvi is an AI assistant that helps you jot down, organize, and remember what matters. It learns from you, in WhatsApp and the other apps you use.",
+    "previewAlt": "Preview of the Jarvi app",
+    "featuresTag": "FEATURES",
+    "featuresTitle": "An app that learns from you",
+    "featuresDescription": "Jarvi builds a memory from your tasks, and the more you use it, the better it gets at helping you.",
+    "featuresTablistLabel": "Features",
+    "playback": {
+      "restart": "Replay slideshow",
+      "play": "Play slideshow",
+      "pause": "Pause slideshow"
+    },
+    "features": {
+      "whatsapp": {
+        "title": "Create tasks from WhatsApp",
+        "description": "Send a text, a voice note, or a document. Jarvi gets the context and creates the task for you."
+      },
+      "email": {
+        "title": "All your tasks in one place",
+        "description": "Connect your tools and keep track of everything you need to do in one place, without missing a thing."
+      },
+      "calendar": {
+        "title": "A memory that grows with you",
+        "description": "Jarvi learns from how you use it and from your connected apps to build up your context."
+      },
+      "wand": {
+        "title": "Your way, with or without AI",
+        "description": "Create and edit tasks yourself or with a hand from AI. Whatever works best for you."
+      },
+      "cards": {
+        "title": "Sort out your ideas by talking to Jarvi",
+        "description": "Chat with Jarvi to get clear on your priorities and turn thoughts into action."
+      },
+      "checks": {
+        "title": "Make it yours",
+        "description": "Customize the theme and look so every day feels a little lighter."
+      }
+    }
+  },
+  "cta": {
+    "title": "Ready to give it a try?",
+    "description": "Be one of the first to try Jarvi and help shape it with your feedback",
+    "button": "Create your account"
+  },
+  "footer": {
+    "madeBy": "{year} – A company built by <link>Strides Digital</link>",
+    "manifesto": "Manifesto",
+    "terms": "Terms of Use",
+    "privacy": "Privacy Policy",
+    "languageLabel": "Language"
+  },
+  "legal": {
+    "backToSite": "← Back to site"
+  },
+  "notFound": {
+    "title": "Page not found",
+    "description": "The page you're looking for doesn't exist or has moved.",
+    "backHome": "Back to home"
+  },
+  "error": {
+    "title": "Something went wrong",
+    "description": "Something unexpected happened. Try again or head back to the home page.",
+    "retry": "Try again",
+    "backHome": "Back to home"
+  }
+}

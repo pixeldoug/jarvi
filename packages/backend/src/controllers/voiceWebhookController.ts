@@ -10,8 +10,9 @@
  */
 import { Request, Response } from 'express';
 import { buildFallbackVoiceTwiml, buildReminderVoiceTwiml } from '../services/voiceService';
-import { getReminderCallMessage } from '../services/reminderService';
+import { getReminderCallMessage, type ReminderCallMessage } from '../services/reminderService';
 import { hasValidTwilioSignature } from '../utils/twilioSignature';
+import { normalizeLocale } from '../i18n';
 
 const isAuthorizedTwilioRequest = (req: Request): boolean => {
   const signature = req.headers['x-twilio-signature'];
@@ -29,7 +30,10 @@ export const handleReminderTwiml = async (req: Request, res: Response): Promise<
 
   const reminderId = typeof req.query.reminderId === 'string' ? req.query.reminderId : '';
 
-  let message: string | null = null;
+  // Set by initiateReminderCall; only used when the reminder can't be resolved.
+  const callLocale = normalizeLocale(req.query.locale);
+
+  let message: ReminderCallMessage | null = null;
   try {
     message = reminderId ? await getReminderCallMessage(reminderId) : null;
   } catch (error) {
@@ -40,7 +44,11 @@ export const handleReminderTwiml = async (req: Request, res: Response): Promise<
   }
 
   res.set('Content-Type', 'text/xml');
-  res.send(message ? buildReminderVoiceTwiml(message) : buildFallbackVoiceTwiml());
+  res.send(
+    message
+      ? buildReminderVoiceTwiml(message.message, message.locale)
+      : buildFallbackVoiceTwiml(callLocale),
+  );
 };
 
 export const handleCallStatus = async (req: Request, res: Response): Promise<void> => {

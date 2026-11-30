@@ -8,6 +8,7 @@
 
 import { useEffect, useRef } from 'react';
 import { Play, Stop, Waveform } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import { ControlBarToggleButton, Loading, Tooltip } from '../../ui';
 import { noteRecorder, type RecorderStatus } from './useNoteRecorder';
 import { useElapsed } from './useElapsed';
@@ -70,6 +71,7 @@ function LevelMeter() {
 
 /** Left half of the group: what the mic is doing (not a button). */
 function Indicator({ status, startedAt }: { status: RecorderStatus; startedAt: number | null }) {
+  const { t } = useTranslation('notes');
   const elapsed = useElapsed(startedAt);
   const isLive = status === 'recording' || status === 'stopping';
 
@@ -84,7 +86,7 @@ function Indicator({ status, startedAt }: { status: RecorderStatus; startedAt: n
   return (
     <span className={`${styles.indicator} ${styles.indicatorLive}`}>
       {status === 'recording' && <LevelMeter />}
-      <span className={styles.elapsed} role="timer" aria-label={`Tempo de gravação: ${elapsed}`}>
+      <span className={styles.elapsed} role="timer" aria-label={t('record.elapsedLabel', { elapsed })}>
         {elapsed}
       </span>
     </span>
@@ -100,6 +102,7 @@ export function RecordControl({
   onStart,
   onStop,
 }: RecordControlProps) {
+  const { t } = useTranslation(['notes', 'common']);
   const indicator = <Indicator status={status} startedAt={startedAt} />;
 
   if (status === 'recording') {
@@ -108,11 +111,11 @@ export function RecordControl({
         {indicator}
         <ControlBarToggleButton
           active
-          aria-label="Parar gravação"
+          aria-label={t('record.stopLabel')}
           onClick={onStop}
           icon={<Stop size={16} weight="fill" />}
         >
-          <span className={styles.label}>Parar</span>
+          <span className={styles.label}>{t('record.stop')}</span>
         </ControlBarToggleButton>
       </>
     );
@@ -123,7 +126,7 @@ export function RecordControl({
       <>
         {indicator}
         <ControlBarToggleButton active disabled aria-busy="true" icon={<Loading size="sm" />}>
-          <span className={styles.label}>Salvando…</span>
+          <span className={styles.label}>{t('common:status.saving')}</span>
         </ControlBarToggleButton>
       </>
     );
@@ -131,19 +134,19 @@ export function RecordControl({
 
   const isBusy = status === 'requesting' || isPreparing;
   const tooltip = !supported
-    ? 'Seu navegador não permite gravar áudio aqui.'
+    ? t('record.unsupported')
     : disabledReason;
 
   const button = (
     <ControlBarToggleButton
       active
-      aria-label="Começar gravação"
+      aria-label={t('record.startLabel')}
       aria-busy={isBusy || undefined}
       disabled={!supported || !!disabledReason || isBusy}
       onClick={onStart}
       icon={isBusy ? <Loading size="sm" /> : <Play size={16} weight="fill" />}
     >
-      <span className={styles.label}>Gravar</span>
+      <span className={styles.label}>{t('record.start')}</span>
     </ControlBarToggleButton>
   );
 

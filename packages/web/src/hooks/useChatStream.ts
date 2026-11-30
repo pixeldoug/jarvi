@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { resolveChatChoiceArtifact } from '../lib/chatChoicePrompts';
 import type { ChatStoredMessage } from '../lib/chatsApi';
 import { stripTaskRefs } from '../lib/taskRefs';
+import { i18n } from '../i18n';
 import { chatsKeys } from './useChats';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
@@ -210,7 +211,7 @@ function applyChatStreamEvent(message: ChatMessageData, event: SSEEvent): ChatMe
         journeyNudge: {
           text: event.text || '',
           remaining: typeof event.remaining === 'number' ? event.remaining : 0,
-          resumeLabel: event.resumeLabel || 'Continuar',
+          resumeLabel: event.resumeLabel || i18n.t('chat:stream.resume'),
         },
       };
 
@@ -246,7 +247,7 @@ function applyChatStreamEvent(message: ChatMessageData, event: SSEEvent): ChatMe
     }
 
     case 'error': {
-      const errorText = event.message || 'Ocorreu um erro.';
+      const errorText = event.message || i18n.t('errors.unexpected', { ns: 'common' });
       if (!message.content) return { ...message, content: errorText };
       return { ...message, content: message.content + `\n\n⚠️ ${errorText}` };
     }
@@ -406,7 +407,9 @@ export function useChatStream(
       const artifact = m.role === 'assistant' ? resolveChatChoiceArtifact(m) : null;
       const choiceLine =
         artifact && artifact.choices.length > 0
-          ? [artifact.question, `Opções: ${artifact.choices.join(' | ')}`].filter(Boolean).join('\n')
+          ? [artifact.question, i18n.t('chat:stream.optionsLine', { options: artifact.choices.join(' | ') })]
+              .filter(Boolean)
+              .join('\n')
           : '';
       return {
         role: m.role,
@@ -430,7 +433,7 @@ export function useChatStream(
     setMessages((prev) => [...prev, emptyReply(assistantId)]);
     setIsStreaming(true);
     setIsWaiting(true);
-    setThinkingStatus('Preparando resposta…');
+    setThinkingStatus(i18n.t('chat:stream.preparing'));
 
     const controller = new AbortController();
     abortRef.current = controller;
@@ -540,7 +543,7 @@ export function useChatStream(
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantId && !m.content
-              ? { ...m, content: 'Não foi possível conectar ao servidor.' }
+              ? { ...m, content: i18n.t('chat:stream.connectionError') }
               : m,
           ),
         );

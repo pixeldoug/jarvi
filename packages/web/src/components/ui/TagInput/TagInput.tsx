@@ -7,6 +7,7 @@
 
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { CaretDown, Hash, type IconProps } from '@phosphor-icons/react';
+import { useTranslation } from 'react-i18next';
 import { Badge } from '../Badge';
 import { Dropdown } from '../Dropdown/Dropdown';
 import { ListItem } from '../ListItem';
@@ -75,9 +76,9 @@ export interface TagInputProps {
 // ============================================================================
 
 export function TagInput({
-  label = 'Tags',
+  label: labelProp,
   showLabel = true,
-  placeholder = 'Selecionar',
+  placeholder: placeholderProp,
   tags,
   onTagsChange,
   onTagRemove,
@@ -93,6 +94,9 @@ export function TagInput({
   closeOnSelect = false,
   onDropdownOpenChange,
 }: TagInputProps) {
+  const { t } = useTranslation('ui');
+  const label = labelProp ?? t('tagInput.label');
+  const placeholder = placeholderProp ?? t('tagInput.placeholder');
   const [isFocused, setIsFocused] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const [internalTags, setInternalTags] = useState<Tag[]>([]);
@@ -247,7 +251,7 @@ export function TagInput({
               handleDropdownToggle();
             }}
             disabled={disabled}
-            aria-label="Toggle dropdown"
+            aria-label={t('tagInput.toggle')}
             tabIndex={-1}
           >
             <CaretDown size={20} weight="regular" />

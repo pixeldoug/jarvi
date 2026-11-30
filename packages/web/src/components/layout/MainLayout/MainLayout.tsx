@@ -7,6 +7,7 @@
 
 import { ReactNode, RefObject, TouchEvent as ReactTouchEvent, createContext, useContext, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { useTranslation } from 'react-i18next';
 import { SidebarSimple, PencilSimple } from '@phosphor-icons/react';
 import styles from './MainLayout.module.css';
 import { ControlBar, TaskCreationData } from '../../ui/ControlBar';
@@ -155,6 +156,7 @@ export function MainLayout({
   controlBarAbove,
   pinnedAction,
 }: MainLayoutProps) {
+  const { t } = useTranslation('layout');
   const { backgroundSrc } = useBackground();
   const isMobile = useMediaQuery(MOBILE_BREAKPOINT);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -326,7 +328,7 @@ export function MainLayout({
               size="medium"
               icon={SidebarSimple}
               iconPosition="icon-only"
-              aria-label="Abrir menu"
+              aria-label={t('mainLayout.openMenu')}
               aria-expanded={isDrawerOpen}
               onClick={() => setIsSidebarOpen(true)}
             />
@@ -431,7 +433,7 @@ export function MainLayout({
           <button
             type="button"
             className={styles.fab}
-            aria-label="Abrir barra de controle"
+            aria-label={t('mainLayout.openControlBar')}
             onClick={() => setIsMobileControlBarOpen(true)}
           >
             <PencilSimple weight="regular" size={24} />

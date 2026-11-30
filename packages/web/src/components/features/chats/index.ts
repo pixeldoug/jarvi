@@ -6,7 +6,6 @@
 
 export {
   ChatHistoryPanel,
-  UNTITLED_CHAT,
   useChatsSectionMode,
   type ChatHistoryPanelProps,
   type ChatsSectionMode,

@@ -3,11 +3,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import { ArrowClockwise, Sparkle } from '@phosphor-icons/react';
+import { useLocale, useTranslations } from 'next-intl';
 import { usePostHog } from 'posthog-js/react';
 import styles from './LandingPage.module.css';
 import { Button } from '../components/Button/Button';
 import { CurveDivider } from '../components/CurveDivider/CurveDivider';
-import { APP_URL, withAttribution } from '../lib/appLinks';
+import { SiteFooter } from '../components/SiteFooter/SiteFooter';
+import { SiteNav } from '../components/SiteNav/SiteNav';
+import { APP_LOGIN_PATH, APP_SIGNUP_PATH, APP_URL, withAttribution } from '../lib/appLinks';
 import { persistAttribution } from '../lib/attribution';
 import { trackLead } from '../lib/metaPixelBootstrap';
 
@@ -23,7 +26,6 @@ const assets = {
   ctaBg: '/assets/images/cta-bg.avif',
   heroBgAvif: '/assets/images/hero.avif',
   heroBgWebp: '/assets/images/hero.webp',
-  logo: '/assets/icons/logo-icon.svg',
   whatsappIcon: '/assets/icons/whatsapp-icon.svg',
   bgBlob: '/assets/images/hero-blob.svg',
 };
@@ -49,48 +51,18 @@ const featureVideos: Partial<Record<FeatureKey, { webm: string; mp4: string }>> 
   },
 };
 
-const featureCopyByFeature: Record<FeatureKey, { title: string; description: string }> = {
-  whatsapp: {
-    title: 'Crie tarefas pelo Whatsapp',
-    description:
-      'Envie textos, áudios ou documentos e a Jarvi entende o contexto e cria a tarefa para você.',
-  },
-  email: {
-    title: 'Centralize suas tarefas',
-    description:
-      'Integre suas ferramentas e acompanhe tudo o que precisa fazer em um único lugar, sem perder nada.',
-  },
-  calendar: {
-    title: 'Memória que evolui com você',
-    description:
-      'A Jarvi aprende com suas interações e com os dados de apps conectados para construir seu contexto.',
-  },
-  wand: {
-    title: 'Do seu jeito, com ou sem IA',
-    description:
-      'Crie e edite tarefas manualmente ou com ajuda da IA. Você escolhe o que for mais prático.',
-  },
-  cards: {
-    title: 'Organize suas ideias conversando com a Jarvi',
-    description:
-      'Interaja com a Jarvi para clarear prioridades e transformar pensamentos em ações.',
-  },
-  checks: {
-    title: 'A experiência com a sua cara',
-    description:
-      'Customize tema e visual para deixar tudo mais leve e agradável no dia a dia.',
-  },
-};
-
 type LandingPageProps = {
   initialLoginHref?: string;
   initialSignupHref?: string;
 };
 
 export default function LandingPage({
-  initialLoginHref = `${APP_URL}/`,
-  initialSignupHref = `${APP_URL}/criar-conta`,
+  initialLoginHref = `${APP_URL}${APP_LOGIN_PATH}`,
+  initialSignupHref = `${APP_URL}${APP_SIGNUP_PATH}`,
 }: LandingPageProps) {
+  const t = useTranslations('landing');
+  const tCta = useTranslations('cta');
+  const locale = useLocale();
   const posthog = usePostHog();
   const [activeFeature, setActiveFeature] = useState<FeatureKey>('whatsapp');
   const [progress, setProgress] = useState(0);
@@ -114,7 +86,9 @@ export default function LandingPage({
   progressRef.current = progress;
 
   const activeIndex = featureOrder.indexOf(activeFeature);
-  const activeCopy = featureCopyByFeature[activeFeature];
+  // Feature copy is resolved at render time (ids in featureOrder, text in messages).
+  const featureTitle = (feature: FeatureKey) => t(`features.${feature}.title`);
+  const featureDescription = (feature: FeatureKey) => t(`features.${feature}.description`);
 
   const goToFeature = (feature: FeatureKey) => {
     setActiveFeature(feature);
@@ -250,9 +224,9 @@ export default function LandingPage({
 
   useEffect(() => {
     persistAttribution();
-    setLoginHref(withAttribution(`${APP_URL}/`));
-    setSignupHref(withAttribution(`${APP_URL}/criar-conta`));
-  }, []);
+    setLoginHref(withAttribution(`${APP_URL}${APP_LOGIN_PATH}`, locale));
+    setSignupHref(withAttribution(`${APP_URL}${APP_SIGNUP_PATH}`, locale));
+  }, [locale]);
 
   const goAttributed = (
     event: ReactMouseEvent<HTMLAnchorElement>,
@@ -263,7 +237,7 @@ export default function LandingPage({
       trackLead(location);
     }
 
-    const url = withAttribution(event.currentTarget.href);
+    const url = withAttribution(event.currentTarget.href, locale);
     event.currentTarget.href = url;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
       return;
@@ -291,30 +265,18 @@ export default function LandingPage({
     <main className={styles.page}>
       {/* Navbar */}
       <div className={`${styles.navWrapper} ${styles.reveal} ${styles.revealDelay1}`}>
-        <nav className={styles.navBar}>
-          <div className={styles.brandRow}>
-            <img src={assets.logo} alt="" aria-hidden="true" width={22} height={25} />
-            <span>Jarvi</span>
-          </div>
-          <div className={styles.navActions}>
-            <span className={styles.navGhostButton}>
-              <Button href="/manifesto" variant="ghost" size="default">
-                Manifesto
-              </Button>
-              <Button href={loginHref} variant="ghost" size="default" onClick={(event) => goAttributed(event, 'login')}>
-                Login
-              </Button>
-            </span>
-            <Button
-              href={signupHref}
-              variant="primary"
-              size="default"
-              onClick={(event) => goAttributed(event, 'navbar')}
-            >
-              Criar conta
-            </Button>
-          </div>
-        </nav>
+        <SiteNav
+          classes={{
+            navBar: styles.navBar,
+            brandRow: styles.brandRow,
+            navActions: styles.navActions,
+            ghostGroup: styles.navGhostButton,
+          }}
+          loginHref={loginHref}
+          signupHref={signupHref}
+          onLoginClick={(event) => goAttributed(event, 'login')}
+          onSignupClick={(event) => goAttributed(event, 'navbar')}
+        />
       </div>
 
       {/* Hero */}
@@ -335,15 +297,11 @@ export default function LandingPage({
         <div className={styles.heroContent}>
           <div className={`${styles.betaTag} ${styles.reveal} ${styles.revealDelay2}`}>
             <Sparkle size={16} weight="fill" aria-hidden="true" />
-            <span>VERSÃO BETA</span>
+            <span>{t('betaTag')}</span>
           </div>
           <div className={`${styles.heroTitleGroup} ${styles.reveal} ${styles.revealDelay3}`}>
-            <h1 className={styles.heroTitle}>
-              Assistente de tarefas com IA que funciona no WhatsApp
-            </h1>
-            <p className={styles.heroDescription}>
-              Jarvi é um assistente de IA que te ajuda a anotar, organizar e lembrar o que importa. Aprende com você, no WhatsApp e em outros apps.
-            </p>
+            <h1 className={styles.heroTitle}>{t('heroTitle')}</h1>
+            <p className={styles.heroDescription}>{t('heroDescription')}</p>
           </div>
         </div>
         <div className={styles.heroBgDetailWrapper} aria-hidden="true">
@@ -361,7 +319,7 @@ export default function LandingPage({
           <div className={`${styles.screenFrame} ${styles.reveal} ${styles.revealDelay4}`}>
             <img
               src={assets.screenExample}
-              alt="Preview do app Jarvi"
+              alt={t('previewAlt')}
               className={styles.screenFrameImage}
               loading="lazy"
             />
@@ -371,12 +329,10 @@ export default function LandingPage({
         <div className={styles.featuresContent}>
           <div className={`${styles.featuresSectionHeader} ${styles.reveal} ${styles.revealDelay5}`}>
             <div className={styles.featuresTag}>
-              <span>FUNCIONALIDADES</span>
+              <span>{t('featuresTag')}</span>
             </div>
-            <h2 className={styles.featuresSectionTitle}>Um app que aprende com você</h2>
-            <p className={styles.featuresSectionDescription}>
-            A Jarvi cria memória a partir das suas tarefas  e quanto mais voce usa o app, mais ela aprende a ajudar você.
-            </p>
+            <h2 className={styles.featuresSectionTitle}>{t('featuresTitle')}</h2>
+            <p className={styles.featuresSectionDescription}>{t('featuresDescription')}</p>
           </div>
 
           <div className={`${styles.featurePreviewWrapper} ${styles.reveal} ${styles.revealDelay6}`}>
@@ -436,7 +392,7 @@ export default function LandingPage({
             </div>
 
             <div className={styles.carouselControls}>
-              <div className={styles.progressTrack} role="tablist" aria-label="Funcionalidades">
+              <div className={styles.progressTrack} role="tablist" aria-label={t('featuresTablistLabel')}>
                 {featureOrder.map((feature) => {
                   const isActive = activeFeature === feature;
                   return (
@@ -445,7 +401,7 @@ export default function LandingPage({
                       type="button"
                       role="tab"
                       aria-selected={isActive}
-                      aria-label={featureCopyByFeature[feature].title}
+                      aria-label={featureTitle(feature)}
                       className={isActive ? `${styles.dot} ${styles.dotActive}` : styles.dot}
                       onClick={() => goToFeature(feature)}
                     >
@@ -465,10 +421,10 @@ export default function LandingPage({
                 onClick={handlePlaybackToggle}
                 aria-label={
                   isEnded
-                    ? 'Reiniciar apresentação'
+                    ? t('playback.restart')
                     : isPaused
-                      ? 'Reproduzir apresentação'
-                      : 'Pausar apresentação'
+                      ? t('playback.play')
+                      : t('playback.pause')
                 }
               >
                 {isEnded ? (
@@ -485,10 +441,10 @@ export default function LandingPage({
 
           <div className={`${styles.featureCopy} ${styles.reveal} ${styles.revealDelay7}`}>
             <h3 key={`title-${activeFeature}`} className={styles.featureCopyTitleAnimated}>
-              {activeCopy.title}
+              {featureTitle(activeFeature)}
             </h3>
             <p key={`desc-${activeFeature}`} className={styles.featureCopyDescriptionAnimated}>
-              {activeCopy.description}
+              {featureDescription(activeFeature)}
             </p>
           </div>
         </div>
@@ -509,45 +465,29 @@ export default function LandingPage({
         <div
           className={`${styles.ctaContent} ${isCtaInView ? `${styles.reveal} ${styles.revealDelay2}` : styles.revealHidden}`}
         >
-          <h2>Pronto para experimentar?</h2>
-          <p>Seja um dos primeiros a testar a Jarvi e contribuir com feedbacks</p>
+          <h2>{tCta('title')}</h2>
+          <p>{tCta('description')}</p>
           <Button
             href={signupHref}
             variant="primary"
             size="lg"
             onClick={(event) => goAttributed(event, 'cta_section')}
           >
-            Criar conta
+            {tCta('button')}
           </Button>
         </div>
 
-        <footer
-          className={`${styles.footer} ${isCtaInView ? `${styles.reveal} ${styles.revealDelay3}` : styles.revealHidden}`}
-        >
-          <div className={styles.footerBrand}>
-            <div className={styles.footerLogoBox}>
-              <img src={assets.logo} alt="" aria-hidden="true" width={22} height={25} />
-            </div>
-            <span>Jarvi</span>
-          </div>
-          <div className={styles.footerLinks}>
-            <p className={styles.footerLegal}>
-              2026 - Uma empresa desenvolvida por{' '}
-              <a href="https://strides.digital" target="_blank" rel="noreferrer">
-                Strides Digital
-              </a>
-            </p>
-            <a href="/manifesto" className={styles.footerLink}>
-              Manifesto
-            </a>
-            <a href="/termos-de-uso" className={styles.footerLink}>
-              Termos de Uso
-            </a>
-            <a href="/politica-de-privacidade" className={styles.footerLink}>
-              Política de Privacidade
-            </a>
-          </div>
-        </footer>
+        <SiteFooter
+          classes={{
+            footer: styles.footer,
+            brand: styles.footerBrand,
+            logoBox: styles.footerLogoBox,
+            links: styles.footerLinks,
+            legal: styles.footerLegal,
+            link: styles.footerLink,
+          }}
+          className={isCtaInView ? `${styles.reveal} ${styles.revealDelay3}` : styles.revealHidden}
+        />
       </section>
     </main>
   );

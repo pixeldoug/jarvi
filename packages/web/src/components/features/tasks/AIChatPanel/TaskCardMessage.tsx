@@ -1,10 +1,12 @@
 import { useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Checks, Trash } from '@phosphor-icons/react';
 import { useTasks } from '../../../../contexts/TaskContext';
 import { formatFrequencyChip } from '../../../../lib/recurrence';
 import { formatRemindersChipLabel, isConfiguredReminder } from '../../../../lib/reminders';
 import type { ToolCallData } from '../../../../hooks/useChatStream';
 import { capitalizeTaskTitle } from '../../../../lib/taskTitle';
+import { useFormat } from '../../../../i18n';
 import styles from './AIChatPanel.module.css';
 
 function normalizeTime(time?: string | null): string {
@@ -31,29 +33,6 @@ function pickPersistedField(
   return String(argVal);
 }
 
-function formatDueDate(raw: string): string {
-  if (!raw) return '';
-  // Parse YYYY-MM-DD safely (avoid timezone shifts from new Date(string))
-  const parts = raw.split('T')[0].split('-');
-  if (parts.length !== 3) return raw;
-  const date = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const tomorrow = new Date(today);
-  tomorrow.setDate(tomorrow.getDate() + 1);
-
-  if (date.getTime() === today.getTime()) return 'Hoje';
-  if (date.getTime() === tomorrow.getTime()) return 'Amanhã';
-
-  const day = date.getDate();
-  const month = date
-    .toLocaleDateString('pt-BR', { month: 'short' })
-    .replace('.', '')
-    .replace(/^./, (s) => s.toUpperCase());
-  return `${day} ${month}`;
-}
-
 /**
  * The artifact only carries what identifies the task in the conversation.
  * Category, priority and the rest stay in the task itself, one click away.
@@ -66,6 +45,8 @@ interface TaskCardMessageProps {
 }
 
 export function TaskCardMessage({ toolCall, onTaskClick }: TaskCardMessageProps) {
+  const { t } = useTranslation(['chat', 'common']);
+  const { formatRelativeDay, formatTime } = useFormat();
   const { tasks, remindersByTaskId, fetchReminders } = useTasks();
   const data = toolCall.result?.data;
   const taskId = data ? String(data.id || '') : '';
@@ -123,12 +104,19 @@ export function TaskCardMessage({ toolCall, onTaskClick }: TaskCardMessageProps)
     if (isClickable) onTaskClick?.(taskId);
   };
 
-  const formattedDate = formatDueDate(dueDate);
+  // "Hoje" / "Amanhã" / "3 Nov" (YYYY-MM-DD read as a local day)
+  const dayOnly = dueDate.split('T')[0];
+  const formattedDate = dayOnly
+    ? /^\d{4}-\d{2}-\d{2}$/.test(dayOnly)
+      ? formatRelativeDay(dayOnly)
+      : dueDate
+    : '';
+  const formattedTime = time ? formatTime(time) || time : '';
   const dateLabel = formattedDate
-    ? time
-      ? `${formattedDate}, ${time}`
+    ? formattedTime
+      ? t('common:time.dateWithTime', { date: formattedDate, time: formattedTime })
       : formattedDate
-    : time;
+    : formattedTime;
   const snapshotRecurrenceType = pickPersistedField(data, 'recurrence_type', toolCall.toolArgs);
   const snapshotRecurrenceConfig = pickPersistedField(data, 'recurrence_config', toolCall.toolArgs);
   const frequencyLabel =
@@ -162,7 +150,7 @@ export function TaskCardMessage({ toolCall, onTaskClick }: TaskCardMessageProps)
       <span
         className={`${styles.taskRefTitle} ${isCompleted || isDeleted ? styles.taskRefTitleDone : ''}`}
       >
-        {title || (isDeleted ? 'Tarefa excluída' : 'Tarefa concluída')}
+        {title || (isDeleted ? t('taskCard.deleted') : t('taskCard.completed'))}
       </span>
       {meta && <span className={styles.taskRefMeta}>{meta}</span>}
     </div>
