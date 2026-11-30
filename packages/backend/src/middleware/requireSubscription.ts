@@ -2,11 +2,10 @@ import { Request, Response, NextFunction } from 'express';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
 import { syncSubscriptionFromStripe } from '../services/stripeService';
 import {
-  checkQuota,
   isProUser,
   planLimitBody,
   proRequiredBody,
-  recordUsage,
+  reserveQuota,
   type ProFeature,
   type UsageKind,
 } from '../services/planService';
@@ -231,9 +230,11 @@ export function requirePro(feature: ProFeature) {
 }
 
 /**
- * Grátis monthly limit for something created by this request. The created
- * item takes a slot only when the request succeeds (2xx), so a failed create
- * costs nothing; `idOf` reads its id from the JSON response (default `id`).
+ * Grátis monthly limit for something created by this request. The slot is
+ * held before the handler runs (so two requests can't both take the last
+ * one) and kept only when the request succeeds (2xx) with the created item's
+ * id; otherwise it is given back. `idOf` reads that id from the JSON response
+ * (default `id`).
  */
 export function enforceQuota(
   kind: UsageKind,
@@ -247,7 +248,8 @@ export function enforceQuota(
         res.status(401).json({ error: 'User not authenticated' });
         return;
       }
-      const check = await checkQuota(userId, kind);
+      const hold = await reserveQuota(userId, kind);
+      const { check } = hold;
       if (!check.allowed) {
         res.status(403).json(planLimitBody(kind, check, req.locale));
         return;
@@ -260,11 +262,15 @@ export function enforceQuota(
           if (typeof id === 'string' && id) createdId = id;
           return json(body);
         };
-        res.on('finish', () => {
-          if (res.statusCode >= 200 && res.statusCode < 300 && createdId) {
-            recordUsage(userId, kind, [createdId]).catch((err) => console.error('[plan] failed to record usage:', err));
-          }
-        });
+        let settled = false;
+        const settle = () => {
+          if (settled) return;
+          settled = true;
+          if (res.statusCode >= 200 && res.statusCode < 300 && createdId) void hold.commit([createdId]);
+          else void hold.release();
+        };
+        res.on('finish', settle);
+        res.on('close', settle);
       }
       next();
     } catch (error) {

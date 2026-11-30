@@ -310,6 +310,8 @@ const errors = {
     limit_conversation:
       'The Free plan includes {{limit}} conversations with Jarvi per month. Delete a conversation from this month in Chats to free up space, or subscribe to Pro.',
     proRequired: 'This feature is part of the Pro plan.',
+    agentReminderPro:
+      "Reminders arrive on WhatsApp and are part of the Pro plan, and this user is on Free: the reminder was NOT saved. Say so kindly, without promising the reminder, and mention it can be turned on with Pro.",
     agentTaskLimit:
       "The Free plan includes {{limit}} new tasks per month and this month's limit is used up. Tell the user kindly, without creating the task: they can delete a task created this month to free up space, subscribe to Pro (no limit), or wait for next month.",
     assistantsProRequired:

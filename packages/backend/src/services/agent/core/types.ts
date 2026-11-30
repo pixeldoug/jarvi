@@ -356,6 +356,11 @@ export interface AgentContext {
   /** True when the user has a verified WhatsApp number on the account. */
   whatsappVerified?: boolean;
   /**
+   * Pro (paid or trial). false = Grátis: no reminders (they arrive on
+   * WhatsApp). Unset (evals, older callers) behaves as Pro.
+   */
+  isPro?: boolean;
+  /**
    * The system question the user is replying to, when the client knows it
    * (web: the choice artifact on the last assistant message). Drives the
    * backend fast path for quick replies / acknowledgements.

@@ -32,12 +32,14 @@ export async function setupEvalDatabase(): Promise<void> {
   const db = getDatabase();
   const now = new Date().toISOString();
 
-  // Seed the eval user so FK constraints on user_memory_profiles pass
+  // Seed the eval user so FK constraints on user_memory_profiles pass. The
+  // user is on Pro: on Grátis the run would hit the monthly task limit after
+  // 15 creates and memory would be off, which isn't what these evals measure.
   await db.run(
     `INSERT OR IGNORE INTO users
        (id, email, name, password, auth_provider, has_password, email_verified,
-        timezone, preferred_name, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        timezone, preferred_name, subscription_status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
     [
       'eval-user',
       'eval@jarvi.test',

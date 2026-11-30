@@ -13,6 +13,7 @@ import {
   planLimitBody,
   recordFreeUsage,
   releaseUsage,
+  reserveQuota,
   usagePeriod,
   usageResetsAt,
 } from './planService';
@@ -39,6 +40,7 @@ describe('planService', () => {
     await addUser('none', 'none', null);
     await addUser('paid', 'active', null);
     await addUser('canceled', 'canceled', null);
+    await addUser('race', 'none', null);
   });
 
   after(() => rmSync(dir, { recursive: true, force: true }));
@@ -91,6 +93,33 @@ describe('planService', () => {
     await releaseUsage(['note', 'recording'], ['n2']);
     assert.equal((await getUsage('canceled')).note, 4);
     assert.equal((await checkQuota('canceled', 'note')).allowed, true);
+  });
+
+  it('never lets two requests at the same time take the last slot', async () => {
+    await recordFreeUsage('race', 'task', Array.from({ length: FREE_LIMITS.task - 1 }, (_, i) => `race-${i}`));
+    const holds = await Promise.all([reserveQuota('race', 'task'), reserveQuota('race', 'task')]);
+    const allowed = holds.filter((hold) => hold.check.allowed);
+    assert.ok(allowed.length <= 1);
+    for (const hold of allowed) await hold.commit(['race-last']);
+    for (const hold of holds) await hold.release();
+    assert.ok((await getUsage('race')).task <= FREE_LIMITS.task);
+  });
+
+  it('gives a held slot back when nothing is created', async () => {
+    await releaseUsage(['task'], ['race-last']);
+    const before = (await getUsage('race')).task;
+    const hold = await reserveQuota('race', 'task');
+    assert.equal(hold.check.allowed, true);
+    assert.equal((await getUsage('race')).task, before + 1);
+    await hold.release();
+    assert.equal((await getUsage('race')).task, before);
+
+    const kept = await reserveQuota('race', 'task');
+    await kept.commit(['race-kept']);
+    await kept.release();
+    assert.equal((await getUsage('race')).task, before + 1);
+    await releaseUsage(['task'], ['race-kept']);
+    assert.equal((await getUsage('race')).task, before);
   });
 
   it('counts per calendar month in UTC', () => {

@@ -12,7 +12,7 @@ import {
   toAttachmentNames,
   type ChatTurnRecorder,
 } from '../services/chatHistoryService';
-import { checkQuota, planLimitBody, recordFreeUsage } from '../services/planService';
+import { planLimitBody, reserveQuota, type UsageHold } from '../services/planService';
 import { buildNoteChatContext, getNoteAccess, getUserTimezone } from '../services/noteService';
 import {
   isTextRewriteAction,
@@ -134,13 +134,28 @@ export const handleChat = async (req: Request, res: Response): Promise<void> => 
     return;
   }
 
-  // Turn any uploaded files into text and fold them into the latest user turn.
-  // Done before SSE headers are flushed so failures surface as a JSON error.
   const boundedMessages = boundChatHistory(messages);
   if (boundedMessages.length === 0) {
     sendError(res, req, 400, 'INVALID_MESSAGES', 'errors.ai.messagesNeedTurn');
     return;
   }
+
+  // Grátis: a new conversation takes a slot of the month's limit. Held here,
+  // before the attachments are read (paid calls) and before the SSE headers,
+  // so a refusal costs nothing and the web gets a plain JSON error. Given
+  // back below if the conversation doesn't start.
+  const startsConversation = !(await conversationExists(conversationId, userId));
+  let hold: UsageHold | null = null;
+  if (startsConversation) {
+    hold = await reserveQuota(userId, 'conversation');
+    if (!hold.check.allowed) {
+      res.status(403).json(planLimitBody('conversation', hold.check, req.locale));
+      return;
+    }
+  }
+
+  // Turn any uploaded files into text and fold them into the latest user turn.
+  // Done before SSE headers are flushed so failures surface as a JSON error.
   let finalMessages: ChatMessage[] = boundedMessages;
   if (Array.isArray(attachments) && attachments.length > 0) {
     try {
@@ -161,6 +176,7 @@ export const handleChat = async (req: Request, res: Response): Promise<void> => 
       }
     } catch (err) {
       console.error('Failed to process chat attachments:', err);
+      await hold?.release();
       sendError(res, req, 500, 'ATTACHMENTS_FAILED', 'errors.ai.attachmentsFailed');
       return;
     }
@@ -176,24 +192,15 @@ export const handleChat = async (req: Request, res: Response): Promise<void> => 
         ? await buildNoteChatContext(noteId as string, await getUserTimezone(userId), req.locale)
         : null;
       if (!context) {
+        await hold?.release();
         sendError(res, req, 404, 'NOTE_NOT_FOUND', 'errors.notes.notFound');
         return;
       }
       noteContext = context;
     } catch (err) {
       console.error('Failed to load note for chat:', err);
+      await hold?.release();
       sendError(res, req, 500, 'INTERNAL', 'errors.internal');
-      return;
-    }
-  }
-
-  // Grátis: a new conversation counts toward the month's limit. Checked
-  // before the SSE headers, so the web gets a plain JSON error.
-  const startsConversation = !(await conversationExists(conversationId, userId));
-  if (startsConversation) {
-    const check = await checkQuota(userId, 'conversation');
-    if (!check.allowed) {
-      res.status(403).json(planLimitBody('conversation', check, req.locale));
       return;
     }
   }
@@ -216,7 +223,10 @@ export const handleChat = async (req: Request, res: Response): Promise<void> => 
   } catch (err) {
     console.error('[chats] failed to record the turn:', err);
   }
-  if (startsConversation && recorder) void recordFreeUsage(userId, 'conversation', [recorder.conversationId]);
+  if (hold) {
+    if (recorder) await hold.commit([recorder.conversationId]);
+    await hold.release();
+  }
 
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');

@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { checkQuota, planLimitBody, recordFreeUsage } from '../services/planService';
+import { planLimitBody, reserveQuota, type UsageHold } from '../services/planService';
 import * as noteService from '../services/noteService';
 import { isValidStepId } from '../services/noteTasks';
 import {
@@ -331,6 +331,7 @@ export const deleteNote = async (req: Request, res: Response): Promise<void> => 
 };
 
 export const createNoteTranscription = async (req: Request, res: Response): Promise<void> => {
+  let hold: UsageHold | null = null;
   try {
     const { audio, mimeType, recordedAt, durationMs, segmentId } = (req.body ?? {}) as Record<
       string,
@@ -372,9 +373,9 @@ export const createNoteTranscription = async (req: Request, res: Response): Prom
     // Grátis: a recording counts once, on the note's first transcribed segment.
     const firstSegment = !(await noteService.noteHasTranscript(ctx.noteId));
     if (firstSegment) {
-      const check = await checkQuota(ctx.userId, 'recording');
-      if (!check.allowed) {
-        res.status(403).json(planLimitBody('recording', check, req.locale));
+      hold = await reserveQuota(ctx.userId, 'recording');
+      if (!hold.check.allowed) {
+        res.status(403).json(planLimitBody('recording', hold.check, req.locale));
         return;
       }
     }
@@ -416,13 +417,13 @@ export const createNoteTranscription = async (req: Request, res: Response): Prom
       res.status(200).json({ segment: null });
       return;
     }
-    if (firstSegment) {
-      void recordFreeUsage(ctx.userId, 'recording', [ctx.noteId]);
-    }
+    if (hold) await hold.commit([ctx.noteId]);
     res.status(201).json({ segment });
   } catch (error) {
     console.error('Error saving note transcription:', error);
     sendError(res, req, 500, 'INTERNAL', 'errors.internal');
+  } finally {
+    await hold?.release();
   }
 };
 
@@ -457,6 +458,7 @@ export const createNoteSummary = async (req: Request, res: Response): Promise<vo
 
 /** The summary's next steps → tasks of the caller (`201 { tasks }`, same order). */
 export const createNoteTasks = async (req: Request, res: Response): Promise<void> => {
+  let hold: UsageHold | null = null;
   try {
     const steps = readTaskItems((req.body ?? {}).items);
     if (!steps) {
@@ -471,9 +473,9 @@ export const createNoteTasks = async (req: Request, res: Response): Promise<void
     // user already has does not).
     const newTasks = steps.filter((step) => !step.linkTaskId).length;
     if (newTasks > 0) {
-      const check = await checkQuota(ctx.userId, 'task', newTasks);
-      if (!check.allowed) {
-        res.status(403).json(planLimitBody('task', check, req.locale));
+      hold = await reserveQuota(ctx.userId, 'task', newTasks);
+      if (!hold.check.allowed) {
+        res.status(403).json(planLimitBody('task', hold.check, req.locale));
         return;
       }
     }
@@ -484,11 +486,13 @@ export const createNoteTasks = async (req: Request, res: Response): Promise<void
       return;
     }
     const createdIds = tasks.filter((task) => task.status === 'created' && task.id).map((task) => task.id as string);
-    if (createdIds.length > 0) void recordFreeUsage(ctx.userId, 'task', createdIds);
+    if (hold) await hold.commit(createdIds);
     res.status(201).json({ tasks });
   } catch (error) {
     console.error('Error creating tasks from note:', error);
     sendError(res, req, 500, 'INTERNAL', 'errors.internal');
+  } finally {
+    await hold?.release();
   }
 };
 

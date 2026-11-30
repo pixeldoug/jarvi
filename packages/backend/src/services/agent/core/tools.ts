@@ -25,7 +25,7 @@ import {
 } from '../../gmailService';
 import { analyzeEmails } from '../../gmailAnalysisService';
 import { persistMemory } from './memory';
-import { checkQuota, FREE_LIMITS, isProUser, recordFreeUsage, releaseUsage } from '../../planService';
+import { FREE_LIMITS, isProUser, releaseUsage, reserveQuota } from '../../planService';
 import { mergeAgentDescriptionUpdate } from './taskDescriptionMerge';
 import { isRemovalRequested } from './descriptionHistory';
 import { keepTaskDescriptionVersion } from '../../taskDescriptionVersionService';
@@ -675,7 +675,8 @@ function triadPolicyEnabled(profile: ChannelProfile): boolean {
 
 /** What the tríade can ask for this user (reminders need a way to deliver them). */
 export function triadPolicyFor(ctx: AgentContext, extra: Partial<TriadPolicy> = {}): TriadPolicy {
-  return { canRemind: Boolean(ctx.whatsappVerified), locale: agentLocale(ctx), ...extra };
+  // Reminders arrive on WhatsApp (Pro): on Grátis the system doesn't ask for one.
+  return { canRemind: Boolean(ctx.whatsappVerified) && ctx.isPro !== false, locale: agentLocale(ctx), ...extra };
 }
 
 /** Executor note telling the model a system question is already on screen. */
@@ -1869,26 +1870,53 @@ async function executeCompleteOnboardingJourney(
   return { success: true, data: { alreadyCompleted: !marked, tasks, tasksLine } };
 }
 
+/**
+ * Reminders reach the person on WhatsApp or by call, which is Pro. On Grátis
+ * (ctx.isPro === false) a reminder in create_task / update_task is not saved
+ * and the model is told so, instead of confirming one that would never come.
+ */
+function asksForReminders(args: Record<string, unknown>): boolean {
+  return Array.isArray(args.reminders) && args.reminders.length > 0;
+}
+
+function withoutFreeReminders(args: Record<string, unknown>, ctx: AgentContext): Record<string, unknown> {
+  if (ctx.isPro !== false || !asksForReminders(args)) return args;
+  const { reminders: _dropped, ...rest } = args;
+  return rest;
+}
+
+function withFreeReminderNote(
+  result: ToolExecutionResult,
+  args: Record<string, unknown>,
+  ctx: AgentContext,
+): ToolExecutionResult {
+  if (ctx.isPro !== false || !asksForReminders(args)) return result;
+  const note = t(agentLocale(ctx), 'errors.plans.agentReminderPro');
+  return { ...result, notes: [...(result.notes ?? []), note] };
+}
+
 /** create_task within the Grátis monthly limit (Pro has none). */
 async function executeCreateTaskWithinPlan(
   args: Record<string, unknown>,
   ctx: AgentContext,
   profile: ChannelProfile,
 ): Promise<ToolExecutionResult> {
-  const check = await checkQuota(ctx.userId, 'task');
-  if (!check.allowed) {
+  const hold = await reserveQuota(ctx.userId, 'task');
+  if (!hold.check.allowed) {
     return {
       success: false,
       error_code: 'plan_limit_reached',
       message: t(agentLocale(ctx), 'errors.plans.agentTaskLimit', { limit: FREE_LIMITS.task }),
     };
   }
-  const result = await executeCreateTask(args, ctx, profile);
-  const createdId = result.entity?.type === 'task' ? result.entity.id : undefined;
-  if (result.success && check.plan === 'free' && createdId && !result.data?.pending) {
-    await recordFreeUsage(ctx.userId, 'task', [createdId]);
+  try {
+    const result = await executeCreateTask(withoutFreeReminders(args, ctx), ctx, profile);
+    const createdId = result.entity?.type === 'task' ? result.entity.id : undefined;
+    if (result.success && createdId && !result.data?.pending) await hold.commit([createdId]);
+    return withFreeReminderNote(result, args, ctx);
+  } finally {
+    await hold.release();
   }
-  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -1905,7 +1933,11 @@ export async function executeToolCall(
     case 'create_task':
       return executeCreateTaskWithinPlan(args, ctx, profile);
     case 'update_task':
-      return executeUpdateTask(args, ctx, profile);
+      return withFreeReminderNote(
+        await executeUpdateTask(withoutFreeReminders(args, ctx), ctx, profile),
+        args,
+        ctx,
+      );
     case 'complete_task':
       return executeCompleteTask(args, ctx);
     case 'delete_task':

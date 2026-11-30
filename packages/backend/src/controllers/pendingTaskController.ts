@@ -10,6 +10,7 @@ import {
   updatePendingTaskFields,
 } from '../services/pendingTaskService';
 import { sendError } from '../i18n/http';
+import { planLimitBody, reserveQuota } from '../services/planService';
 
 const pickFirstString = (...candidates: unknown[]): string | undefined => {
   for (const candidate of candidates) {
@@ -79,8 +80,21 @@ export const confirmPendingTask = async (req: Request, res: Response): Promise<v
       return;
     }
 
-    const task = await confirmPending(pendingTask, req.user?.email);
-    res.status(201).json({ task, pendingTaskId: id, status: 'confirmed' });
+    // Grátis: the new task takes a slot; at the limit the suggestion stays
+    // pending (the user can accept it later or after upgrading).
+    const hold = await reserveQuota(userId, 'task');
+    if (!hold.check.allowed) {
+      res.status(403).json(planLimitBody('task', hold.check, req.locale));
+      return;
+    }
+    try {
+      const task = await confirmPending(pendingTask, req.user?.email);
+      const taskId = (task as { id?: unknown } | null)?.id;
+      if (typeof taskId === 'string' && taskId) await hold.commit([taskId]);
+      res.status(201).json({ task, pendingTaskId: id, status: 'confirmed' });
+    } finally {
+      await hold.release();
+    }
   } catch (error) {
     console.error('Error confirming pending task:', error);
     sendError(res, req, 500, 'INTERNAL', 'errors.internal');

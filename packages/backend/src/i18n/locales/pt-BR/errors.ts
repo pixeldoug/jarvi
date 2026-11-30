@@ -317,6 +317,8 @@ const errors = {
     limit_conversation:
       'O plano Grátis permite {{limit}} conversas com a Jarvi por mês. Apague uma conversa deste mês em Chats para liberar espaço, ou assine o Pro.',
     proRequired: 'Este recurso é do plano Pro.',
+    agentReminderPro:
+      'Lembretes chegam pelo WhatsApp e fazem parte do plano Pro, e este usuário está no Grátis: o lembrete NÃO foi salvo. Diga isso com gentileza, sem prometer o lembrete, e conte que dá para ativar no Pro.',
     agentTaskLimit:
       'O plano Grátis permite {{limit}} tarefas novas por mês e o limite deste mês acabou. Avise o usuário com gentileza, sem criar a tarefa: ele pode excluir uma tarefa criada neste mês para liberar espaço, assinar o Pro (sem limite) ou esperar o próximo mês.',
     assistantsProRequired:

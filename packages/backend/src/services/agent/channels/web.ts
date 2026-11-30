@@ -230,6 +230,7 @@ export async function streamChat(
         focusedTask: task,
         onboardingJourneyPending,
         whatsappVerified,
+        isPro: pro,
         // The date guard reads the user's own words. Only wired with the flag
         // so the legacy task-mode path stays untouched (it never had it).
         originalUserMessage: profile.reliableExecution ? lastUserMessage : undefined,
@@ -262,6 +263,7 @@ export async function streamChat(
         originalUserMessage: lastUserMessage,
         onboardingJourneyPending,
         whatsappVerified,
+        isPro: pro,
         pendingQuestion: profile.reliableExecution ? options.pendingQuestion : undefined,
       };
       systemPrompt = buildSystemPrompt(ctx, profile);

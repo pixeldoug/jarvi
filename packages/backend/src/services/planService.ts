@@ -11,6 +11,7 @@
  *   Items created while on Pro (the trial included) never take a slot.
  * - Months are calendar months in UTC.
  */
+import { randomUUID } from 'node:crypto';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
 import { syncSubscriptionFromStripe } from './stripeService';
 import { DEFAULT_LOCALE, t, type Locale } from '../i18n';
@@ -194,6 +195,100 @@ export async function checkQuota(userId: string, kind: UsageKind, amount = 1): P
   const used = (await getUsage(userId))[kind];
   const limit = FREE_LIMITS[kind];
   return { allowed: used + amount <= limit, plan, used, limit };
+}
+
+/** Slots held by a request that is still creating its items. */
+const HOLD_PREFIX = 'hold:';
+/** A hold left behind by a crash stops counting after this long. */
+const HOLD_TTL_MS = 10 * 60 * 1000;
+
+export interface UsageHold {
+  check: QuotaCheck;
+  /** The items were created: the held slots become theirs. Never throws. */
+  commit(itemIds: string[]): Promise<void>;
+  /** Nothing (more) was created: frees what is still held. Never throws. */
+  release(): Promise<void>;
+}
+
+const NO_OP_HOLD = { commit: async () => undefined, release: async () => undefined };
+
+/**
+ * Checks the limit and, on Grátis, takes the slots right away (before the
+ * items exist), so two requests at the same moment can't both get the last
+ * slot: each one holds its slots, then counts; if the count went over the
+ * limit, it gives its slots back and is refused. Call `commit(ids)` once the
+ * items exist, or `release()` if they were not created (release after commit
+ * does nothing, so it fits a `finally`).
+ */
+export async function reserveQuota(userId: string, kind: UsageKind, amount = 1): Promise<UsageHold> {
+  const { plan } = await getUserPlan(userId);
+  if (plan === 'pro') return { check: { allowed: true, plan, used: 0, limit: null }, ...NO_OP_HOLD };
+  const limit = FREE_LIMITS[kind];
+  if (amount <= 0) {
+    return { check: { allowed: true, plan, used: (await getUsage(userId))[kind], limit }, ...NO_OP_HOLD };
+  }
+
+  const period = usagePeriod();
+  const now = new Date();
+  // Holds a crashed request never committed or released.
+  await exec(`DELETE FROM plan_usage_items WHERE user_id = $1 AND item_id LIKE $2 AND created_at < $3`, [
+    userId,
+    `${HOLD_PREFIX}%`,
+    new Date(now.getTime() - HOLD_TTL_MS).toISOString(),
+  ]);
+
+  let held = Array.from({ length: amount }, () => `${HOLD_PREFIX}${randomUUID()}`);
+  for (const id of held) {
+    await exec(
+      'INSERT INTO plan_usage_items (user_id, kind, item_id, period, created_at) VALUES ($1, $2, $3, $4, $5)',
+      [userId, kind, id, period, now.toISOString()],
+    );
+  }
+
+  const drop = async (ids: string[]): Promise<void> => {
+    if (ids.length === 0) return;
+    const list = ids.map((_, i) => `$${i + 2}`).join(', ');
+    await exec(`DELETE FROM plan_usage_items WHERE user_id = $1 AND item_id IN (${list})`, [userId, ...ids]);
+  };
+
+  const count = (await getUsage(userId))[kind];
+  if (count > limit) {
+    await drop(held);
+    return { check: { allowed: false, plan, used: count - amount, limit }, ...NO_OP_HOLD };
+  }
+
+  return {
+    check: { allowed: true, plan, used: count - amount, limit },
+    async commit(itemIds) {
+      try {
+        const ids = [...new Set(itemIds.filter(Boolean))];
+        const pairs = ids.slice(0, held.length);
+        for (let i = 0; i < pairs.length; i += 1) {
+          await exec('UPDATE plan_usage_items SET item_id = $1 WHERE user_id = $2 AND item_id = $3', [
+            pairs[i],
+            userId,
+            held[i],
+          ]);
+        }
+        const unused = held.slice(pairs.length);
+        held = [];
+        await drop(unused);
+        // More items than held slots (should not happen): count them anyway.
+        if (ids.length > pairs.length) await recordUsage(userId, kind, ids.slice(pairs.length));
+      } catch (err) {
+        console.error('[plan] failed to commit usage:', err);
+      }
+    },
+    async release() {
+      try {
+        const ids = held;
+        held = [];
+        await drop(ids);
+      } catch (err) {
+        console.error('[plan] failed to release held usage:', err);
+      }
+    },
+  };
 }
 
 /** Takes a slot per item for a Grátis user (Pro is not counted). Never throws. */

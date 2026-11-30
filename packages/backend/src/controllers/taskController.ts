@@ -12,7 +12,7 @@ import {
 import { RecurrenceType } from '../types/recurrence';
 import { recordTaskCreated } from '../services/taskTelemetry';
 import { sendError } from '../i18n/http';
-import { releaseUsage } from '../services/planService';
+import { isProUser, proRequiredBody, releaseUsage } from '../services/planService';
 
 const VALID_RECURRENCE_TYPES: RecurrenceType[] = [
   'none',
@@ -113,6 +113,12 @@ export const createTask = async (
 
     if (!title) {
       sendError(res, req, 400, 'TITLE_REQUIRED', 'errors.tasks.titleRequired');
+      return;
+    }
+
+    // Reminders arrive on WhatsApp or by call (Pro), like /tasks/:id/reminders.
+    if (Array.isArray(reminders) && reminders.length > 0 && !(await isProUser(userId))) {
+      res.status(403).json(proRequiredBody('reminder_channels', req.locale));
       return;
     }
 
