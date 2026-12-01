@@ -27,12 +27,12 @@ export const routing = defineRouting({
       'pt-BR': '/politica-de-privacidade',
       'en-US': '/privacy',
     },
-    // v2 preview (noindex, not in the sitemap) until it replaces `/`.
-    '/v2': '/v2',
-    '/v2/precos': {
-      'pt-BR': '/v2/precos',
-      'en-US': '/v2/pricing',
+    '/precos': {
+      'pt-BR': '/precos',
+      'en-US': '/pricing',
     },
+    // First home page, archived for internal reference (noindex, not in the sitemap).
+    '/v1': '/v1',
   },
   // The URL alone decides the language here: next-intl never reads or writes
   // the `jarvi_locale` cookie and never redirects by Accept-Language. proxy.ts

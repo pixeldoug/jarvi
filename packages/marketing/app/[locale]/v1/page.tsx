@@ -4,9 +4,14 @@ import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 
 import { routing } from '../../../i18n/routing';
-import { APP_URL, withAttributionFromSearch } from '../../lib/appLinks';
+import LandingPage from '../../landing/LandingPage';
+import {
+  APP_LOGIN_PATH,
+  APP_SIGNUP_PATH,
+  APP_URL,
+  withAttributionFromSearch,
+} from '../../lib/appLinks';
 import { buildPageMetadata } from '../../lib/seo';
-import HomeV2 from './HomeV2';
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -15,8 +20,8 @@ type PageProps = {
   searchParams: Promise<SearchParams>;
 };
 
-// Preview of the next home page. Kept out of search until it replaces `/`, so
-// it takes the home page's title and points its canonical at the home page.
+// Archived first home page, kept for internal reference: out of search and
+// the sitemap, canonical pointing at the current home page.
 export async function generateMetadata({ params }: Pick<PageProps, 'params'>): Promise<Metadata> {
   const { locale } = await params;
   if (!hasLocale(routing.locales, locale)) return {};
@@ -29,7 +34,7 @@ export async function generateMetadata({ params }: Pick<PageProps, 'params'>): P
     description: t('description'),
     socialDescription: t('socialDescription'),
   });
-  return { ...metadata, robots: { index: false, follow: true } };
+  return { ...metadata, robots: { index: false, follow: false } };
 }
 
 export default async function Page({ params, searchParams }: PageProps) {
@@ -39,9 +44,9 @@ export default async function Page({ params, searchParams }: PageProps) {
 
   const query = await searchParams;
   return (
-    <HomeV2
-      initialLoginHref={withAttributionFromSearch(`${APP_URL}/`, query)}
-      initialSignupHref={withAttributionFromSearch(`${APP_URL}/criar-conta`, query)}
+    <LandingPage
+      initialLoginHref={withAttributionFromSearch(`${APP_URL}${APP_LOGIN_PATH}`, query, locale)}
+      initialSignupHref={withAttributionFromSearch(`${APP_URL}${APP_SIGNUP_PATH}`, query, locale)}
     />
   );
 }

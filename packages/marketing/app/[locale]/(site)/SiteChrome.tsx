@@ -9,7 +9,7 @@ import styles from './HomeV2.module.css';
 import { LOCALE_NAMES, LOCALE_QUERY_PARAM, SUPPORTED_LOCALES, type Locale } from '../../../i18n/locale';
 import { Link, getPathname, usePathname } from '../../../i18n/navigation';
 import { Button } from '../../components/Button/Button';
-import { APP_URL, withAttribution } from '../../lib/appLinks';
+import { APP_LOGIN_PATH, APP_SIGNUP_PATH, APP_URL, withAttribution } from '../../lib/appLinks';
 import { persistAttribution } from '../../lib/attribution';
 import { trackLead } from '../../lib/metaPixelBootstrap';
 
@@ -40,21 +40,22 @@ export function useAttributedLinks(
   initialSignupHref = `${APP_URL}/criar-conta`,
 ) {
   const posthog = usePostHog();
+  const locale = useLocale() as Locale;
   const [loginHref, setLoginHref] = useState(initialLoginHref);
   const [signupHref, setSignupHref] = useState(initialSignupHref);
 
   useEffect(() => {
     persistAttribution();
-    setLoginHref(withAttribution(`${APP_URL}/`));
-    setSignupHref(withAttribution(`${APP_URL}/criar-conta`));
-  }, []);
+    setLoginHref(withAttribution(`${APP_URL}${APP_LOGIN_PATH}`, locale));
+    setSignupHref(withAttribution(`${APP_URL}${APP_SIGNUP_PATH}`, locale));
+  }, [locale]);
 
   const goAttributed: GoAttributed = (event, location) => {
     if (location !== 'login') {
       posthog?.capture('cta_clicked', { location, page }, { send_instantly: true });
       trackLead(location);
     }
-    const url = withAttribution(event.currentTarget.href);
+    const url = withAttribution(event.currentTarget.href, locale);
     event.currentTarget.href = url;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
       return;
@@ -136,7 +137,7 @@ export function SiteNav({
 
   return (
     <nav className={styles.nav} aria-label={t('ariaLabel')}>
-      <Link href="/v2" className={styles.brand}>
+      <Link href="/" className={styles.brand}>
         <img src="/assets/v2/jarvi-mark.svg" alt="" width={22} height={25} />
         <span>Jarvi</span>
       </Link>
@@ -145,7 +146,7 @@ export function SiteNav({
           {t('manifesto')}
         </Link>
         {showPricing ? (
-          <Link href="/v2/precos" className={`${styles.navLink} ${styles.hideOnMobile}`}>
+          <Link href="/precos" className={`${styles.navLink} ${styles.hideOnMobile}`}>
             {t('pricing')}
           </Link>
         ) : null}
@@ -183,7 +184,7 @@ export function SiteNav({
             {t('manifesto')}
           </Link>
           {showPricing ? (
-            <Link href="/v2/precos" className={styles.navMenuLink} onClick={() => setMenuOpen(false)}>
+            <Link href="/precos" className={styles.navMenuLink} onClick={() => setMenuOpen(false)}>
               {t('pricing')}
             </Link>
           ) : null}
