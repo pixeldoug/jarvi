@@ -4,7 +4,12 @@ import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 
 import { routing } from '../../../../i18n/routing';
-import { APP_URL, withAttributionFromSearch } from '../../../lib/appLinks';
+import {
+  APP_LOGIN_PATH,
+  APP_SIGNUP_PATH,
+  APP_URL,
+  withAttributionFromSearch,
+} from '../../../lib/appLinks';
 import { buildPageMetadata } from '../../../lib/seo';
 import PricingPage from './PricingPage';
 
@@ -15,19 +20,17 @@ type PageProps = {
   searchParams: Promise<SearchParams>;
 };
 
-// Preview of the v2 site. Kept out of search until it goes live.
 export async function generateMetadata({ params }: Pick<PageProps, 'params'>): Promise<Metadata> {
   const { locale } = await params;
   if (!hasLocale(routing.locales, locale)) return {};
   const t = await getTranslations({ locale, namespace: 'v2.metadata.pricing' });
 
-  const metadata = await buildPageMetadata({
+  return buildPageMetadata({
     locale,
-    href: '/v2/precos',
+    href: '/precos',
     title: t('title'),
     description: t('description'),
   });
-  return { ...metadata, robots: { index: false, follow: true } };
 }
 
 export default async function Page({ params, searchParams }: PageProps) {
@@ -38,8 +41,8 @@ export default async function Page({ params, searchParams }: PageProps) {
   const query = await searchParams;
   return (
     <PricingPage
-      initialLoginHref={withAttributionFromSearch(`${APP_URL}/`, query)}
-      initialSignupHref={withAttributionFromSearch(`${APP_URL}/criar-conta`, query)}
+      initialLoginHref={withAttributionFromSearch(`${APP_URL}${APP_LOGIN_PATH}`, query, locale)}
+      initialSignupHref={withAttributionFromSearch(`${APP_URL}${APP_SIGNUP_PATH}`, query, locale)}
     />
   );
 }

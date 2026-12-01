@@ -16,6 +16,15 @@ const nextConfig = {
     // no root app/layout.tsx; the document lives in app/[locale]/layout.tsx.
     globalNotFound: true,
   },
+  async redirects() {
+    // The v2 preview became the site (v1 is archived at /v1).
+    return [
+      { source: '/v2', destination: '/', permanent: true },
+      { source: '/v2/precos', destination: '/precos', permanent: true },
+      { source: '/en/v2', destination: '/en', permanent: true },
+      { source: '/en/v2/pricing', destination: '/en/pricing', permanent: true },
+    ];
+  },
   async rewrites() {
     // Same-origin reverse proxy for PostHog ingestion, to dodge ad/privacy
     // blockers that block us.i.posthog.com. Mirrors the web app's vercel.json.

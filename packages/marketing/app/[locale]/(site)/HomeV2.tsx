@@ -310,7 +310,7 @@ export default function HomeV2({
               </div>
             </article>
           </div>
-          <Link href="/v2/precos" className={styles.plansMore}>
+          <Link href="/precos" className={styles.plansMore}>
             {t('home.plans.more')}
           </Link>
         </section>

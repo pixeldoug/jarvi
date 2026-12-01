@@ -19,8 +19,10 @@ Decision: [docs/decisions/0005-i18n.md](../../docs/decisions/0005-i18n.md). Libr
   | `/manifesto` | `/manifesto` | `/en/manifesto` |
   | `/termos-de-uso` | `/termos-de-uso` | `/en/terms` |
   | `/politica-de-privacidade` | `/politica-de-privacidade` | `/en/privacy` |
-  | `/v2` (preview, noindex) | `/v2` | `/en/v2` |
-  | `/v2/precos` (preview, noindex) | `/v2/precos` | `/en/v2/pricing` |
+  | `/precos` | `/precos` | `/en/pricing` |
+  | `/v1` (first home page, archived for internal reference; noindex, not in the sitemap) | `/v1` | `/en/v1` |
+
+  The home page and `/precos` live in the route group `app/[locale]/(site)/` (with their components). The old `/v2` preview URLs redirect there (next.config.mjs).
 
   Do not rename the pt-BR URLs. A new page gets an entry in `pathnames`, in `PAGES` (app/sitemap.ts) and its own `generateMetadata`.
 - **Detection** (`proxy.ts`, Next 16 proxy): the URL decides the language of every page; next-intl runs with `localeDetection: false` and `localeCookie: false`. Only `/`, on an arrival from outside the site (not `Sec-Fetch-Site: same-origin`), follows the `jarvi_locale` cookie, then `Accept-Language`, and may redirect to `/en`. Every other pt-BR URL (`/manifesto`, `/termos-de-uso`, …) always opens in pt-BR, whatever the cookie or browser language. The proxy matcher must keep skipping `/ingest` (PostHog proxy), `/api`, `/_next`, `/_vercel`, `*opengraph-image*` and every path with a file extension (`robots.txt`, `sitemap.xml`, `/assets/*`, favicons).

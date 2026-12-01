@@ -12,6 +12,7 @@ type SitemapPage = {
 
 const PAGES: SitemapPage[] = [
   { href: '/', changeFrequency: 'weekly', priority: 1 },
+  { href: '/precos', changeFrequency: 'monthly', priority: 0.8 },
   { href: '/manifesto', changeFrequency: 'monthly', priority: 0.7 },
   { href: '/termos-de-uso', changeFrequency: 'yearly', priority: 0.3 },
   { href: '/politica-de-privacidade', changeFrequency: 'yearly', priority: 0.3 },
