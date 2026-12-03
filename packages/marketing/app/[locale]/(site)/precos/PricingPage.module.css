@@ -666,7 +666,7 @@
     padding-left: 0;
   }
 
-  /* "20 mensagens/mês" must fit the ~100px plan column. */
+  /* "10 conversas/mês" must fit the ~100px plan column. */
   .table tbody td {
     padding-right: 2px;
     padding-left: 2px;
