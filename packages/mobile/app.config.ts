@@ -29,6 +29,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // Apple Developer team; @bacons/apple-targets signs the watch app (targets/watch) with it.
     appleTeamId: 'Y4382T9AG4',
     supportsTablet: false,
+    // Sign in with Apple capability (App Store rule 4.8: the app also offers Google).
+    usesAppleSignIn: true,
     infoPlist: {
       ITSAppUsesNonExemptEncryption: false,
       // pt-BR is the default language (docs/decisions/0005-i18n.md): a device in
@@ -80,6 +82,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       },
     ],
     ['@react-native-google-signin/google-signin', { iosUrlScheme: googleIosUrlScheme }],
+    'expo-apple-authentication',
     // Native targets in ./targets (the Apple Watch app), added to the Xcode project at prebuild.
     '@bacons/apple-targets',
   ],

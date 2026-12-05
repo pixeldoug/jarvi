@@ -34,6 +34,8 @@ export const authApi = {
   profile: () => api.get<User>('/api/auth/profile'),
   login: (email: string, password: string) => api.post<AuthSession>('/api/auth/login', { email, password }),
   google: (idToken: string) => api.post<AuthSession>('/api/auth/google', { idToken }),
+  apple: (identityToken: string, fullName: string | null) =>
+    api.post<AuthSession>('/api/auth/apple', { identityToken, fullName }),
   verifyEmailCode: (email: string, code: string) =>
     api.post<AuthSession>('/api/auth/verify-email-otp', { email, code }),
   resendVerification: (email: string) => api.post<{ message?: string }>('/api/auth/resend-verification', { email }),

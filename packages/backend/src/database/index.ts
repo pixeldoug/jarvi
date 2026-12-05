@@ -1523,6 +1523,13 @@ const runMigrations = async (): Promise<void> => {
       } catch (e) {
         // Column already exists, ignore
       }
+
+      // Migration: Sign in with Apple. Apple's stable account id (`sub`), so a
+      // person who hides or later changes their e-mail still finds the account.
+      await client.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS apple_user_id TEXT');
+      await client.query(
+        'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_apple_user_id ON users (apple_user_id) WHERE apple_user_id IS NOT NULL'
+      );
     } finally {
       client.release();
     }
@@ -2086,6 +2093,16 @@ const runMigrations = async (): Promise<void> => {
     } catch (e) {
       // Column already exists, ignore
     }
+
+    // Migration: Sign in with Apple (see the PostgreSQL branch).
+    try {
+      await db.exec('ALTER TABLE users ADD COLUMN apple_user_id TEXT');
+    } catch (e) {
+      // Column already exists, ignore
+    }
+    await db.exec(
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_apple_user_id ON users (apple_user_id) WHERE apple_user_id IS NOT NULL'
+    );
   }
 };
 
