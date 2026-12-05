@@ -5,6 +5,8 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { errorMessage } from '@/api/client';
 import { onboardingApi } from '@/api/endpoints';
+import { useAppleSignInAvailable } from '@/auth/apple';
+import { AppleButton } from '@/auth/apple-button';
 import { isGoogleSignInAvailable } from '@/auth/google';
 import { GoogleButton } from '@/auth/google-button';
 import { useLocale } from '@/i18n';
@@ -36,6 +38,7 @@ export function WhatsAppEntry({ mode }: WhatsAppEntryProps) {
   const { colors } = useTheme();
   const { t } = useTranslation(['auth', 'common']);
   const locale = useLocale();
+  const appleAvailable = useAppleSignInAvailable();
   const [iso, setIso] = useState(() => defaultCountryIso(locale));
   const [national, setNational] = useState('');
   const [countryOpen, setCountryOpen] = useState(false);
@@ -158,11 +161,12 @@ export function WhatsAppEntry({ mode }: WhatsAppEntryProps) {
         <Button label={t('common:actions.continue')} onPress={() => void requestCode()} loading={busy} />
       </View>
 
-      {/* Sign-up only offers Google, which Expo Go lacks: no divider over an empty block. */}
-      {signIn || isGoogleSignInAvailable ? (
+      {/* Sign-up only offers Apple and Google, which Expo Go lacks: no divider over an empty block. */}
+      {signIn || appleAvailable || isGoogleSignInAvailable ? (
         <>
           <OrDivider label={t('divider.or')} />
           <View style={styles.others}>
+            <AppleButton />
             <GoogleButton />
             {signIn ? (
               <Button

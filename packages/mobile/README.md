@@ -88,4 +88,5 @@ Antes do primeiro build de produção:
 - **Apple:** conta Apple Developer ativa. O `bundleIdentifier` é `com.jarvi.app`; se já estiver em uso por outra conta, troque.
 - **Google Sign-In no Android:** criar o OAuth client Android no Google Cloud com o SHA-1 da chave do EAS (`eas credentials`). O backend já aceita o client web, que é o que o Android usa como `webClientId`.
 - **Google Sign-In no iOS:** produção precisa de `GOOGLE_MOBILE_CLIENT_ID` (client iOS) configurado no backend.
-- **Loja pública:** a Apple pede "Entrar com Apple" quando há login com Google, e a forma de cobrança dentro do app ainda está em aberto. Os dois ficam decididos antes do envio para revisão.
+- **Entrar com Apple** (só iPhone, exigido pela regra 4.8 porque há Google): botão oficial da Apple em `src/auth/apple-button.tsx`, rota `POST /api/auth/apple` no backend. O backend aceita tokens cujo público é `com.jarvi.app` (`APPLE_CLIENT_IDS` troca a lista) e guarda o id da Apple em `users.apple_user_id`. Na conta Apple Developer, o App ID `com.jarvi.app` precisa da capacidade "Sign in with Apple" (o EAS liga no próximo build). Não aparece no Expo Go.
+- **Cobrança (decidido em 05/12/2026):** o app só tem o plano Grátis e não vende nada, nem mostra link ou aviso para assinar fora. Quem assina o Pro no site usa o Pro no app.

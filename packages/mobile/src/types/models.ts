@@ -99,7 +99,7 @@ export interface TaskList {
   updated_at: string;
 }
 
-export type AuthProvider = 'email' | 'google' | 'whatsapp';
+export type AuthProvider = 'email' | 'google' | 'apple' | 'whatsapp';
 
 export interface User {
   id: string;

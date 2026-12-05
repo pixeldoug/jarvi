@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { 
-  googleAuth, 
+  googleAuth,
+  appleAuth,
   register, 
   login, 
   getProfile,
@@ -22,6 +23,7 @@ const router = Router();
 
 // Public routes
 router.post('/google', googleAuth);
+router.post('/apple', appleAuth);
 router.post('/register', register);
 router.post('/login', login);
 

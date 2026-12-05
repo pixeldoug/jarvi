@@ -23,6 +23,7 @@ import { normalizeLocale } from '../i18n/userLocale';
 import { DEFAULT_LOCALE, type Locale } from '../i18n/locale';
 import { getRequestLocale, peekUserLocale } from '../middleware/locale';
 import { sendError } from '../i18n/http';
+import { AppleTokenError, verifyAppleIdentityToken } from '../services/appleAuth';
 import { t } from '../i18n';
 
 /**
@@ -137,18 +138,39 @@ const WHATSAPP_AUTH_PASSWORD = 'whatsapp-auth';
 const placeholderEmailForPhone = (phone: string): string =>
   `wa.${phone.replace(/\D/g, '')}${WHATSAPP_PLACEHOLDER_EMAIL_SUFFIX}`;
 
+/** Sign-ins proven by another company: the account has no password of its own. */
+type SignInProvider = 'google' | 'apple';
+
+/** Stored in `users.password` for accounts with no password (never a valid bcrypt hash). */
+const PROVIDER_PASSWORD: Record<SignInProvider, string> = { google: 'google-auth', apple: 'apple-auth' };
+
+/** One SQL text (with `?`) for SQLite and PostgreSQL. */
+const dbGet = async (sql: string, params: unknown[]): Promise<any> => {
+  if (!isPostgreSQL()) return getDatabase().get(sql, params);
+  let i = 0;
+  return (await getPool().query(sql.replace(/\?/g, () => `$${++i}`), params)).rows[0];
+};
+const dbRun = async (sql: string, params: unknown[]): Promise<void> => {
+  if (!isPostgreSQL()) {
+    await getDatabase().run(sql, params);
+    return;
+  }
+  let i = 0;
+  await getPool().query(sql.replace(/\?/g, () => `$${++i}`), params);
+};
+
 /**
- * Google has just proven ownership of `email`. A row holding that email
+ * Google or Apple has just proven ownership of `email`. A row holding that email
  * unverified was claimed by someone who never proved it (anyone can register,
  * or add an email to a WhatsApp account, without verifying). Merging the
- * Google sign-in into it as-is would leave the claimant's password or WhatsApp
+ * provider sign-in into it as-is would leave the claimant's password or WhatsApp
  * login working on the real owner's account, so first:
  * - WhatsApp account with a pending email: give the email up (back to its
- *   placeholder), so Google gets a separate account.
+ *   placeholder), so the provider gets a separate account.
  * - Unverified email signup: keep the row but drop the claimant's password
- *   and any unverified WhatsApp number, so only Google can sign in to it.
+ *   and any unverified WhatsApp number, so only the provider can sign in to it.
  */
-const releaseUnverifiedEmailClaim = async (email: string): Promise<void> => {
+const releaseUnverifiedEmailClaim = async (email: string, provider: SignInProvider): Promise<void> => {
   const now = new Date().toISOString();
   const findSql = 'SELECT * FROM users WHERE LOWER(email) = LOWER(?)';
   const pg = isPostgreSQL();
@@ -186,7 +208,7 @@ const releaseUnverifiedEmailClaim = async (email: string): Promise<void> => {
          password_reset_token = NULL, password_reset_expires = NULL,
          whatsapp_phone = NULL, updated_at = ?
      WHERE id = ?`,
-    ['google-auth', false, 'google', now, claimed.id]
+    [PROVIDER_PASSWORD[provider], false, provider, now, claimed.id]
   );
 };
 
@@ -207,7 +229,7 @@ export const toPublicUser = (user: {
   locale?: string | null;
 }) => {
   const authProvider =
-    user.auth_provider === 'google' || user.auth_provider === 'whatsapp'
+    user.auth_provider === 'google' || user.auth_provider === 'whatsapp' || user.auth_provider === 'apple'
       ? user.auth_provider
       : 'email';
   const rawEmail = user.email || '';
@@ -348,23 +370,215 @@ const webClientId = process.env.GOOGLE_CLIENT_ID; // Web project
 const mobileClientId = process.env.GOOGLE_MOBILE_CLIENT_ID; // iOS project
 const supportedClientIds = [webClientId, mobileClientId].filter(Boolean);
 
+interface ProviderProfile {
+  provider: SignInProvider;
+  /** Verified by the provider; null only for an Apple sign-in that left it out. */
+  email: string | null;
+  name?: string | null;
+  picture?: string | null;
+  /** Apple's stable account id (`sub`). */
+  appleUserId?: string;
+}
+
+/**
+ * Signs in (or signs up) someone whose identity Google or Apple just proved,
+ * and answers with the session. Apple accounts are found by Apple's id first,
+ * since the person may hide or change their e-mail; then everyone by e-mail.
+ * Returns false (after answering 400) when there is no account and no e-mail.
+ */
+const completeProviderSignIn = async (req: Request, res: Response, profile: ProviderProfile): Promise<boolean> => {
+  const { provider, email, name, picture, appleUserId } = profile;
+  const body = (req.body ?? {}) as { fbc?: string; fbp?: string; onboarding?: unknown };
+  const onboardingPayload =
+    typeof body.onboarding === 'object' && body.onboarding !== null
+      ? (body.onboarding as Record<string, unknown>)
+      : null;
+  const now = new Date().toISOString();
+
+  let user = appleUserId ? await dbGet('SELECT * FROM users WHERE apple_user_id = ?', [appleUserId]) : undefined;
+  const foundByAppleId = Boolean(user);
+
+  if (!user && email) {
+    await releaseUnverifiedEmailClaim(email, provider);
+    user = await dbGet('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [email]);
+  }
+
+  let isNewUser = false;
+  if (!user) {
+    if (!email) {
+      sendError(res, req, 400, 'APPLE_EMAIL_MISSING', 'errors.auth.appleEmailMissing');
+      return false;
+    }
+    // New account, verified by the provider.
+    isNewUser = true;
+    const userId = uuidv4();
+    await dbRun(
+      `INSERT INTO users (id, email, name, password, avatar, auth_provider, has_password, email_verified, subscription_status, trial_ends_at, meta_fbc, meta_fbp, created_at, updated_at, overdue_recap_enabled, locale, apple_user_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, ?, ?)`,
+      [
+        userId,
+        email,
+        name || 'User',
+        PROVIDER_PASSWORD[provider],
+        picture || null,
+        provider,
+        false,
+        true,
+        'trialing',
+        getInternalTrialEndsAtIso(),
+        body.fbc || null,
+        body.fbp || null,
+        now,
+        now,
+        signupLocale(req),
+        appleUserId ?? null,
+      ]
+    );
+    user = await dbGet('SELECT * FROM users WHERE id = ?', [userId]);
+  } else {
+    // Existing account: keep the name and avatar the person chose. Only fill
+    // the avatar when there is none and it was never removed on purpose.
+    const sets: string[] = [];
+    const params: unknown[] = [];
+    if (picture && !user.avatar && !parseDbBoolean(user.avatar_explicitly_removed)) {
+      sets.push('avatar = ?');
+      params.push(picture);
+    }
+    if (user.password === PROVIDER_PASSWORD[provider]) {
+      sets.push('auth_provider = ?');
+      params.push(provider);
+    }
+    // Found by e-mail: the provider just proved it.
+    if (!foundByAppleId) {
+      sets.push('email_verified = ?');
+      params.push(true);
+    }
+    if (appleUserId && user.apple_user_id !== appleUserId) {
+      sets.push('apple_user_id = ?');
+      params.push(appleUserId);
+    }
+    sets.push('updated_at = ?');
+    params.push(now, user.id);
+    await dbRun(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, params);
+    user = await dbGet('SELECT * FROM users WHERE id = ?', [user.id]);
+  }
+
+  const accountEmail: string = user.email;
+
+  // New accounts from the onboarding flow: save the lead with the e-mail the
+  // provider verified BEFORE seeding the memory. Only new accounts, so an
+  // existing user's lead and memory are never overwritten.
+  if (isNewUser && onboardingPayload) {
+    try {
+      await persistOnboardingLead(onboardingPayload, { emailOverride: accountEmail });
+    } catch (leadError) {
+      console.error(`Failed to persist onboarding lead during ${provider} auth:`, leadError);
+    }
+  }
+
+  try {
+    await syncOnboardingLeadWithUser(accountEmail, user.id);
+  } catch (syncError) {
+    console.error(`Failed to sync onboarding lead during ${provider} auth:`, syncError);
+  }
+
+  // Tell the team on Slack that a new account was created (best-effort).
+  if (isNewUser) {
+    const clickIds = readOpenAiClickIdsFromBody(req.body);
+    try {
+      await persistOpenAiClickIds(user.id, clickIds);
+    } catch (clickIdError) {
+      console.error(`Failed to persist OpenAI click ids during ${provider} auth:`, clickIdError);
+    }
+    void notifyNewAccountCreated(accountEmail, user.id, { oppref: clickIds.oppref || null });
+  }
+
+  // PostHog server-side: identify on every sign-in; capture registration only
+  // for brand-new accounts.
+  identifyServer(user.email, {
+    email: user.email,
+    name: user.name,
+    user_id: user.id,
+  });
+  if (isNewUser) {
+    captureServer(user.email, 'user_registered', {
+      method: provider,
+      source: 'backend',
+      ...clientPlatformProperties(req.headers['user-agent']),
+    });
+  }
+
+  // Meta CAPI: a provider account is created already verified, so it counts
+  // as the CompleteRegistration conversion in a single step.
+  if (isNewUser) {
+    fireMetaCompleteRegistration(req, user);
+    fireOpenAiCompleteRegistration(req, user);
+  }
+
+  const token = generateToken({
+    id: user.id,
+    email: user.email,
+    name: user.name,
+  });
+
+  res.json({
+    token,
+    isNewUser,
+    user: toPublicUser(user),
+  });
+
+  // Fire-and-forget: the user just entered the platform, so this is a good
+  // moment to lazily catch up on daily memory reconciliation without
+  // making any request (chat included) pay for it later.
+  triggerMemoryReconciliation(user.id);
+  return true;
+};
+
+/**
+ * Sign in with Apple (iPhone app). Body: `identityToken` from Apple, plus the
+ * person's name, which Apple gives the app only on the very first sign-in.
+ */
+export const appleAuth = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { identityToken, fullName } = req.body as { identityToken?: string; fullName?: string };
+
+    if (!identityToken) {
+      sendError(res, req, 400, 'IDENTITY_TOKEN_REQUIRED', 'errors.auth.appleTokenRequired');
+      return;
+    }
+
+    let identity;
+    try {
+      identity = await verifyAppleIdentityToken(identityToken);
+    } catch (error) {
+      if (error instanceof AppleTokenError) {
+        sendError(res, req, 400, 'INVALID_IDENTITY_TOKEN', 'errors.auth.appleTokenInvalid');
+        return;
+      }
+      throw error;
+    }
+
+    // Apple's e-mails are verified (also the private relay ones); refuse one that is not.
+    const email = identity.email && identity.emailVerified ? identity.email : null;
+    const name = typeof fullName === 'string' && fullName.trim() ? fullName.trim().slice(0, 120) : null;
+
+    await completeProviderSignIn(req, res, { provider: 'apple', email, name, appleUserId: identity.sub });
+  } catch (error) {
+    console.error('Apple auth error:', {
+      message: error instanceof Error ? error.message : 'Unknown error',
+      timestamp: new Date().toISOString(),
+      ip: req.ip,
+    });
+    sendError(res, req, 500, 'APPLE_AUTH_FAILED', 'errors.auth.appleAuthFailed');
+  }
+};
+
 export const googleAuth = async (
   req: Request,
   res: Response
 ): Promise<void> => {
   try {
-    const { idToken, fbc, fbp } = req.body as {
-      idToken?: string;
-      fbc?: string;
-      fbp?: string;
-    };
-    const onboardingPayload =
-      typeof req.body?.onboarding === 'object' && req.body.onboarding !== null
-        ? (req.body.onboarding as Record<string, unknown>)
-        : null;
-    const metaFbc = fbc || null;
-    const metaFbp = fbp || null;
-    const newUserLocale = signupLocale(req);
+    const { idToken } = req.body as { idToken?: string };
 
     if (!idToken) {
       sendError(res, req, 400, 'ID_TOKEN_REQUIRED', 'errors.auth.googleTokenRequired');
@@ -414,243 +628,7 @@ export const googleAuth = async (
       return;
     }
 
-    await releaseUnverifiedEmailClaim(email);
-
-    const now = new Date().toISOString();
-    const trialEndsAt = getInternalTrialEndsAtIso();
-    let user;
-    let isNewUser = false;
-
-    if (isPostgreSQL()) {
-      // PostgreSQL
-      const pool = getPool();
-      const client = await pool.connect();
-      try {
-        // Check if user exists
-        const result = await client.query('SELECT * FROM users WHERE email = $1', [email]);
-
-        if (result.rows.length === 0) {
-          // Create new user (Google users are automatically verified)
-          isNewUser = true;
-          const userId = uuidv4();
-          await client.query(
-            `INSERT INTO users (id, email, name, password, avatar, auth_provider, has_password, email_verified, subscription_status, trial_ends_at, meta_fbc, meta_fbp, created_at, updated_at, overdue_recap_enabled, locale)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, FALSE, $15)`,
-            [
-              userId,
-              email,
-              name || 'User',
-              'google-auth',
-              picture || null,
-              'google',
-              false,
-              true, // Google users are verified
-              'trialing',
-              trialEndsAt,
-              metaFbc,
-              metaFbp,
-              now,
-              now,
-              newUserLocale,
-            ]
-          );
-
-          const newUserResult = await client.query('SELECT * FROM users WHERE id = $1', [userId]);
-          user = newUserResult.rows[0];
-        } else {
-          user = result.rows[0];
-          // Existing user: preserve user-customized name/avatar.
-          // Only auto-fill avatar from Google when the user has no avatar and never explicitly removed it.
-          const shouldUpdateAuthProvider = user.password === 'google-auth';
-          const shouldBackfillAvatar = !user.avatar && !user.avatar_explicitly_removed && !!picture;
-
-          if (shouldUpdateAuthProvider) {
-            if (shouldBackfillAvatar) {
-              await client.query(
-                `UPDATE users
-                 SET avatar = $1, auth_provider = $2, email_verified = $3, updated_at = $4
-                 WHERE email = $5`,
-                [picture, 'google', true, now, email]
-              );
-            } else {
-              await client.query(
-                `UPDATE users
-                 SET auth_provider = $1, email_verified = $2, updated_at = $3
-                 WHERE email = $4`,
-                ['google', true, now, email]
-              );
-            }
-          } else {
-            if (shouldBackfillAvatar) {
-              await client.query(
-                `UPDATE users
-                 SET avatar = $1, email_verified = $2, updated_at = $3
-                 WHERE email = $4`,
-                [picture, true, now, email]
-              );
-            } else {
-              await client.query(
-                `UPDATE users
-                 SET email_verified = $1, updated_at = $2
-                 WHERE email = $3`,
-                [true, now, email]
-              );
-            }
-          }
-
-          // Re-fetch updated user
-          const updatedResult = await client.query('SELECT * FROM users WHERE email = $1', [email]);
-          user = updatedResult.rows[0];
-        }
-      } finally {
-        client.release();
-      }
-    } else {
-      // SQLite
-      const db = getDatabase();
-      
-      // Check if user exists
-      user = await db.get('SELECT * FROM users WHERE email = ?', [email]);
-
-      if (!user) {
-        // Create new user (Google users are automatically verified)
-        isNewUser = true;
-        const userId = uuidv4();
-        await db.run(
-          `INSERT INTO users (id, email, name, password, avatar, auth_provider, has_password, email_verified, subscription_status, trial_ends_at, meta_fbc, meta_fbp, created_at, updated_at, overdue_recap_enabled, locale)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, ?)`,
-          [
-            userId,
-            email,
-            name || 'User',
-            'google-auth',
-            picture || null,
-            'google',
-            false,
-            true, // Google users are verified
-            'trialing',
-            trialEndsAt,
-            metaFbc,
-            metaFbp,
-            now,
-            now,
-            newUserLocale,
-          ]
-        );
-
-        user = await db.get('SELECT * FROM users WHERE id = ?', [userId]);
-      } else {
-        // Existing user: preserve user-customized name/avatar.
-        // Only auto-fill avatar from Google when the user has no avatar and never explicitly removed it.
-        const shouldUpdateAuthProvider = user.password === 'google-auth';
-        const shouldBackfillAvatar = !user.avatar && !user.avatar_explicitly_removed && !!picture;
-
-        if (shouldUpdateAuthProvider) {
-          if (shouldBackfillAvatar) {
-            await db.run(
-              `UPDATE users
-               SET avatar = ?, auth_provider = ?, email_verified = ?, updated_at = ?
-               WHERE email = ?`,
-              [picture, 'google', true, now, email]
-            );
-          } else {
-            await db.run(
-              `UPDATE users
-               SET auth_provider = ?, email_verified = ?, updated_at = ?
-               WHERE email = ?`,
-              ['google', true, now, email]
-            );
-          }
-        } else {
-          if (shouldBackfillAvatar) {
-            await db.run(
-              `UPDATE users
-               SET avatar = ?, email_verified = ?, updated_at = ?
-               WHERE email = ?`,
-              [picture, true, now, email]
-            );
-          } else {
-            await db.run(
-              `UPDATE users
-               SET email_verified = ?, updated_at = ?
-               WHERE email = ?`,
-              [true, now, email]
-            );
-          }
-        }
-
-        // Re-fetch updated user
-        user = await db.get('SELECT * FROM users WHERE email = ?', [email]);
-      }
-    }
-
-    // Para novas contas vindas do fluxo de onboarding, persistimos o lead com o
-    // email já verificado do Google ANTES de semear a memória. Restringimos a
-    // contas novas para não sobrescrever o lead/memória de usuários existentes.
-    if (isNewUser && onboardingPayload) {
-      try {
-        await persistOnboardingLead(onboardingPayload, { emailOverride: email });
-      } catch (leadError) {
-        console.error('Failed to persist onboarding lead during Google auth:', leadError);
-      }
-    }
-
-    try {
-      await syncOnboardingLeadWithUser(email, user.id);
-    } catch (syncError) {
-      console.error('Failed to sync onboarding lead during Google auth:', syncError);
-    }
-
-    // Notifica o time no Slack que uma nova conta foi criada (best-effort).
-    if (isNewUser) {
-      const clickIds = readOpenAiClickIdsFromBody(req.body);
-      try {
-        await persistOpenAiClickIds(user.id, clickIds);
-      } catch (clickIdError) {
-        console.error('Failed to persist OpenAI click ids during Google auth:', clickIdError);
-      }
-      void notifyNewAccountCreated(email, user.id, { oppref: clickIds.oppref || null });
-    }
-
-    // PostHog server-side: identify on every Google auth; capture registration
-    // only for brand-new accounts.
-    identifyServer(user.email, {
-      email: user.email,
-      name: user.name,
-      user_id: user.id,
-    });
-    if (isNewUser) {
-      captureServer(user.email, 'user_registered', {
-        method: 'google',
-        source: 'backend',
-        ...clientPlatformProperties(req.headers['user-agent']),
-      });
-    }
-
-    // Meta CAPI: a new Google account is created already verified, so it counts
-    // as the CompleteRegistration conversion in a single step.
-    if (isNewUser) {
-      fireMetaCompleteRegistration(req, user);
-      fireOpenAiCompleteRegistration(req, user);
-    }
-
-    // Generate JWT token
-    const token = generateToken({
-      id: user.id,
-      email: user.email,
-      name: user.name,
-    });
-
-    res.json({
-      token,
-      isNewUser,
-      user: toPublicUser(user),
-    });
-
-    // Fire-and-forget: the user just entered the platform, so this is a good
-    // moment to lazily catch up on daily memory reconciliation without
-    // making any request (chat included) pay for it later.
-    triggerMemoryReconciliation(user.id);
+    await completeProviderSignIn(req, res, { provider: 'google', email, name, picture });
   } catch (error) {
     // Log error without exposing sensitive details
     console.error('Google auth error:', {

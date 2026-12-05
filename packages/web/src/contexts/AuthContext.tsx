@@ -14,7 +14,7 @@ interface User {
   preferred_name?: string;
   avatar?: string;
   subscription_status?: 'none' | 'trialing' | 'active' | 'past_due' | 'canceled';
-  authProvider?: 'email' | 'google' | 'whatsapp';
+  authProvider?: 'email' | 'google' | 'apple' | 'whatsapp';
   hasPassword?: boolean;
   onboardingCompletedAt?: string | null;
   whatsappVerified?: boolean;
