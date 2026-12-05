@@ -109,3 +109,17 @@ export const clientPlatformProperties = (
     platform: 'Desktop web',
   };
 };
+
+const WEB_PLATFORMS: ReadonlySet<ClientPlatform> = new Set(['Desktop web', 'Android web', 'iOS web']);
+
+/**
+ * Whether a sign-up may be reported to ad networks (Meta CAPI, OpenAI Ads).
+ *
+ * Only sign-ups made in a web browser are. The native apps declare on the
+ * App Store that they do not track: an account created or verified in the
+ * app must not have its e-mail, id, IP or device sent to an ad network.
+ * Anything that is not a browser (the apps, scripts, an empty User-Agent)
+ * is left out; product analytics (PostHog) is not affected.
+ */
+export const allowsAdConversionEvents = (userAgent: string | string[] | undefined): boolean =>
+  WEB_PLATFORMS.has(clientPlatformProperties(userAgent).platform);

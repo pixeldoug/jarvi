@@ -20,7 +20,7 @@ import { composeOnboardingFollowUp, extractOnboardingTasks } from '../services/o
 import { capitalizeTaskTitle } from '../utils/taskTitle';
 import { WHATSAPP_PLACEHOLDER_NAME } from '../utils/placeholderName';
 import { identifyServer, captureServer } from '../services/posthogService';
-import { clientPlatformProperties } from '../utils/clientPlatform';
+import { allowsAdConversionEvents, clientPlatformProperties } from '../utils/clientPlatform';
 import { getClientIp } from '../services/metaCapiService';
 import {
   persistOpenAiClickIds,
@@ -1102,20 +1102,22 @@ export const verifyOnboardingWhatsapp = async (req: Request, res: Response): Pro
       } catch (clickIdError) {
         console.error('Failed to persist OpenAI click ids during WhatsApp signup:', clickIdError);
       }
-      void sendOpenAiRegistrationCompleted({
-        eventId: `cr_${user.id}`,
-        sourceUrl: clickIds.sourceUrl,
-        oppref: clickIds.oppref,
-        user: {
-          email: user.email,
-          phone,
-          externalId: user.id,
-          firstName: (typeof user.name === 'string' ? user.name : '').trim().split(/\s+/)[0] || undefined,
-          obref: clickIds.obref,
-          ip: getClientIp(req.ip, req.headers['x-forwarded-for']),
-          userAgent: req.headers['user-agent'] || undefined,
-        },
-      });
+      if (allowsAdConversionEvents(req.headers['user-agent'])) {
+        void sendOpenAiRegistrationCompleted({
+          eventId: `cr_${user.id}`,
+          sourceUrl: clickIds.sourceUrl,
+          oppref: clickIds.oppref,
+          user: {
+            email: user.email,
+            phone,
+            externalId: user.id,
+            firstName: (typeof user.name === 'string' ? user.name : '').trim().split(/\s+/)[0] || undefined,
+            obref: clickIds.obref,
+            ip: getClientIp(req.ip, req.headers['x-forwarded-for']),
+            userAgent: req.headers['user-agent'] || undefined,
+          },
+        });
+      }
       void notifyNewAccountCreated(user.email, user.id, {
         name: user.name,
         phone,
