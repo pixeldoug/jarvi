@@ -41,7 +41,7 @@ export interface WhatsAppAuthUser {
   id: string;
   email: string;
   name: string;
-  authProvider?: 'email' | 'google' | 'whatsapp';
+  authProvider?: 'email' | 'google' | 'apple' | 'whatsapp';
   whatsappVerified?: boolean;
   onboardingCompletedAt?: string | null;
 }

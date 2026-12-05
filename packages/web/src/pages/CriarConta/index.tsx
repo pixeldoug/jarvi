@@ -107,12 +107,12 @@ const INTERVIEW_TURNS: InterviewTurn[] = ['name', 'tracking', 'pain', 'open', 'f
 const FLOW_STEPS = ['whatsapp', ...INTERVIEW_TURNS] as const;
 
 function startsAtInterview(user: {
-  authProvider?: 'email' | 'google' | 'whatsapp';
+  authProvider?: 'email' | 'google' | 'apple' | 'whatsapp';
   whatsappVerified?: boolean;
 } | null): boolean {
   if (!user) return false;
   if (user.whatsappVerified) return true;
-  return user.authProvider === 'email' || user.authProvider === 'google';
+  return user.authProvider === 'email' || user.authProvider === 'google' || user.authProvider === 'apple';
 }
 
 // ============================================================================

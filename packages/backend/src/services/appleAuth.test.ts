@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { beforeEach, describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import jwt from 'jsonwebtoken';
 
 import {
@@ -67,17 +67,55 @@ describe('verifyAppleIdentityToken', () => {
     await assert.rejects(verifyAppleIdentityToken(sign({}, {}, other), { audiences, loadKeys }), AppleTokenError);
   });
 
-  it('refuses a token naming an unknown key, after fetching the keys again', async () => {
+  describe('when Apple rotates its keys', () => {
+    const newPair = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const newKey: AppleJwk = { ...newPair.publicKey.export({ format: 'jwk' }), kid: 'key-2', alg: 'RS256', use: 'sig' } as AppleJwk;
+    let now = 1_000_000;
+    let served: AppleJwk[] = [appleKey];
     let loads = 0;
-    const counting = async () => {
+    const rotating = async () => {
       loads += 1;
-      return [appleKey];
+      return served;
     };
-    await assert.rejects(
-      verifyAppleIdentityToken(sign({}, { keyid: 'rotated' }), { audiences, loadKeys: counting }),
-      AppleTokenError,
-    );
-    assert.equal(loads, 1);
+
+    beforeEach(() => {
+      now = 1_000_000;
+      served = [appleKey];
+      loads = 0;
+      mock.method(Date, 'now', () => now);
+    });
+    afterEach(() => mock.restoreAll());
+
+    it('fetches again and accepts a token signed with the new key', async () => {
+      await verifyAppleIdentityToken(sign({}), { audiences, loadKeys: rotating });
+      assert.equal(loads, 1);
+
+      served = [newKey];
+      now += 2 * 60 * 1000;
+      const identity = await verifyAppleIdentityToken(sign({}, { keyid: 'key-2' }, newPair.privateKey), { audiences, loadKeys: rotating });
+      assert.equal(identity.sub, '001234.abcd');
+      assert.equal(loads, 2);
+    });
+
+    it('still refuses a key Apple does not publish after fetching again', async () => {
+      await verifyAppleIdentityToken(sign({}), { audiences, loadKeys: rotating });
+      now += 2 * 60 * 1000;
+      await assert.rejects(verifyAppleIdentityToken(sign({}, { keyid: 'unknown' }), { audiences, loadKeys: rotating }), AppleTokenError);
+      assert.equal(loads, 2);
+    });
+
+    it('does not fetch for every unknown key: one fetch per minute at most', async () => {
+      await verifyAppleIdentityToken(sign({}), { audiences, loadKeys: rotating });
+      for (let i = 0; i < 5; i += 1) {
+        await assert.rejects(verifyAppleIdentityToken(sign({}, { keyid: `bad-${i}` }), { audiences, loadKeys: rotating }), AppleTokenError);
+      }
+      assert.equal(loads, 1);
+    });
+
+    it('shares one fetch between sign-ins that arrive together', async () => {
+      await Promise.all([1, 2, 3].map(() => verifyAppleIdentityToken(sign({}), { audiences, loadKeys: rotating })));
+      assert.equal(loads, 1);
+    });
   });
 
   it('refuses something that is not a JWT', async () => {

@@ -33,6 +33,10 @@ export interface AppleIdentity {
 export class AppleTokenError extends Error {}
 
 let cachedKeys: { keys: AppleJwk[]; fetchedAt: number } | null = null;
+let inFlight: Promise<AppleJwk[]> | null = null;
+
+/** After a fetch, an unknown key id waits this long before fetching again: bad tokens can't force a request each. */
+const REFRESH_COOLDOWN_MS = 60 * 1000;
 
 const fetchAppleKeys = async (): Promise<AppleJwk[]> => {
   const response = await fetch(APPLE_KEYS_URL);
@@ -41,14 +45,32 @@ const fetchAppleKeys = async (): Promise<AppleJwk[]> => {
   return body.keys ?? [];
 };
 
-/** Apple's keys, cached for an hour; fetched again when a token names a key we don't have (rotation). */
+/** One fetch at a time; callers that arrive meanwhile share it. */
+const refreshKeys = async (loadKeys: () => Promise<AppleJwk[]>): Promise<AppleJwk[]> => {
+  inFlight ??= loadKeys()
+    .then((keys) => {
+      cachedKeys = { keys, fetchedAt: Date.now() };
+      return keys;
+    })
+    .finally(() => {
+      inFlight = null;
+    });
+  return inFlight;
+};
+
+/**
+ * Apple's keys, cached for an hour. A key id we don't have fetches again
+ * (Apple rotated its keys), but at most once per cooldown.
+ */
 const appleKeyFor = async (kid: string, loadKeys: () => Promise<AppleJwk[]>): Promise<AppleJwk | null> => {
-  const fresh = cachedKeys && Date.now() - cachedKeys.fetchedAt < KEYS_TTL_MS;
-  let key = fresh ? cachedKeys!.keys.find((k) => k.kid === kid) : undefined;
-  if (key) return key;
-  cachedKeys = { keys: await loadKeys(), fetchedAt: Date.now() };
-  key = cachedKeys.keys.find((k) => k.kid === kid);
-  return key ?? null;
+  const age = cachedKeys ? Date.now() - cachedKeys.fetchedAt : Infinity;
+  if (age < KEYS_TTL_MS) {
+    const cached = cachedKeys!.keys.find((k) => k.kid === kid);
+    if (cached) return cached;
+    if (age < REFRESH_COOLDOWN_MS) return null;
+  }
+  const keys = await refreshKeys(loadKeys);
+  return keys.find((k) => k.kid === kid) ?? null;
 };
 
 /** Apple sends booleans as `true` or `"true"`. */
@@ -85,4 +107,5 @@ export const verifyAppleIdentityToken = async (
 /** Tests only: forget the cached keys. */
 export const resetAppleKeysCache = (): void => {
   cachedKeys = null;
+  inFlight = null;
 };
