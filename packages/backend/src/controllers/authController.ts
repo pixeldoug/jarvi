@@ -15,7 +15,7 @@ import {
   sendOpenAiRegistrationCompleted,
 } from '../services/openaiCapiService';
 import { identifyServer, captureServer } from '../services/posthogService';
-import { clientPlatformProperties } from '../utils/clientPlatform';
+import { allowsAdConversionEvents, clientPlatformProperties } from '../utils/clientPlatform';
 import { notifyNewAccountCreated, persistOnboardingLead } from './earlyAccessController';
 import { triggerMemoryReconciliation } from '../services/agent/core/memory';
 import { allowLocalOtpBypass } from '../config/environment';
@@ -47,6 +47,7 @@ const fireMetaCompleteRegistration = (
   req: Request,
   user: { id: string; email: string; name?: string | null; meta_fbc?: string | null; meta_fbp?: string | null }
 ): void => {
+  if (!allowsAdConversionEvents(req.headers['user-agent'])) return;
   void sendMetaEvent({
     eventName: 'CompleteRegistration',
     eventId: `cr_${user.id}`,
@@ -74,6 +75,7 @@ const fireOpenAiCompleteRegistration = (
     openai_obref?: string | null;
   }
 ): void => {
+  if (!allowsAdConversionEvents(req.headers['user-agent'])) return;
   const clickIds = readOpenAiClickIdsFromBody(req.body);
   void sendOpenAiRegistrationCompleted({
     eventId: `cr_${user.id}`,
@@ -766,21 +768,23 @@ export const register = async (
 
     // Meta CAPI: account submitted (pending verification). Mirrors the browser
     // Pixel "RegistrationSubmitted" event via the shared eventId for dedup.
-    void sendMetaEvent({
-      eventName: 'RegistrationSubmitted',
-      eventId: metaEventId || `rs_${userId}`,
-      actionSource: 'website',
-      eventSourceUrl: eventSourceUrl || undefined,
-      userData: {
-        email: normalizedEmail,
-        externalId: userId,
-        firstName: firstNameOf(name),
-        clientIpAddress: getClientIp(req.ip, req.headers['x-forwarded-for']),
-        clientUserAgent: req.headers['user-agent'] || undefined,
-        fbc: metaFbc ?? undefined,
-        fbp: metaFbp ?? undefined,
-      },
-    });
+    if (allowsAdConversionEvents(req.headers['user-agent'])) {
+      void sendMetaEvent({
+        eventName: 'RegistrationSubmitted',
+        eventId: metaEventId || `rs_${userId}`,
+        actionSource: 'website',
+        eventSourceUrl: eventSourceUrl || undefined,
+        userData: {
+          email: normalizedEmail,
+          externalId: userId,
+          firstName: firstNameOf(name),
+          clientIpAddress: getClientIp(req.ip, req.headers['x-forwarded-for']),
+          clientUserAgent: req.headers['user-agent'] || undefined,
+          fbc: metaFbc ?? undefined,
+          fbp: metaFbp ?? undefined,
+        },
+      });
+    }
 
     // Send verification email
     try {
