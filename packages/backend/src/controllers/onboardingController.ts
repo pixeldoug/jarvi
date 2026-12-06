@@ -18,7 +18,7 @@ import type { Locale } from '../i18n/locale';
 import { t } from '../i18n';
 import { composeOnboardingFollowUp, extractOnboardingTasks } from '../services/openaiService';
 import { capitalizeTaskTitle } from '../utils/taskTitle';
-import { WHATSAPP_PLACEHOLDER_NAME } from '../utils/placeholderName';
+import { WHATSAPP_PLACEHOLDER_NAME, firstNameForMatching } from '../utils/placeholderName';
 import { identifyServer, captureServer } from '../services/posthogService';
 import { allowsAdConversionEvents, clientPlatformProperties } from '../utils/clientPlatform';
 import { getClientIp } from '../services/metaCapiService';
@@ -1111,7 +1111,7 @@ export const verifyOnboardingWhatsapp = async (req: Request, res: Response): Pro
             email: user.email,
             phone,
             externalId: user.id,
-            firstName: (typeof user.name === 'string' ? user.name : '').trim().split(/\s+/)[0] || undefined,
+            firstName: firstNameForMatching(user.name),
             obref: clickIds.obref,
             ip: getClientIp(req.ip, req.headers['x-forwarded-for']),
             userAgent: req.headers['user-agent'] || undefined,

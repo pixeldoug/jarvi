@@ -25,7 +25,7 @@ import { getRequestLocale, peekUserLocale } from '../middleware/locale';
 import { sendError } from '../i18n/http';
 import { AppleTokenError, verifyAppleIdentityToken } from '../services/appleAuth';
 import { t } from '../i18n';
-import { WHATSAPP_PLACEHOLDER_NAME } from '../utils/placeholderName';
+import { WHATSAPP_PLACEHOLDER_NAME, firstNameForMatching } from '../utils/placeholderName';
 
 /**
  * Language stored on a new account: the locale the client detected and sent
@@ -36,16 +36,6 @@ export const signupLocale = (req: Request): Locale =>
   normalizeLocale((req.body as { locale?: unknown } | undefined)?.locale) ??
   req.locale ??
   DEFAULT_LOCALE;
-
-/**
- * First name for ad-conversion matching. An account that has not told us its
- * name yet carries the placeholder, which is not a name: it yields undefined.
- */
-const firstNameOf = (fullName?: string | null): string | undefined => {
-  const trimmed = (fullName || '').trim();
-  if (trimmed === WHATSAPP_PLACEHOLDER_NAME) return undefined;
-  return trimmed.split(/\s+/)[0] || undefined;
-};
 
 /**
  * Fires the deep-funnel Meta conversion (account verified/active) server-side.
@@ -63,7 +53,7 @@ const fireMetaCompleteRegistration = (
     userData: {
       email: user.email,
       externalId: user.id,
-      firstName: firstNameOf(user.name),
+      firstName: firstNameForMatching(user.name),
       clientIpAddress: getClientIp(req.ip, req.headers['x-forwarded-for']),
       clientUserAgent: req.headers['user-agent'] || undefined,
       fbc: user.meta_fbc ?? undefined,
@@ -93,7 +83,7 @@ const fireOpenAiCompleteRegistration = (
       email: user.email,
       phone: user.whatsapp_phone,
       externalId: user.id,
-      firstName: firstNameOf(user.name),
+      firstName: firstNameForMatching(user.name),
       obref: clickIds.obref || user.openai_obref,
       ip: getClientIp(req.ip, req.headers['x-forwarded-for']),
       userAgent: req.headers['user-agent'] || undefined,
@@ -797,7 +787,7 @@ export const register = async (
         userData: {
           email: normalizedEmail,
           externalId: userId,
-          firstName: firstNameOf(name),
+          firstName: firstNameForMatching(name),
           clientIpAddress: getClientIp(req.ip, req.headers['x-forwarded-for']),
           clientUserAgent: req.headers['user-agent'] || undefined,
           fbc: metaFbc ?? undefined,
