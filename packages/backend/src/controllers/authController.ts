@@ -37,8 +37,15 @@ export const signupLocale = (req: Request): Locale =>
   req.locale ??
   DEFAULT_LOCALE;
 
-const firstNameOf = (fullName?: string | null): string | undefined =>
-  (fullName || '').trim().split(/\s+/)[0] || undefined;
+/**
+ * First name for ad-conversion matching. An account that has not told us its
+ * name yet carries the placeholder, which is not a name: it yields undefined.
+ */
+const firstNameOf = (fullName?: string | null): string | undefined => {
+  const trimmed = (fullName || '').trim();
+  if (trimmed === WHATSAPP_PLACEHOLDER_NAME) return undefined;
+  return trimmed.split(/\s+/)[0] || undefined;
+};
 
 /**
  * Fires the deep-funnel Meta conversion (account verified/active) server-side.
@@ -790,7 +797,7 @@ export const register = async (
         userData: {
           email: normalizedEmail,
           externalId: userId,
-          firstName: hasName ? firstNameOf(name) : undefined,
+          firstName: firstNameOf(name),
           clientIpAddress: getClientIp(req.ip, req.headers['x-forwarded-for']),
           clientUserAgent: req.headers['user-agent'] || undefined,
           fbc: metaFbc ?? undefined,
