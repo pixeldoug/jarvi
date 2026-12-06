@@ -173,6 +173,12 @@ let categoriesExpandedPreference = false;
 
 type WhatsAppPromoPlacement = 'hidden' | 'modal' | 'floating';
 
+// The "connect WhatsApp" promo (welcome modal + floating card) is off for now:
+// WhatsApp is no longer the main path. Set to true to bring it back. While off,
+// no impression is recorded, so the modal is still a first impression later.
+// In dev, `?whatsappPromo=modal|floating` still previews it.
+const WHATSAPP_PROMO_ENABLED: boolean = false;
+
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
 const whatsAppPromoPlacementRequests = new Map<
   string,
@@ -364,7 +370,7 @@ export function Sidebar({
       }
     }
 
-    if (!token || !user?.id) {
+    if (!WHATSAPP_PROMO_ENABLED || !token || !user?.id) {
       setWhatsAppPromoPlacement('hidden');
       return;
     }
@@ -391,7 +397,9 @@ export function Sidebar({
     const handleWhatsAppLinkChange = (event: Event) => {
       const linked = (event as CustomEvent<{ linked?: boolean }>).detail?.linked;
       // WhatsApp is Pro: no promo for Grátis.
-      setWhatsAppPromoPlacement(linked === false && plan !== 'free' ? 'floating' : 'hidden');
+      setWhatsAppPromoPlacement(
+        WHATSAPP_PROMO_ENABLED && linked === false && plan !== 'free' ? 'floating' : 'hidden'
+      );
     };
 
     window.addEventListener('jarvi:whatsapp-link-changed', handleWhatsAppLinkChange);
