@@ -1,23 +1,23 @@
 <svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="656" height="620" viewBox="0 0 656 620" fill="none" xmlns="http://www.w3.org/2000/svg">
 <g id="Fundo texturizado &#226;&#128;&#162; Verde">
-<g clip-path="url(#clip0_0_2311)">
+<g clip-path="url(#clip0_0_729)">
 <rect width="656" height="620" rx="24" fill="#D4EFD9"/>
-<rect id="Brilho" width="656" height="620" fill="url(#paint0_linear_0_2311)"/>
-<g id="Montanha &#226;&#128;&#162; Fundo" filter="url(#filter0_gn_0_2311)">
+<rect id="Brilho" width="656" height="620" fill="url(#paint0_linear_0_729)"/>
+<g id="Montanha &#226;&#128;&#162; Fundo" filter="url(#filter0_gn_0_729)">
 <path d="M0 620V366.453L23.4558 374.284L46.9116 360.253L70.3674 348.995L93.6326 342.632L117.088 328.437L140.544 316.2L164 314.568L187.456 312.937L210.912 314.895L234.367 326.642L257.633 339.695L281.088 355.847L304.544 361.232L328 369.553L351.456 373.632L374.912 367.105L398.367 347.853L421.633 338.879L445.088 319.3L468.544 308.532L492 295.316L515.456 281.611L538.912 286.832L562.367 300.374L585.633 312.121L609.088 326.805L632.544 337.574L656 345.568V620H0Z" fill="#B3E2BD"/>
 </g>
-<g id="Montanha &#226;&#128;&#162; Frente" filter="url(#filter1_gn_0_2311)">
+<g id="Montanha &#226;&#128;&#162; Frente" filter="url(#filter1_gn_0_729)">
 <path d="M0 620V476.258L23.4558 465.653L46.9116 454.395L70.3674 445.584L93.6326 424.047L117.088 410.179L140.544 406.753L164 410.342L187.456 415.563L210.912 434.326L234.367 441.995L257.633 455.7L281.088 465.979L304.544 459.453L328 459.779L351.456 454.558L374.912 440.2L398.367 422.742L421.633 403.653L445.088 399.411L468.544 380.647L492 382.932L515.456 386.195L538.912 397.453L562.367 410.668L585.633 416.216L609.088 421.111L632.544 430.574L656 431.389V620H0Z" fill="#8FD19F"/>
 </g>
 </g>
 </g>
 <defs>
-<filter id="filter0_gn_0_2311" x="-4" y="277.611" width="664" height="346.389" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<filter id="filter0_gn_0_729" x="-4" y="277.611" width="664" height="346.389" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
 <feFlood flood-opacity="0" result="BackgroundImageFix"/>
 <feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
 <feTurbulence type="fractalNoise" baseFrequency="0.40000000596046448 0.40000000596046448" numOctaves="3" seed="0" />
 <feDisplacementMap in="shape" scale="8" xChannelSelector="R" yChannelSelector="G" result="displacedImage" width="100%" height="100%" />
-<feMerge result="effect1_texture_0_2311">
+<feMerge result="effect1_texture_0_729">
 <feMergeNode in="displacedImage"/>
 </feMerge>
 <feTurbulence type="fractalNoise" baseFrequency="0.83333331346511841 0.83333331346511841" stitchTiles="stitch" numOctaves="3" result="noise" seed="0" />
@@ -25,20 +25,20 @@
 <feComponentTransfer in="alphaNoise" result="coloredNoise1">
 <feFuncA type="discrete" tableValues="0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 "/>
 </feComponentTransfer>
-<feComposite operator="in" in2="effect1_texture_0_2311" in="coloredNoise1" result="noise1Clipped" />
+<feComposite operator="in" in2="effect1_texture_0_729" in="coloredNoise1" result="noise1Clipped" />
 <feFlood flood-color="rgba(255, 255, 255, 0.35)" result="color1Flood" />
 <feComposite operator="in" in2="noise1Clipped" in="color1Flood" result="color1" />
-<feMerge result="effect2_noise_0_2311">
-<feMergeNode in="effect1_texture_0_2311" />
+<feMerge result="effect2_noise_0_729">
+<feMergeNode in="effect1_texture_0_729" />
 <feMergeNode in="color1" />
 </feMerge>
 </filter>
-<filter id="filter1_gn_0_2311" x="-4" y="376.647" width="664" height="247.353" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<filter id="filter1_gn_0_729" x="-4" y="376.647" width="664" height="247.353" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
 <feFlood flood-opacity="0" result="BackgroundImageFix"/>
 <feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
 <feTurbulence type="fractalNoise" baseFrequency="0.40000000596046448 0.40000000596046448" numOctaves="3" seed="0" />
 <feDisplacementMap in="shape" scale="8" xChannelSelector="R" yChannelSelector="G" result="displacedImage" width="100%" height="100%" />
-<feMerge result="effect1_texture_0_2311">
+<feMerge result="effect1_texture_0_729">
 <feMergeNode in="displacedImage"/>
 </feMerge>
 <feTurbulence type="fractalNoise" baseFrequency="0.83333331346511841 0.83333331346511841" stitchTiles="stitch" numOctaves="3" result="noise" seed="0" />
@@ -46,19 +46,19 @@
 <feComponentTransfer in="alphaNoise" result="coloredNoise1">
 <feFuncA type="discrete" tableValues="0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 "/>
 </feComponentTransfer>
-<feComposite operator="in" in2="effect1_texture_0_2311" in="coloredNoise1" result="noise1Clipped" />
+<feComposite operator="in" in2="effect1_texture_0_729" in="coloredNoise1" result="noise1Clipped" />
 <feFlood flood-color="rgba(255, 255, 255, 0.35)" result="color1Flood" />
 <feComposite operator="in" in2="noise1Clipped" in="color1Flood" result="color1" />
-<feMerge result="effect2_noise_0_2311">
-<feMergeNode in="effect1_texture_0_2311" />
+<feMerge result="effect2_noise_0_729">
+<feMergeNode in="effect1_texture_0_729" />
 <feMergeNode in="color1" />
 </feMerge>
 </filter>
-<linearGradient id="paint0_linear_0_2311" x1="328" y1="0" x2="328" y2="620" gradientUnits="userSpaceOnUse">
+<linearGradient id="paint0_linear_0_729" x1="328" y1="0" x2="328" y2="620" gradientUnits="userSpaceOnUse">
 <stop stop-color="white" stop-opacity="0.35"/>
 <stop offset="0.6" stop-color="white" stop-opacity="0"/>
 </linearGradient>
-<clipPath id="clip0_0_2311">
+<clipPath id="clip0_0_729">
 <rect width="656" height="620" rx="24" fill="white"/>
 </clipPath>
 </defs>

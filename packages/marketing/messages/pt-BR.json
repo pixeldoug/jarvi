@@ -219,7 +219,8 @@
       },
       "mobile": {
         "title": "Sua Jarvi em <br></br>dispositivos móveis",
-        "lead": "Capture o que importa, onde quer que você esteja. Tudo conectado, sempre em sincronia."
+        "lead": "Capture o que importa, onde quer que você esteja. Tudo conectado, sempre em sincronia.",
+        "appStore": "Baixar na App Store"
       },
       "plans": {
         "tag": "Preços",
@@ -418,8 +419,8 @@
       },
       "devices": {
         "ariaLabel": "A lista de tarefas da Jarvi no iPhone e o botão de falar no Apple Watch",
+        "userName": "Douglas",
         "screenTitle": "Tarefas",
-        "date": "domingo, 22 de novembro",
         "groups": {
           "overdue": "Vencidas",
           "today": "Hoje",
@@ -434,44 +435,16 @@
           "overdue": "Vencidas",
           "recurring": "Recorrentes"
         },
-        "categories": {
-          "work": "Trabalho",
-          "personal": "Pessoal",
-          "shopping": "Compras"
-        },
-        "repeatMonthly": "Todo mês",
+        "workList": "Trabalho",
         "tasks": {
-          "proposal": {
-            "title": "Enviar proposta para o cliente",
-            "when": "Hoje, 14:00"
-          },
-          "electricity": {
-            "title": "Pagar conta de luz",
-            "when": "Hoje"
-          },
-          "dentist": {
-            "title": "Ligar para o dentista",
-            "when": "Hoje, 17:30"
-          },
-          "planning": {
-            "title": "Reunião de planejamento com o time",
-            "when": "Amanhã, 09:00"
-          },
-          "gift": {
-            "title": "Comprar presente da Bia",
-            "when": "Amanhã"
-          },
-          "book": {
-            "title": "Ler o livro que a Ana indicou"
-          }
+          "proposal": "Enviar proposta para o cliente",
+          "electricity": "Pagar conta de luz",
+          "dentist": "Ligar para o dentista",
+          "planning": "Reunião de planejamento com o time",
+          "gift": "Comprar presente da Bia",
+          "book": "Ler o livro que a Ana indicou"
         },
-        "tabs": {
-          "tasks": "Tarefas",
-          "calendar": "Calendário",
-          "notes": "Notas",
-          "jarvi": "Jarvi",
-          "settings": "Ajustes"
-        },
+        "promptPlaceholder": "O que você tem em mente?",
         "voiceLabel": "Toque e fale",
         "watchToday": "Hoje",
         "watchUpcoming": "Próximas"
