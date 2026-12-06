@@ -192,6 +192,21 @@
   flex-shrink: 0;
 }
 
+/* The email sign-up is taller than the other steps: on a short window it
+   scrolls inside the panel instead of being cut off. */
+.stepContentScroll {
+  overflow-y: auto;
+}
+
+/* Same reason: on a short desktop window the panel gives the email sign-up
+   part of its top and bottom padding (the logo still clears the title). */
+@media (min-width: 769px) and (max-height: 820px) {
+  .panelAccount {
+    padding-top: 88px;
+    padding-bottom: 40px;
+  }
+}
+
 /* ============================================================================
    QUESTIONS
    ============================================================================ */
@@ -952,7 +967,7 @@
 }
 
 /* ============================================================================
-   ACCOUNT CREATION STEP (step 10)
+   ACCOUNT CREATION STEP (email sign-up, first step)
    ============================================================================ */
 
 .accountStep {
@@ -962,10 +977,19 @@
   gap: var(--sizes-6);
 }
 
-.credentialsFields {
+.accountForm {
   display: flex;
   flex-direction: column;
-  gap: var(--sizes-2);
+  gap: var(--sizes-4);
+  width: 100%;
+}
+
+.footerGroup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sizes-4);
+  width: 100%;
 }
 
 .dividerContainer {
@@ -1046,6 +1070,15 @@
     border-radius: 24px 24px 0 0;
     padding: 80px 24px 40px;
     justify-content: flex-start;
+  }
+
+  /* Keeps the whole email sign-up, WhatsApp link included, on one phone screen. */
+  .panelAccount {
+    padding-bottom: var(--sizes-6);
+  }
+
+  .accountStep {
+    gap: var(--sizes-4);
   }
 
   .preparingTitle {

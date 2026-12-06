@@ -1,6 +1,6 @@
-import { WhatsAppEntry } from '@/features/auth/whatsapp-entry';
+import { EmailEntry } from '@/features/auth/email-entry';
 
-/** "Criar conta": same WhatsApp code as sign-in, with sign-up copy. */
+/** "Criar conta": e-mail sign-up, with WhatsApp as the extra link. */
 export default function SignUpScreen() {
-  return <WhatsAppEntry mode="signUp" />;
+  return <EmailEntry mode="signUp" />;
 }

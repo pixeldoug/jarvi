@@ -31,7 +31,7 @@ const errors = {
     appleTokenInvalid: 'Token da Apple inválido.',
     appleEmailMissing: 'A Apple não enviou o e-mail da conta. Em Ajustes do iPhone, remova a Jarvi de "Entrar com a Apple" e tente de novo.',
     appleAuthFailed: 'Não foi possível entrar com a Apple. Tente de novo.',
-    registerFieldsRequired: 'Email, nome e senha são obrigatórios.',
+    registerFieldsRequired: 'Email e senha são obrigatórios.',
     userExists: 'Já existe uma conta com este email.',
     registrationFailed: 'Não foi possível criar a conta. Tente de novo.',
     emailAndPasswordRequired: 'Email e senha são obrigatórios',

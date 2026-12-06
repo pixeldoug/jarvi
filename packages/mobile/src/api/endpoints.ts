@@ -36,6 +36,13 @@ export const authApi = {
   google: (idToken: string) => api.post<AuthSession>('/api/auth/google', { idToken }),
   apple: (identityToken: string, fullName: string | null) =>
     api.post<AuthSession>('/api/auth/apple', { identityToken, fullName }),
+  /** Creates the account and e-mails a 6-digit code; the session only comes from `verifyEmailCode`. */
+  register: (email: string, password: string, name: string) =>
+    api.post<{ pendingVerification?: boolean; email?: string; message?: string }>('/api/auth/register', {
+      email,
+      password,
+      name,
+    }),
   verifyEmailCode: (email: string, code: string) =>
     api.post<AuthSession>('/api/auth/verify-email-otp', { email, code }),
   resendVerification: (email: string) => api.post<{ message?: string }>('/api/auth/resend-verification', { email }),

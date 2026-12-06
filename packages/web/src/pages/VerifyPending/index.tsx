@@ -113,7 +113,7 @@ export const VerifyPending: React.FC = () => {
   };
 
   const handleBackToLogin = () => {
-    navigate('/login/email');
+    navigate('/login');
   };
 
   return (

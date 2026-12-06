@@ -14,8 +14,13 @@ import { Text } from '@/ui/text';
 // `require` keeps typecheck working where Expo's generated asset types are absent (CI).
 const loginBackground: ImageSourcePropType = require('../../../assets/images/login-background.png');
 
-/** Where the sheet starts on a 874pt-tall phone; smaller phones get less sky. */
-const SHEET_TOP = 268;
+/**
+ * Where the sheet starts on a 874pt-tall phone; smaller phones get less sky.
+ * Low enough that the first screen (e-mail form, Apple, Google and the links
+ * to sign up and to WhatsApp) fits without scrolling.
+ */
+const SHEET_TOP = 160;
+const SHEET_TOP_RATIO = 0.18;
 /** Room for the submit button under a field. */
 const KEYBOARD_OFFSET = 96;
 /** Room for everything under the code boxes (message, "Abrir o WhatsApp", links). */
@@ -34,7 +39,7 @@ interface AuthBackdropProps {
 
 function useSheetTop() {
   const { height } = useWindowDimensions();
-  return Math.round(Math.min(SHEET_TOP, height * 0.3));
+  return Math.round(Math.min(SHEET_TOP, height * SHEET_TOP_RATIO));
 }
 
 /**
@@ -143,7 +148,7 @@ const styles = StyleSheet.create({
   sheet: {
     flexGrow: 1,
     gap: spacing.xl,
-    paddingTop: spacing.xxl + spacing.xl,
+    paddingTop: spacing.xxl + spacing.lg,
     paddingHorizontal: spacing.xl,
     borderTopLeftRadius: radius.sheet,
     borderTopRightRadius: radius.sheet,
