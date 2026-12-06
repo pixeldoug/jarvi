@@ -1,14 +1,12 @@
-import * as WebBrowser from 'expo-web-browser';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Image, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { APP_CATALOG, type AppEntry } from '@/features/apps/catalog';
-import { useAppConnections } from '@/features/apps/use-app-connections';
+import { useAppConnections, useOpenWebApps } from '@/features/apps/use-app-connections';
 import { usePromptBarSpace } from '@/features/navigation/prompt-bar';
 import { ScreenHeader } from '@/features/navigation/screen-header';
-import { WEB_APP_URL } from '@/lib/links';
 import { formatE164 } from '@/lib/phone';
 import { useTheme } from '@/theme/theme-provider';
 import { radius, spacing } from '@/theme/tokens';
@@ -16,9 +14,6 @@ import { useMenu, type ViewInstance } from '@/ui/dropdown-menu';
 import { DotsThreeVerticalIcon, GearIcon, PlugsIcon } from '@/ui/icons';
 import { ListCard, ListCardIcon, ListCardLogo, ListCardText } from '@/ui/list-card';
 import { Text } from '@/ui/text';
-
-/** Connecting and managing an app happens on the web for now; the app shows what is connected. */
-const openWebApps = () => void WebBrowser.openBrowserAsync(`${WEB_APP_URL}/apps`);
 
 export default function AppsScreen() {
   const { colors } = useTheme();
@@ -77,6 +72,7 @@ function AppCard({ app, connected, phone }: { app: AppEntry; connected: boolean;
   const { colors } = useTheme();
   const { t } = useTranslation(['apps', 'common']);
   const showMenu = useMenu();
+  const openWebApps = useOpenWebApps();
   const menuButton = useRef<ViewInstance>(null);
   const name = t(`catalog.${app.id}.name`);
   const description = phone ? t('list.connectedTo', { phone: formatE164(phone) }) : t(`catalog.${app.id}.description`);

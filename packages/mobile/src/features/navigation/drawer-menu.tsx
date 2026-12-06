@@ -46,7 +46,8 @@ export function DrawerMenu() {
   const { open: openChat, openingId } = useOpenChat();
 
   const onTasks = pathname === '/';
-  const recentChats = (chats.data ?? []).filter((conversation) => conversation.mode === 'general').slice(0, RECENT_CHATS);
+  // Task and note conversations too: this list is the only way back to them.
+  const recentChats = (chats.data ?? []).slice(0, RECENT_CHATS);
   const footerBottom = Math.max(insets.bottom, spacing.lg) + spacing.xs;
 
   const showTasks = (next: typeof view) => {

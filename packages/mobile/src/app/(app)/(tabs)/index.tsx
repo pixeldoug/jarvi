@@ -29,6 +29,7 @@ import {
   DotsThreeIcon,
   FunnelSimpleIcon,
   PencilSimpleIcon,
+  PlusIcon,
   SparkleIcon,
   TrashIcon,
 } from '@/ui/icons';
@@ -106,6 +107,12 @@ export default function TasksScreen() {
 
   const showOptions = () =>
     showMenu(optionsButton, [
+      {
+        key: 'newTask',
+        label: t('options.newTask'),
+        icon: (color, size) => <PlusIcon size={size} color={color} />,
+        onPress: () => router.push('/nova-tarefa'),
+      },
       ...(collapsible
         ? [
             allCollapsed

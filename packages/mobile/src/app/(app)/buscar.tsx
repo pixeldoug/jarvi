@@ -76,7 +76,7 @@ export default function SearchScreen() {
           key: 'chats' as const,
           icon: <ChatCircleIcon size={ICON_SIZE} color={colors.contentSecondary} />,
           data: (chats.data ?? [])
-            .filter((conversation) => conversation.mode === 'general' && matches(conversation.title))
+            .filter((conversation) => matches(conversation.title))
             .slice(0, LIMIT)
             .map((conversation) => ({
               id: conversation.id,

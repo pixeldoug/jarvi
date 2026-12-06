@@ -4,11 +4,11 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { errorMessage } from '@/api/client';
-import { chatsApi } from '@/api/endpoints';
+import { chatsApi, type ChatConversation } from '@/api/endpoints';
 import { useToast } from '@/ui/toast';
 import { useChat } from './chat-provider';
 import { restoreChatMessages } from './stream-events';
-import { chatsQueryKey } from './use-chat-session';
+import { chatsQueryKey, type ChatSessionOptions } from './use-chat-session';
 
 /** The recorded conversations, newest first (Chats history). */
 export function useChats() {
@@ -16,11 +16,23 @@ export function useChats() {
 }
 
 /**
- * Opens a recorded conversation in the Jarvi chat. It is fetched fresh each
- * time: the chat is built from it once, so a cached copy missing the latest
- * turns must not be used. `openingId` is the conversation being loaded.
+ * What a recorded conversation was about, so its next turns keep the same task
+ * or note (as the web Chats page does). A conversation whose task or note is
+ * gone continues as a general one.
  */
-/** `open` resolves to whether the conversation opened. */
+function contextOf(conversation: ChatConversation): ChatSessionOptions {
+  if (conversation.mode === 'task' && conversation.task_id) return { mode: 'task', taskId: conversation.task_id };
+  if (conversation.mode === 'note' && conversation.note_id) return { mode: 'note', noteId: conversation.note_id };
+  return { mode: 'general' };
+}
+
+/**
+ * Opens a recorded conversation in the Jarvi chat, whatever it was about
+ * (general, a task or a note). It is fetched fresh each time: the chat is
+ * built from it once, so a cached copy missing the latest turns must not be
+ * used. `openingId` is the conversation being loaded; `open` resolves to
+ * whether the conversation opened.
+ */
 export function useOpenChat(): { open: (id: string) => Promise<boolean>; openingId: string | null } {
   const { t } = useTranslation('chat');
   const chat = useChat();
@@ -38,7 +50,7 @@ export function useOpenChat(): { open: (id: string) => Promise<boolean>; opening
         staleTime: 0,
         gcTime: 0,
       });
-      chat.open(conversation.id, restoreChatMessages(conversation.messages));
+      chat.open(conversation.id, restoreChatMessages(conversation.messages), contextOf(conversation));
       router.push('/jarvi');
       return true;
     } catch (error) {

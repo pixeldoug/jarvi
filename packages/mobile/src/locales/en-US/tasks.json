@@ -6,6 +6,7 @@
   },
   "options": {
     "label": "More options",
+    "newTask": "New task",
     "collapseAll": "Collapse all",
     "expandAll": "Expand all",
     "filter": "Filter"

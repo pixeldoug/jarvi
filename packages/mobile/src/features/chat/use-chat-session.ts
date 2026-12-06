@@ -26,8 +26,12 @@ export interface ChatSession {
   stop: () => void;
   /** Starts a new conversation. A `send` right after it goes into the new one. */
   reset: () => void;
-  /** Shows a recorded conversation (Chats history); the next turns continue it. */
-  open: (conversationId: string, messages: ChatMessageData[]) => void;
+  /**
+   * Shows a recorded conversation (Chats history); the next turns continue it.
+   * `context` is what the conversation was about (its task or note): the next
+   * turns keep it until `reset` or `seed`. Without it, the session's own applies.
+   */
+  open: (conversationId: string, messages: ChatMessageData[], context?: ChatSessionOptions) => void;
   /** Replaces the conversation, e.g. with the onboarding follow-up. */
   seed: (messages: ChatMessageData[]) => void;
 }
@@ -95,21 +99,28 @@ export function useChatSession(options: ChatSessionOptions, initialMessages: Cha
   const [status, setStatus] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const conversationIdRef = useRef<string | null>(null);
+  // The context of a reopened conversation; null means this session's own (`options`).
+  const contextRef = useRef<ChatSessionOptions | null>(null);
   // `send` builds the history from the latest committed messages.
   const messagesRef = useRef(messages);
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
 
-  const mode = options.mode;
-  const noteId = options.mode === 'note' ? options.noteId : undefined;
-  const taskId = options.mode === 'task' ? options.taskId : undefined;
+  const ownMode = options.mode;
+  const ownNoteId = options.mode === 'note' ? options.noteId : undefined;
+  const ownTaskId = options.mode === 'task' ? options.taskId : undefined;
 
   const send = useCallback(
     async (text: string) => {
       const trimmed = text.trim();
       const token = getSessionToken();
       if (!token || !trimmed || abortRef.current) return;
+
+      const context = contextRef.current;
+      const mode = context ? context.mode : ownMode;
+      const noteId = context ? (context.mode === 'note' ? context.noteId : undefined) : ownNoteId;
+      const taskId = context ? (context.mode === 'task' ? context.taskId : undefined) : ownTaskId;
 
       const previous = messagesRef.current;
       const userMessage: ChatMessageData = { id: nextId(), role: 'user', content: trimmed };
@@ -223,7 +234,7 @@ export function useChatSession(options: ChatSessionOptions, initialMessages: Cha
         if (touched.has('lists')) void queryClient.invalidateQueries({ queryKey: queryKeys.lists });
       }
     },
-    [queryClient, mode, noteId, taskId],
+    [queryClient, ownMode, ownNoteId, ownTaskId],
   );
 
   const stop = useCallback(() => abortRef.current?.abort(), []);
@@ -232,21 +243,26 @@ export function useChatSession(options: ChatSessionOptions, initialMessages: Cha
   useEffect(() => () => abortRef.current?.abort(), []);
 
   /** Drops the turn in flight and swaps the conversation at once, so a `send` can follow in the same tick. */
-  const replace = useCallback((conversationId: string | null, next: ChatMessageData[]) => {
-    abortRef.current?.abort();
-    abortRef.current = null;
-    conversationIdRef.current = conversationId;
-    messagesRef.current = next;
-    setMessages(next);
-    setIsStreaming(false);
-    setIsWaiting(false);
-    setStatus(null);
-  }, []);
+  const replace = useCallback(
+    (conversationId: string | null, next: ChatMessageData[], context: ChatSessionOptions | null = null) => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      conversationIdRef.current = conversationId;
+      contextRef.current = context;
+      messagesRef.current = next;
+      setMessages(next);
+      setIsStreaming(false);
+      setIsWaiting(false);
+      setStatus(null);
+    },
+    [],
+  );
 
   const reset = useCallback(() => replace(null, []), [replace]);
   const seed = useCallback((seeded: ChatMessageData[]) => replace(null, seeded), [replace]);
   const open = useCallback(
-    (conversationId: string, stored: ChatMessageData[]) => replace(conversationId, stored),
+    (conversationId: string, stored: ChatMessageData[], context?: ChatSessionOptions) =>
+      replace(conversationId, stored, context ?? null),
     [replace],
   );
 
