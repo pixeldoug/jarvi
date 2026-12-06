@@ -32,14 +32,16 @@ Severidade: **P0** não cria conta / não entra / dados de outra pessoa · **P1*
 
 ## Mapa do fluxo
 
-Duas formas de nascer conta:
+Três formas de nascer conta, todas em `/criar-conta`:
 
-1. **WhatsApp (caminho principal)** — `/criar-conta` ou `/login`  
-   Número → OTP → entrevista → “Preparando…” → home com chat e tarefas.
-2. **Google** — `/login/email` → “Entrar com Google”  
-   Conta nova **pula o WhatsApp** e cai direto na entrevista.
+1. **Email (caminho principal)** — email + senha → código de 6 dígitos em `/verify-pending` → entrevista → “Preparando…” → home com chat e tarefas.  
+   O formulário não pede nome: a conta nasce com o nome provisório e a primeira pergunta da entrevista pede o nome.
+2. **Google** — “Criar com Google” (ou “Entrar com Google” em `/login`)  
+   Conta nova cai direto na entrevista.
+3. **WhatsApp** — link “Criar conta com WhatsApp” abaixo do formulário de email  
+   Número → OTP → entrevista. O link “Criar conta com email” volta ao formulário.
 
-Não existe formulário de e-mail + senha para criar conta. Em `/login/email`, “Criar conta” abre o WhatsApp.
+Login: `/login` é email + senha (e Google); `/login/whatsapp` é o login por WhatsApp. `/login/email` é o endereço antigo e redireciona para `/login`.
 
 Quem está logado **sem** onboarding concluído é mandado para `/criar-conta`.  
 Quem **já concluiu** e ainda tem o seed do chat (ou já consumiu nesta sessão) e abre `/criar-conta` vai para a home.

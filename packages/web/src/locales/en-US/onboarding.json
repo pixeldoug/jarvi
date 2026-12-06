@@ -49,9 +49,22 @@
     "sessionExpired": "Your session expired. Reload the page.",
     "completeFailed": "We couldn't finish that right now."
   },
-  "whatsapp": {
+  "account": {
+    "title": "Create your account",
+    "withGoogle": "Sign up with Google",
+    "orContinueWith": "Or continue with",
+    "passwordLabel": "Password",
+    "passwordPlaceholder": "At least 8 characters",
+    "submit": "Sign up",
     "haveAccount": "Already have an account?",
-    "signIn": "Log in"
+    "signIn": "Log in",
+    "withWhatsapp": "Sign up with WhatsApp",
+    "withEmail": "Sign up with email",
+    "errors": {
+      "invalidEmail": "Enter a valid email.",
+      "weakPassword": "Choose a stronger password.",
+      "createFailed": "We couldn't create your account right now."
+    }
   },
   "ideas": {
     "toggle": "Need ideas?",

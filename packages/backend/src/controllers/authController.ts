@@ -25,6 +25,7 @@ import { getRequestLocale, peekUserLocale } from '../middleware/locale';
 import { sendError } from '../i18n/http';
 import { AppleTokenError, verifyAppleIdentityToken } from '../services/appleAuth';
 import { t } from '../i18n';
+import { WHATSAPP_PLACEHOLDER_NAME } from '../utils/placeholderName';
 
 /**
  * Language stored on a new account: the locale the client detected and sent
@@ -647,7 +648,7 @@ export const register = async (
   res: Response
 ): Promise<void> => {
   try {
-    const { email, name, password, fbc, fbp, eventId, eventSourceUrl } = req.body as {
+    const { email, name: rawName, password, fbc, fbp, eventId, eventSourceUrl } = req.body as {
       email?: string;
       name?: string;
       password?: string;
@@ -657,10 +658,17 @@ export const register = async (
       eventSourceUrl?: string;
     };
 
-    if (!email || !name || !password) {
+    if (!email || !password) {
       sendError(res, req, 400, 'FIELDS_REQUIRED', 'errors.auth.registerFieldsRequired');
       return;
     }
+
+    // The web sign-up asks only for email and password; the name comes in the
+    // onboarding. Until then the account carries the same placeholder a
+    // WhatsApp sign-up does.
+    const givenName = typeof rawName === 'string' ? rawName.trim() : '';
+    const hasName = Boolean(givenName) && givenName !== WHATSAPP_PLACEHOLDER_NAME;
+    const name = hasName ? givenName : WHATSAPP_PLACEHOLDER_NAME;
 
     const normalizedEmail = normalizeEmail(email);
     const metaFbc = fbc || null;
@@ -669,7 +677,12 @@ export const register = async (
     const newUserLocale = signupLocale(req);
 
     // Validate password strength
-    const passwordValidation = validatePasswordStrength(password, [normalizedEmail, name], 2, req.locale);
+    const passwordValidation = validatePasswordStrength(
+      password,
+      hasName ? [normalizedEmail, name] : [normalizedEmail],
+      2,
+      req.locale,
+    );
     if (!passwordValidation.isValid) {
       res.status(400).json({ 
         error: passwordValidation.message,
@@ -747,7 +760,7 @@ export const register = async (
 
     // Notifica o time no Slack que uma nova conta foi criada (best-effort).
     void notifyNewAccountCreated(normalizedEmail, newUser.id, {
-      name,
+      name: hasName ? name : null,
       oppref: clickIds.oppref || null,
     });
 
@@ -755,7 +768,7 @@ export const register = async (
     // navegador estiver bloqueado (ad blocker) ou não carregar.
     identifyServer(normalizedEmail, {
       email: normalizedEmail,
-      name,
+      ...(hasName ? { name } : {}),
       user_id: newUser.id,
       subscription_status: 'trialing',
     });
@@ -777,7 +790,7 @@ export const register = async (
         userData: {
           email: normalizedEmail,
           externalId: userId,
-          firstName: firstNameOf(name),
+          firstName: hasName ? firstNameOf(name) : undefined,
           clientIpAddress: getClientIp(req.ip, req.headers['x-forwarded-for']),
           clientUserAgent: req.headers['user-agent'] || undefined,
           fbc: metaFbc ?? undefined,

@@ -74,7 +74,7 @@ export const ResetPassword: React.FC = () => {
   };
 
   const handleGoToLogin = () => {
-    navigate('/login/email');
+    navigate('/login');
   };
 
   if (success) {

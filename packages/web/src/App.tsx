@@ -18,7 +18,7 @@ import { ToastProvider } from './components/ui';
 import { Loading } from './components/ui/Loading';
 import { Layout } from './components/layout';
 import { Login } from './pages/Login';
-import { EmailLogin } from './pages/Login/EmailLogin';
+import { WhatsAppLogin } from './pages/Login/WhatsAppLogin';
 import { OAuthConsentPage } from './pages/OAuthConsent';
 import { UpgradeDialog } from './components/features/subscription/UpgradeDialog/UpgradeDialog';
 
@@ -70,7 +70,12 @@ function AppSwitch() {
     <Routes location={location}>
       {/* Public routes */}
       <Route path="/login" element={<Login />} />
-      <Route path="/login/email" element={<EmailLogin />} />
+      <Route path="/login/whatsapp" element={<WhatsAppLogin />} />
+      {/* Old address of the email login, kept for saved links. */}
+      <Route
+        path="/login/email"
+        element={<Navigate to={{ pathname: '/login', search: location.search }} replace />}
+      />
       <Route path="/oauth/consent" element={<OAuthConsentPage />} />
       <Route
         path="/criar-conta"

@@ -7,10 +7,23 @@ export interface BugBashSection {
 
 export const BUG_BASH_CRIAR_CONTA: BugBashSection[] = [
   {
+    id: 'happy-email',
+    title: 'Conta nova por email (`/criar-conta`)',
+    items: [
+      { id: 'm-form', text: 'Abre “Crie sua conta”: Criar com Google, email, senha e “Criar conta”' },
+      { id: 'm-links', text: 'Abaixo do botão: “Já tem uma conta? Entrar” (→ /login) e “Criar conta com WhatsApp”' },
+      { id: 'm-weak', text: 'Email inválido ou senha fraca mostram erro e não criam a conta' },
+      { id: 'm-otp', text: 'Conta criada → /verify-pending; o código de 6 dígitos do email entra sozinho ao completar' },
+      { id: 'm-interview', text: 'Depois do código cai na entrevista, na pergunta do nome, com o campo vazio' },
+      { id: 'm-exists', text: 'Email já cadastrado mostra o erro do servidor (não cria conta duplicada)' },
+    ],
+  },
+  {
     id: 'happy-a',
-    title: 'A. Conta nova pelo WhatsApp (`/criar-conta`)',
+    title: 'A. Conta nova pelo WhatsApp (`/criar-conta` → “Criar conta com WhatsApp”)',
     items: [
       { id: 'a-phone-ui', text: 'Abre “Digite seu whatsapp”, país 🇧🇷 e placeholder (11) 99000-9900' },
+      { id: 'a-back-email', text: 'Link “Criar conta com email” volta ao formulário de email' },
       { id: 'a-footer-login', text: 'Footer “Já tem uma conta? Entrar” vai para /login' },
       { id: 'a-send-code', text: 'Número BR válido → “Continuar” envia código' },
       { id: 'a-confirm-edit', text: 'Tela “Confirme seu WhatsApp” mostra o número + “Editar”' },
@@ -25,7 +38,7 @@ export const BUG_BASH_CRIAR_CONTA: BugBashSection[] = [
   },
   {
     id: 'happy-b',
-    title: 'B. Conta nova pelo Google (`/login/email`)',
+    title: 'B. Conta nova pelo Google (`/criar-conta` ou `/login`)',
     items: [
       { id: 'b-skip-wa', text: 'Google cria sessão e não pede WhatsApp' },
       { id: 'b-stepper', text: 'Stepper tem 5 pontos (sem etapa WhatsApp)' },
@@ -60,10 +73,10 @@ export const BUG_BASH_CRIAR_CONTA: BugBashSection[] = [
     id: 'entries',
     title: 'Entradas e contas existentes',
     items: [
-      { id: 'e-new-wa', text: '/login + WhatsApp novo → entrevista (não a home vazia)' },
-      { id: 'e-done-wa', text: '/login + WhatsApp já onboardado → home, sem entrevista' },
-      { id: 'e-mid-wa', text: '/login + WhatsApp existente sem onboarding → entrevista, sem OTP de novo no meio' },
-      { id: 'e-done-google', text: 'Google já onboardado em /login/email → home (sem flash longo de / e volta)' },
+      { id: 'e-new-wa', text: '/login/whatsapp + WhatsApp novo → entrevista (não a home vazia)' },
+      { id: 'e-done-wa', text: '/login/whatsapp + WhatsApp já onboardado → home, sem entrevista' },
+      { id: 'e-mid-wa', text: '/login/whatsapp + WhatsApp existente sem onboarding → entrevista, sem OTP de novo no meio' },
+      { id: 'e-done-google', text: 'Google já onboardado em /login → home (sem flash longo de / e volta)' },
       { id: 'e-logged-out', text: 'Sem sessão, abrir / ou /settings → /login' },
       { id: 'e-incomplete', text: 'Logado sem onboarding, abrir / → /criar-conta' },
     ],

@@ -27,7 +27,7 @@ const errors = {
     appleTokenInvalid: 'Invalid Apple identity token.',
     appleEmailMissing: "Apple didn't send your account's email. In the iPhone's Settings, remove Jarvi from Sign in with Apple and try again.",
     appleAuthFailed: "We couldn't sign you in with Apple. Please try again.",
-    registerFieldsRequired: 'Email, name, and password are required.',
+    registerFieldsRequired: 'Email and password are required.',
     userExists: 'An account with this email already exists.',
     registrationFailed: "We couldn't create your account. Please try again.",
     emailAndPasswordRequired: 'Email and password are required.',

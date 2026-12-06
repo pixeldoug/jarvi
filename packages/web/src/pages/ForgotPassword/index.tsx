@@ -50,7 +50,7 @@ export const ForgotPassword: React.FC = () => {
   };
 
   const handleBackToLogin = () => {
-    navigate('/login/email');
+    navigate('/login');
   };
 
   const handleResend = async () => {
