@@ -219,7 +219,8 @@
       },
       "mobile": {
         "title": "Your Jarvi on <br></br>your phone and watch",
-        "lead": "Capture what matters, wherever you are. Everything connected, always in sync."
+        "lead": "Capture what matters, wherever you are. Everything connected, always in sync.",
+        "appStore": "Download on the App Store"
       },
       "plans": {
         "tag": "Pricing",
@@ -418,8 +419,8 @@
       },
       "devices": {
         "ariaLabel": "Jarvi's task list on an iPhone and the talk button on an Apple Watch",
+        "userName": "Douglas",
         "screenTitle": "Tasks",
-        "date": "Sunday, November 22",
         "groups": {
           "overdue": "Overdue",
           "today": "Today",
@@ -434,44 +435,16 @@
           "overdue": "Overdue",
           "recurring": "Recurring"
         },
-        "categories": {
-          "work": "Work",
-          "personal": "Personal",
-          "shopping": "Shopping"
-        },
-        "repeatMonthly": "Every month",
+        "workList": "Work",
         "tasks": {
-          "proposal": {
-            "title": "Send the proposal to the client",
-            "when": "Today, 2:00 PM"
-          },
-          "electricity": {
-            "title": "Pay the electric bill",
-            "when": "Today"
-          },
-          "dentist": {
-            "title": "Call the dentist",
-            "when": "Today, 5:30 PM"
-          },
-          "planning": {
-            "title": "Planning meeting with the team",
-            "when": "Tomorrow, 9:00 AM"
-          },
-          "gift": {
-            "title": "Buy a gift for Bia",
-            "when": "Tomorrow"
-          },
-          "book": {
-            "title": "Read the book Ana recommended"
-          }
+          "proposal": "Send the proposal to the client",
+          "electricity": "Pay the electric bill",
+          "dentist": "Call the dentist",
+          "planning": "Planning meeting with the team",
+          "gift": "Buy a gift for Bia",
+          "book": "Read the book Ana recommended"
         },
-        "tabs": {
-          "tasks": "Tasks",
-          "calendar": "Calendar",
-          "notes": "Notes",
-          "jarvi": "Jarvi",
-          "settings": "Settings"
-        },
+        "promptPlaceholder": "What's on your mind?",
         "voiceLabel": "Tap to speak",
         "watchToday": "Today",
         "watchUpcoming": "Upcoming"

@@ -22,7 +22,7 @@ import { NoteWindow } from './NoteWindow';
 import { DeviceArt } from './DeviceArt';
 import { APP_URL } from '../../lib/appLinks';
 import { CtaFooter, SiteNav, pageClassName, useAttributedLinks } from './SiteChrome';
-import { APP_STORE_URL, PLAY_STORE_URL } from '../../lib/storeLinks';
+import { APP_STORE_URL } from '../../lib/storeLinks';
 import { PRICES, currencyForLocale, formatMoney } from './precos/pricingData';
 
 const A = '/assets/v2';
@@ -103,9 +103,8 @@ export default function HomeV2({
   const prices = PRICES[currency];
   const money = (amount: number) => formatMoney(amount, currency, locale);
 
-  // Without store links yet, the store buttons open the web app sign-up.
+  // Without a store link yet, the store button opens the web app sign-up.
   const appStoreHref = APP_STORE_URL || signupHref;
-  const playStoreHref = PLAY_STORE_URL || signupHref;
 
   return (
     <main className={pageClassName}>
@@ -259,7 +258,10 @@ export default function HomeV2({
               </h2>
               <p className={styles.leadInk}>{t('home.mobile.lead')}</p>
             </div>
-            <StoreButtons appStoreHref={appStoreHref} playStoreHref={playStoreHref} />
+            <a href={appStoreHref} className={`${styles.darkButton} ${styles.storeButton}`}>
+              <img src={`${A}/icon-apple.svg`} alt="" width={20} height={20} />
+              {t('home.mobile.appStore')}
+            </a>
           </div>
         </section>
 
@@ -318,21 +320,6 @@ export default function HomeV2({
 
       <CtaFooter signupHref={signupHref} goAttributed={goAttributed} />
     </main>
-  );
-}
-
-function StoreButtons({ appStoreHref, playStoreHref }: { appStoreHref: string; playStoreHref: string }) {
-  return (
-    <div className={styles.storeButtons}>
-      <a href={appStoreHref} className={styles.darkButton}>
-        <img src={`${A}/icon-apple.svg`} alt="" width={20} height={20} />
-        App Store
-      </a>
-      <a href={playStoreHref} className={styles.darkButton}>
-        <img src={`${A}/icon-google-play.svg`} alt="" width={20} height={20} />
-        Google Play
-      </a>
-    </div>
   );
 }
 
