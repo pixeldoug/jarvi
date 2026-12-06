@@ -3,6 +3,7 @@ import type { CatalogShape } from '../../types';
 
 const emails = {
   greeting: 'Hi, {{name}}!',
+  greetingNoName: 'Hi!',
   linkFallback: "If the button doesn't work, copy and paste this link into your browser:",
   verification: {
     subject: 'Verify your email - Jarvi',
@@ -10,6 +11,7 @@ const emails = {
     preheader: 'Your Jarvi verification code',
     heading: 'Confirm your account',
     intro: 'Hi, {{name}}! To start using the app, confirm your email with the code below.',
+    introNoName: 'Hi! To start using the app, confirm your email with the code below.',
     expiry:
       "This code expires in 24 hours. If you didn't create a Jarvi account, you can ignore this email.",
   },

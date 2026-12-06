@@ -10,6 +10,7 @@ import {
   type TranslationKey,
   type TranslationVars,
 } from '../i18n';
+import { WHATSAPP_PLACEHOLDER_NAME } from '../utils/placeholderName';
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
@@ -173,13 +174,34 @@ function renderLinkFallback(locale: Locale, url: string): string {
     </p>`;
 }
 
+/**
+ * The account's name, HTML-escaped (it comes from user input). Empty when the
+ * account has no name yet: an email sign-up is created with the placeholder
+ * and only gets its name in the onboarding, after this e-mail goes out.
+ */
+const safeAccountName = (name: string | null | undefined): string => {
+  const trimmed = (name || '').trim();
+  return trimmed === WHATSAPP_PLACEHOLDER_NAME ? '' : escapeHtml(trimmed);
+};
+
+const renderGreeting = (locale: Locale, safeName: string): string =>
+  renderTitle(
+    safeName
+      ? renderText(locale, 'emails.greeting', { name: safeName })
+      : renderText(locale, 'emails.greetingNoName'),
+  );
+
 const getVerificationEmailHtml = (locale: Locale, name: string, otpCode: string): string => {
-  const safeName = escapeHtml(name || ''); // name comes from user input
+  const safeName = safeAccountName(name); // name comes from user input
   const safeOtp = escapeHtml(otpCode);
 
   const contentHtml = `
     ${renderTitle(renderText(locale, 'emails.verification.heading'))}
-    ${renderParagraph(renderText(locale, 'emails.verification.intro', { name: safeName }))}
+    ${renderParagraph(
+      safeName
+        ? renderText(locale, 'emails.verification.intro', { name: safeName })
+        : renderText(locale, 'emails.verification.introNoName'),
+    )}
 
     <div style="text-align:center; margin:24px 0;">
       <div style="display:inline-block; padding:24px 40px; border-radius:16px; border:1px solid ${COLORS.border}; background:${COLORS.bg}; box-shadow:0px 1px 2px 0px rgba(9,9,11,0.05);">
@@ -201,10 +223,10 @@ const getVerificationEmailHtml = (locale: Locale, name: string, otpCode: string)
 };
 
 const getPasswordResetEmailHtml = (locale: Locale, name: string, resetUrl: string): string => {
-  const safeName = escapeHtml(name || '');
+  const safeName = safeAccountName(name);
 
   const contentHtml = `
-    ${renderTitle(renderText(locale, 'emails.greeting', { name: safeName }))}
+    ${renderGreeting(locale, safeName)}
     ${renderParagraph(renderText(locale, 'emails.passwordReset.body'))}
     <div style="margin:22px 0 18px; text-align:center;">
       ${renderPrimaryButton(t(locale, 'emails.passwordReset.button'), resetUrl)}
@@ -228,11 +250,11 @@ const getEmailChangeConfirmationHtml = (
   newEmail: string,
   verificationUrl: string,
 ): string => {
-  const safeName = escapeHtml(name || '');
+  const safeName = safeAccountName(name);
   const safeNewEmail = escapeHtml(newEmail);
 
   const contentHtml = `
-    ${renderTitle(renderText(locale, 'emails.greeting', { name: safeName }))}
+    ${renderGreeting(locale, safeName)}
     ${renderParagraph(renderText(locale, 'emails.emailChange.body', { email: safeNewEmail }))}
     <div style="margin:22px 0 18px; text-align:center;">
       ${renderPrimaryButton(t(locale, 'emails.emailChange.button'), verificationUrl)}
@@ -251,10 +273,10 @@ const getEmailChangeConfirmationHtml = (
 };
 
 const getGoogleAccountNoticeEmailHtml = (locale: Locale, name: string, loginUrl: string): string => {
-  const safeName = escapeHtml(name || '');
+  const safeName = safeAccountName(name);
 
   const contentHtml = `
-    ${renderTitle(renderText(locale, 'emails.greeting', { name: safeName }))}
+    ${renderGreeting(locale, safeName)}
     ${renderParagraph(renderText(locale, 'emails.googleAccount.body'))}
     ${renderParagraph(renderText(locale, 'emails.googleAccount.instructions'))}
     <div style="margin:22px 0 18px; text-align:center;">

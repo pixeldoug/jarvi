@@ -902,17 +902,11 @@ a.localeOption:focus-visible {
 
 /* ── Lojas ──────────────────────────────────────────── */
 
-.storeButtons {
-  display: flex;
+/* Figma 391:28501: one App Store button, as wide as its label. */
+.storeButton {
+  align-self: flex-start;
   gap: 8px;
-  width: 100%;
-}
-
-.storeButtons .darkButton {
-  flex: 1 0 0;
-  gap: 8px;
-  min-width: 0;
-  padding: 0 12px;
+  padding: 0 32px;
   font-size: 14px;
 }
 
@@ -1056,8 +1050,8 @@ a.localeOption:focus-visible {
   border-radius: 4px;
 }
 
-/* 48px between the text and the store buttons. */
-.splitText > .storeButtons {
+/* 48px between the text and the store button. */
+.splitText > .storeButton {
   margin-top: 24px;
 }
 

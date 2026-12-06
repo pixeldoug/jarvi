@@ -5,13 +5,15 @@ import type { FormEvent as ReactFormEvent, KeyboardEvent as ReactKeyboardEvent }
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CaretDown, Check, Plus, X } from '@phosphor-icons/react';
 import posthog from 'posthog-js';
+import zxcvbn from 'zxcvbn';
 import { Trans, useTranslation } from 'react-i18next';
 import type { Locale } from '@jarvi/shared';
 import { useAuth } from '../../contexts/AuthContext';
-import { Button, Logo } from '../../components/ui';
+import { Button, Divider, Input, Logo, PasswordInput } from '../../components/ui';
+import { GoogleLogin } from '../../components/features/auth';
 import { WhatsAppPhoneAuth } from '../../components/features/auth/WhatsAppPhoneAuth';
 import { useForceTheme } from '../../hooks/useForceTheme';
-import { trackPixel } from '../../lib/metaPixel';
+import { trackPixel, getFbCookies, generateEventId } from '../../lib/metaPixel';
 import { captureProductEvent } from '../../lib/productAnalytics';
 import { attributionForLead } from '../../lib/attribution';
 import { formatList, getCurrentLocale, i18n, useLocale } from '../../i18n';
@@ -46,7 +48,8 @@ import styles from './CriarConta.module.css';
 // TYPES
 // ============================================================================
 
-type StepId = 'whatsapp' | 'interview';
+/** `email` and `whatsapp` are the two ways to create the account; email is the default. */
+type StepId = 'email' | 'whatsapp' | 'interview';
 type InterviewTurn = 'name' | 'tracking' | 'pain' | 'open' | 'first_tasks';
 type SelectionField = 'trackingMethods' | 'painPoints';
 const SHOW_FIRST_TASK_IDEAS = true;
@@ -104,7 +107,9 @@ const INTERVIEW_PROMPT_KEYS = {
 
 
 const INTERVIEW_TURNS: InterviewTurn[] = ['name', 'tracking', 'pain', 'open', 'first_tasks'];
-const FLOW_STEPS = ['whatsapp', ...INTERVIEW_TURNS] as const;
+const FLOW_STEPS = ['account', ...INTERVIEW_TURNS] as const;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MIN_PASSWORD_STRENGTH = 2;
 
 function startsAtInterview(user: {
   authProvider?: 'email' | 'google' | 'apple' | 'whatsapp';
@@ -351,15 +356,18 @@ export function CriarConta() {
   const isPreparingPreview = previewKind === 'preparing' || previewKind === 'preparing-page';
   const previewPace = getPreparingPreviewPace(searchParams.get('pace'));
   const queryClient = useQueryClient();
-  const { user, token, isLoading: authLoading, updateUser } = useAuth();
+  const { user, token, isLoading: authLoading, updateUser, register } = useAuth();
 
   const formRef = useRef<HTMLFormElement | null>(null);
   const resumeAppliedRef = useRef(false);
   const reconstructAttemptedRef = useRef(false);
   const completeOnboardingRef = useRef<() => Promise<void>>(async () => undefined);
 
-  const [step, setStep] = useState<StepId>('whatsapp');
-  const [includeWhatsappStep, setIncludeWhatsappStep] = useState(true);
+  const [step, setStep] = useState<StepId>('email');
+  const [includeAccountStep, setIncludeAccountStep] = useState(true);
+  const [accountPassword, setAccountPassword] = useState('');
+  const [accountError, setAccountError] = useState<string | null>(null);
+  const [isCreatingAccount, setIsCreatingAccount] = useState(false);
   const [interviewTurn, setInterviewTurn] = useState<InterviewTurn>('name');
   const [formData, setFormData] = useState<OnboardingFormData>(INITIAL_DATA);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -428,11 +436,11 @@ export function CriarConta() {
         : { ...prev, name: user.name, email: user.email || '' },
     );
     if (startsAtInterview(user)) {
-      setIncludeWhatsappStep(false);
+      setIncludeAccountStep(false);
       setInterviewTurn('name');
       setStep('interview');
     } else {
-      setIncludeWhatsappStep(true);
+      setIncludeAccountStep(true);
       setStep('whatsapp');
     }
   }, [authLoading, user, token, navigate, preparingStatus, isExiting, isPreparingPreview]);
@@ -559,6 +567,55 @@ export function CriarConta() {
     }
     setInterviewTurn('name');
     setStep('interview');
+  };
+
+  const handleCreateAccount = async (e: ReactFormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (isCreatingAccount) return;
+    const email = formData.email.trim().toLowerCase();
+    if (!EMAIL_REGEX.test(email)) {
+      setAccountError(t('account.errors.invalidEmail'));
+      return;
+    }
+    // Scored here, not read from the field's strength callback: that one
+    // arrives a render late, so Enter right after an autofill would be refused.
+    if (zxcvbn(accountPassword, [email]).score < MIN_PASSWORD_STRENGTH) {
+      setAccountError(t('account.errors.weakPassword'));
+      return;
+    }
+    setAccountError(null);
+    setIsCreatingAccount(true);
+    try {
+      const { fbc, fbp } = getFbCookies();
+      const eventId = generateEventId();
+      // Browser Pixel event; the backend sends the same one through CAPI with
+      // this eventId, so Meta counts the two as one.
+      trackPixel('RegistrationSubmitted', { custom: true, eventId });
+      // The name is the first question of the interview, after the email is
+      // confirmed; until then the account carries the placeholder, like a
+      // WhatsApp sign-up. `register` never resolves: a created account comes
+      // back as a "pending verification" error, handled below.
+      await register(email, PLACEHOLDER_NAME_SENTINEL, accountPassword, {
+        fbc,
+        fbp,
+        eventId,
+        eventSourceUrl: window.location.href,
+      });
+    } catch (err) {
+      const pending = err as { pendingVerification?: boolean; email?: string };
+      if (pending?.pendingVerification) {
+        navigate('/verify-pending', { state: { email: pending.email || email } });
+        return;
+      }
+      setAccountError(err instanceof Error ? err.message : t('account.errors.createFailed'));
+    } finally {
+      setIsCreatingAccount(false);
+    }
+  };
+
+  const switchAccountMethod = (next: 'email' | 'whatsapp') => {
+    setAccountError(null);
+    setStep(next);
   };
 
   const enterApp = useCallback(() => {
@@ -784,22 +841,116 @@ export function CriarConta() {
     formRef.current?.requestSubmit();
   };
 
-  const flowSteps = includeWhatsappStep ? FLOW_STEPS : INTERVIEW_TURNS;
-  const currentStepIndex = includeWhatsappStep
-    ? step === 'whatsapp'
+  const flowSteps = includeAccountStep ? FLOW_STEPS : INTERVIEW_TURNS;
+  const currentStepIndex = includeAccountStep
+    ? step !== 'interview'
       ? 0
       : 1 + Math.max(0, INTERVIEW_TURNS.indexOf(interviewTurn))
     : Math.max(0, INTERVIEW_TURNS.indexOf(interviewTurn));
 
+  const renderHaveAccountFooter = () => (
+    <div className={styles.footer}>
+      <span>{t('account.haveAccount')}</span>
+      <button type="button" className={styles.footerLink} onClick={() => navigate('/login')}>
+        {t('account.signIn')}
+      </button>
+    </div>
+  );
+
   const renderWhatsappStep = () => (
     <WhatsAppPhoneAuth source="onboarding" onSuccess={handleWhatsappAuthenticated}>
-      <div className={styles.footer}>
-        <span>{t('whatsapp.haveAccount')}</span>
-        <button type="button" className={styles.footerLink} onClick={() => navigate('/login')}>
-          {t('whatsapp.signIn')}
-        </button>
+      <div className={styles.footerGroup}>
+        {renderHaveAccountFooter()}
+        {/* Only someone without a session can still pick the email path. */}
+        {!user && (
+          <div className={styles.footer}>
+            <button
+              type="button"
+              className={styles.footerLink}
+              onClick={() => switchAccountMethod('email')}
+            >
+              {t('account.withEmail')}
+            </button>
+          </div>
+        )}
       </div>
     </WhatsAppPhoneAuth>
+  );
+
+  const renderEmailStep = () => (
+    <div className={styles.accountStep}>
+      <div className={styles.questionBlock}>
+        <h1>{t('account.title')}</h1>
+      </div>
+
+      <GoogleLogin
+        buttonText={t('account.withGoogle')}
+        onError={(error) => setAccountError(error)}
+      />
+
+      <div className={styles.dividerContainer}>
+        <Divider />
+        <span>{t('account.orContinueWith')}</span>
+        <Divider />
+      </div>
+
+      <form className={styles.accountForm} onSubmit={(e) => void handleCreateAccount(e)} noValidate>
+        <Input
+          id="account-email"
+          name="email"
+          type="email"
+          label={t('fields.email.label', { ns: 'auth' })}
+          autoComplete="email"
+          value={formData.email}
+          onChange={(e) => {
+            setAccountError(null);
+            updateField('email', e.target.value);
+          }}
+          placeholder={t('fields.email.placeholder', { ns: 'auth' })}
+        />
+        <PasswordInput
+          id="account-password"
+          name="password"
+          label={t('account.passwordLabel')}
+          autoComplete="new-password"
+          value={accountPassword}
+          onChange={(e) => {
+            setAccountError(null);
+            setAccountPassword(e.target.value);
+          }}
+          placeholder={t('account.passwordPlaceholder')}
+          showStrengthMeter
+          minStrength={MIN_PASSWORD_STRENGTH}
+          userInputs={[formData.email.trim().toLowerCase()]}
+        />
+
+        {accountError && <p className={styles.errorMessage}>{accountError}</p>}
+
+        <Button
+          type="submit"
+          variant="primary"
+          size="medium"
+          fullWidth
+          disabled={isCreatingAccount}
+          loading={isCreatingAccount}
+        >
+          {t('account.submit')}
+        </Button>
+      </form>
+
+      <div className={styles.footerGroup}>
+        {renderHaveAccountFooter()}
+        <div className={styles.footer}>
+          <button
+            type="button"
+            className={styles.footerLink}
+            onClick={() => switchAccountMethod('whatsapp')}
+          >
+            {t('account.withWhatsapp')}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 
   const renderInterviewArtifacts = () => {
@@ -983,7 +1134,7 @@ export function CriarConta() {
 
   return (
     <div className={styles.container}>
-      <div className={styles.panel}>
+      <div className={step === 'email' ? `${styles.panel} ${styles.panelAccount}` : styles.panel}>
         <Logo className={styles.logo} />
         {SHOW_FIRST_TASK_IDEAS && showFormChrome && interviewTurn === 'first_tasks' && ideasOpen && (
           <div
@@ -1090,7 +1241,13 @@ export function CriarConta() {
           </form>
         ) : (
           <div className={styles.form}>
-            <div className={styles.stepContent}>{renderWhatsappStep()}</div>
+            <div
+              className={
+                step === 'email' ? `${styles.stepContent} ${styles.stepContentScroll}` : styles.stepContent
+              }
+            >
+              {step === 'email' ? renderEmailStep() : renderWhatsappStep()}
+            </div>
             <StepperDots totalSteps={flowSteps.length} currentStep={currentStepIndex} />
           </div>
         )}

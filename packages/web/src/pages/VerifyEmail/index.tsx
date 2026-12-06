@@ -65,7 +65,7 @@ export const VerifyEmail: React.FC = () => {
   }, [token]);
 
   const handleGoToLogin = () => {
-    navigate('/login/email');
+    navigate('/login');
   };
 
   return (

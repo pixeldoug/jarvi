@@ -1,6 +1,6 @@
-import { WhatsAppEntry } from '@/features/auth/whatsapp-entry';
+import { EmailEntry } from '@/features/auth/email-entry';
 
-/** WhatsApp sign-in. A new number creates the account, so this is also sign-up. */
-export default function WhatsAppSignInScreen() {
-  return <WhatsAppEntry mode="signIn" />;
+/** First screen of the app: e-mail sign-in, with the other ways in below it. */
+export default function SignInScreen() {
+  return <EmailEntry mode="signIn" />;
 }

@@ -49,9 +49,22 @@
     "sessionExpired": "Sessão expirada. Recarregue a página.",
     "completeFailed": "Não foi possível concluir agora."
   },
-  "whatsapp": {
+  "account": {
+    "title": "Crie sua conta",
+    "withGoogle": "Criar com Google",
+    "orContinueWith": "Ou continue com",
+    "passwordLabel": "Senha",
+    "passwordPlaceholder": "Mínimo de 8 caracteres",
+    "submit": "Criar conta",
     "haveAccount": "Já tem uma conta?",
-    "signIn": "Entrar"
+    "signIn": "Entrar",
+    "withWhatsapp": "Criar conta com WhatsApp",
+    "withEmail": "Criar conta com email",
+    "errors": {
+      "invalidEmail": "Digite um email válido.",
+      "weakPassword": "Escolha uma senha mais forte.",
+      "createFailed": "Não foi possível criar sua conta agora."
+    }
   },
   "ideas": {
     "toggle": "Precisa de ideias?",

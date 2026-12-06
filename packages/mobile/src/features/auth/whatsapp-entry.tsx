@@ -5,10 +5,6 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { errorMessage } from '@/api/client';
 import { onboardingApi } from '@/api/endpoints';
-import { useAppleSignInAvailable } from '@/auth/apple';
-import { AppleButton } from '@/auth/apple-button';
-import { isGoogleSignInAvailable } from '@/auth/google';
-import { GoogleButton } from '@/auth/google-button';
 import { useLocale } from '@/i18n';
 import {
   COUNTRY_DIALS,
@@ -22,23 +18,24 @@ import {
 import { useTheme } from '@/theme/theme-provider';
 import { radius, spacing } from '@/theme/tokens';
 import { Button } from '@/ui/button';
-import { EnvelopeSimpleIcon, XIcon } from '@/ui/icons';
-import { LogoTile } from '@/ui/logo';
+import { XIcon } from '@/ui/icons';
 import { PillField } from '@/ui/pill-field';
 import { Text } from '@/ui/text';
-import { TextLink } from '@/ui/text-link';
-import { AuthBackdrop, OrDivider } from './auth-backdrop';
+import { AuthBackdrop } from './auth-backdrop';
 
 interface WhatsAppEntryProps {
-  /** Both send the same code (a new number creates the account); only the copy and links change. */
+  /** Both send the same code (a new number creates the account); only the copy changes. */
   mode: 'signIn' | 'signUp';
 }
 
+/**
+ * The WhatsApp way in, reached from the link under the e-mail form
+ * (`EmailEntry`), so it carries a back button instead of the other options.
+ */
 export function WhatsAppEntry({ mode }: WhatsAppEntryProps) {
   const { colors } = useTheme();
   const { t } = useTranslation(['auth', 'common']);
   const locale = useLocale();
-  const appleAvailable = useAppleSignInAvailable();
   const [iso, setIso] = useState(() => defaultCountryIso(locale));
   const [national, setNational] = useState('');
   const [countryOpen, setCountryOpen] = useState(false);
@@ -66,24 +63,18 @@ export function WhatsAppEntry({ mode }: WhatsAppEntryProps) {
     }
   };
 
-  const switchMode = () => {
-    if (signIn) router.push('/criar-conta');
-    else if (router.canGoBack()) router.back();
-    else router.replace('/');
+  const goBack = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace(signIn ? '/' : '/criar-conta');
   };
 
   return (
-    <AuthBackdrop>
+    <AuthBackdrop onBack={goBack}>
       <View style={styles.header}>
-        <LogoTile />
-        <View style={styles.titles}>
-          <Text variant="heading-lg">{signIn ? t('whatsapp.title') : t('signUp.title')}</Text>
-          {signIn ? null : (
-            <Text variant="body-md" color="contentSecondary">
-              {t('signUp.subtitle')}
-            </Text>
-          )}
-        </View>
+        <Text variant="heading-lg">{signIn ? t('whatsapp.title') : t('whatsapp.signUpTitle')}</Text>
+        <Text variant="body-md" color="contentSecondary">
+          {t('whatsapp.subtitle')}
+        </Text>
       </View>
 
       <View style={styles.form}>
@@ -160,41 +151,12 @@ export function WhatsAppEntry({ mode }: WhatsAppEntryProps) {
 
         <Button label={t('common:actions.continue')} onPress={() => void requestCode()} loading={busy} />
       </View>
-
-      {/* Sign-up only offers Apple and Google, which Expo Go lacks: no divider over an empty block. */}
-      {signIn || appleAvailable || isGoogleSignInAvailable ? (
-        <>
-          <OrDivider label={t('divider.or')} />
-          <View style={styles.others}>
-            <AppleButton />
-            <GoogleButton />
-            {signIn ? (
-              <Button
-                label={t('whatsapp.withEmail')}
-                variant="outline"
-                icon={<EnvelopeSimpleIcon size={18} color={colors.contentPrimary} />}
-                onPress={() => router.push('/email')}
-              />
-            ) : null}
-          </View>
-        </>
-      ) : null}
-
-      <View style={styles.switchRow}>
-        <Text variant="body-md" color="contentSecondary">
-          {signIn ? t('signUp.prompt') : t('signIn.prompt')}
-        </Text>
-        <TextLink label={signIn ? t('signUp.link') : t('signIn.link')} onPress={switchMode} />
-      </View>
     </AuthBackdrop>
   );
 }
 
 const styles = StyleSheet.create({
   header: {
-    gap: spacing.xxl,
-  },
-  titles: {
     gap: spacing.sm,
   },
   form: {
@@ -238,15 +200,5 @@ const styles = StyleSheet.create({
   countryOption: {
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
-  },
-  others: {
-    gap: spacing.md,
-  },
-  switchRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: spacing.sm,
   },
 });

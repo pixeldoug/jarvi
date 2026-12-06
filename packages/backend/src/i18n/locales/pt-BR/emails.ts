@@ -7,6 +7,8 @@
  */
 const emails = {
   greeting: 'Olá, {{name}}!',
+  /** For an account that has not told us its name yet. */
+  greetingNoName: 'Olá!',
   linkFallback: 'Se o botão não funcionar, copie e cole este link no seu navegador:',
   verification: {
     subject: 'Verifique seu email - Jarvi',
@@ -14,6 +16,7 @@ const emails = {
     preheader: 'Seu código de verificação do Jarvi',
     heading: 'Confirme sua conta',
     intro: 'Olá, {{name}}! Para começar a usar o app, confirme seu e-mail com o código abaixo.',
+    introNoName: 'Olá! Para começar a usar o app, confirme seu e-mail com o código abaixo.',
     expiry:
       'Este código expira em 24 horas. Se você não criou uma conta na Jarvi, ignore este email.',
   },
