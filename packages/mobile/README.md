@@ -31,10 +31,10 @@ O CI (`.github/workflows/mobile.yml`) roda os mesmos passos em todo PR que toca 
 
 | Pasta | O quê |
 |-------|-------|
-| `src/app` | Rotas (Expo Router). `(auth)` login, `onboarding`, `(app)` logado com as abas em `(tabs)` |
+| `src/app` | Rotas (Expo Router). `(auth)` login, `onboarding`, `(app)` logado: `(tabs)` tem Tarefas, Notas e Apps (sem barra de abas; a troca é pelo menu lateral ☰), o resto são telas empilhadas (chat, busca, ajustes) |
 | `src/api` | Cliente HTTP e endpoints tipados do backend |
 | `src/auth` | Sessão (token no Keychain/Keystore) e Google |
-| `src/features` | Tarefas, chat, cadastro, assinatura |
+| `src/features` | Tarefas, chat, cadastro, assinatura, apps e `navigation` (menu lateral, cabeçalho das telas, barra de prompt) |
 | `src/lib` | Funções puras (datas, recorrência, lembretes, descrição, telefone), com testes |
 | `src/theme` | Tokens copiados do design system da web (`packages/web/src/design-system/tokens`) |
 | `src/ui` | Componentes base |

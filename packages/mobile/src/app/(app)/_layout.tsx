@@ -14,7 +14,7 @@ import { useTaskRealtime } from '@/features/tasks/use-task-realtime';
 import { useTheme } from '@/theme/theme-provider';
 
 export default function SignedInLayout() {
-  const { t } = useTranslation('settings');
+  const { t } = useTranslation(['settings', 'ui']);
   const { colors } = useTheme();
   const { trialExpired } = useSubscription();
   // Read once: the onboarding follow-up opens the chat on the first launch.
@@ -53,11 +53,16 @@ export default function SignedInLayout() {
         }}
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="tarefa/[id]" options={{ presentation: 'modal', headerShown: false }} />
+        <Stack.Screen name="jarvi" options={{ headerShown: false }} />
+        <Stack.Screen name="buscar" options={{ presentation: 'modal', headerShown: false }} />
+        <Stack.Screen name="calendario" options={{ title: t('ui:tabs.calendar') }} />
+        <Stack.Screen name="tarefa/[id]/index" options={{ presentation: 'modal', headerShown: false }} />
+        <Stack.Screen name="tarefa/[id]/chat" options={{ presentation: 'modal', headerShown: false }} />
         <Stack.Screen name="nova-tarefa" options={{ presentation: 'modal', headerShown: false }} />
         <Stack.Screen name="nota/[id]/index" options={{ headerShown: false }} />
         <Stack.Screen name="nota/[id]/chat" options={{ presentation: 'modal', headerShown: false }} />
         <Stack.Screen name="nota/[id]/sincronizar" options={{ presentation: 'modal', headerShown: false }} />
+        <Stack.Screen name="ajustes/index" options={{ title: t('ui:tabs.settings') }} />
         <Stack.Screen name="ajustes/perfil" options={{ title: t('screens.profile') }} />
         <Stack.Screen name="ajustes/notificacoes" options={{ title: t('screens.notifications') }} />
         <Stack.Screen name="ajustes/memoria" options={{ title: t('screens.memory') }} />

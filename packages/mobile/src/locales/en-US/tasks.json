@@ -1,10 +1,19 @@
 {
   "screen": {
     "title": "Tasks",
-    "newTask": "New task",
-    "talkToJarvi": "Talk to Jarvi",
     "sectionA11y_one": "{{title}}, {{count}} task",
     "sectionA11y_other": "{{title}}, {{count}} tasks"
+  },
+  "options": {
+    "label": "More options",
+    "collapseAll": "Collapse all",
+    "expandAll": "Expand all",
+    "filter": "Filter"
+  },
+  "taskMenu": {
+    "askJarvi": "Ask Jarvi",
+    "reschedule": "Reschedule",
+    "editTitle": "Edit title"
   },
   "views": {
     "all": "All",
@@ -117,7 +126,8 @@
   },
   "row": {
     "viaWhatsApp": "from WhatsApp",
-    "openHint": "Opens the task details"
+    "openHint": "Opens the task details",
+    "moreA11y": "More options for {{title}}"
   },
   "toast": {
     "createdFromWhatsApp": "New task added from WhatsApp.",

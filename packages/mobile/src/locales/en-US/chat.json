@@ -4,6 +4,16 @@
     "emptyTitle": "How can I help?",
     "emptyDescription": "Tell me what you need to get done. Jarvi creates and organizes your tasks."
   },
+  "promptBar": {
+    "placeholder": "What's on your mind?"
+  },
+  "history": {
+    "openFailed": "Couldn't open the chat."
+  },
+  "task": {
+    "emptyTitle": "How can I help with this task?",
+    "emptyDescription": "Ask me to flesh it out, break it into steps or improve the description."
+  },
   "skills": {
     "general": {
       "planDay": "Plan my day",
@@ -11,6 +21,13 @@
       "captureIdea": "Capture an idea",
       "amILate": "Am I behind?",
       "summarizeWeek": "Recap my week"
+    },
+    "task": {
+      "detail": "Flesh out this task",
+      "subtasks": "Break it into subtasks",
+      "improveDescription": "Improve the description",
+      "spelling": "Check spelling",
+      "suggestCategory": "Suggest a category"
     },
     "note": {
       "nextStepTasks": "Turn next steps into tasks",

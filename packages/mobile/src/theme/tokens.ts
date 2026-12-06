@@ -112,6 +112,31 @@ const dark: ThemeColors = {
 };
 
 export const colorSchemes = { light, dark } as const;
+
+/**
+ * The prompt bar (web `ControlBar`): a dark bar with a purple glow in both
+ * themes, so its colors do not come from the scheme.
+ */
+export const controlBar = {
+  background: '#18191B',
+  border: '#2B2D31',
+  contentPrimary: '#EEEFF2',
+  contentSecondary: '#B5BBC4',
+  sendBackground: '#4F26E4',
+  sendEdge: 'rgba(0, 0, 0, 0.3)',
+  shadow:
+    '0px 29px 12px -28px rgba(0, 0, 0, 0.6), 0px 4px 40px 0px #FFE6D8, 0px 1px 22px 0px rgba(97, 55, 243, 0.86), 0px 1px 0px 0px rgba(0, 0, 0, 0.3)',
+} as const;
+
+/** Shadows (Figma effect styles). Used with the `boxShadow` style. */
+export const elevation = {
+  /** Round buttons and pills floating over the page ("elevation/button"). */
+  button: '0px 1px 3px 0px rgba(9, 9, 11, 0.04), 0px 6px 24px 0px rgba(9, 9, 11, 0.08)',
+  /** Dropdown menus. */
+  menu: '0px 0px 2px 0px rgba(0, 0, 0, 0.06), 0px 8px 40px 0px rgba(0, 0, 0, 0.16)',
+  /** The page, slid aside over the side menu. */
+  page: '0px 8px 40px 0px rgba(9, 9, 11, 0.12)',
+} as const;
 export type ColorSchemeName = keyof typeof colorSchemes;
 
 /** Plus Jakarta Sans files loaded in the root layout. */
@@ -131,7 +156,11 @@ export const typography = {
   'body-md': { fontFamily: fontFamily.regular, fontSize: 15, lineHeight: 21, letterSpacing: 0.2 },
   'body-sm': { fontFamily: fontFamily.regular, fontSize: 13, lineHeight: 18, letterSpacing: 0.15 },
   'label-md': { fontFamily: fontFamily.medium, fontSize: 15, lineHeight: 22, letterSpacing: -0.25 },
+  /** Task titles in the list (Figma "Jarvi App/label-md-strong"). */
+  'label-md-strong': { fontFamily: fontFamily.semibold, fontSize: 15, lineHeight: 22, letterSpacing: -0.25 },
   'label-sm': { fontFamily: fontFamily.medium, fontSize: 12, lineHeight: 16, letterSpacing: -0.1 },
+  /** Rows of a dropdown menu: the system font, like a native iOS menu. */
+  'menu-item': { fontSize: 17, lineHeight: 22, letterSpacing: -0.3 },
   /** A flag emoji sized to overflow a 24pt circle, so the circle shows only the flag (country picker). */
   'flag-fill': { fontSize: 32, lineHeight: 38 },
 } as const;
@@ -145,6 +174,10 @@ export const radius = {
   icon: 20,
   /** Top corners of the sign-in sheet over the sky. */
   sheet: 36,
+  /** Dropdown menus. */
+  menu: 30,
+  /** The page's corners while the side menu is open (the device's own corner). */
+  screen: 44,
   round: 9999,
 } as const;
 

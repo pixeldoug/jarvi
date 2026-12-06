@@ -24,12 +24,15 @@ import { RemindersEditor } from './reminders-editor';
 import { applyDraftPatch, withRecurrence, type TaskDraft } from './task-draft';
 import { queryKeys, useCategoryNames } from './use-tasks';
 
-type Field = 'date' | 'time' | 'repeat' | 'category' | 'priority';
+export type TaskFormField = 'date' | 'time' | 'repeat' | 'category' | 'priority';
+type Field = TaskFormField;
 
 interface TaskFormProps {
   draft: TaskDraft;
   onChange: (draft: TaskDraft) => void;
   autoFocusTitle?: boolean;
+  /** A property whose choices start open (e.g. the date, when rescheduling). */
+  initialField?: TaskFormField;
   /** Shown left of the title (the completion checkbox when editing). */
   leading?: ReactNode;
 }
@@ -38,7 +41,7 @@ interface TaskFormProps {
  * Title, notes and every task property. Choices expand inline under their
  * row, so the editor never stacks a second sheet over itself.
  */
-export function TaskForm({ draft, onChange, autoFocusTitle = false, leading }: TaskFormProps) {
+export function TaskForm({ draft, onChange, autoFocusTitle = false, initialField, leading }: TaskFormProps) {
   const { colors } = useTheme();
   const { t } = useTranslation(['tasks', 'common']);
   const { locale, formatTime } = useFormat();
@@ -46,7 +49,7 @@ export function TaskForm({ draft, onChange, autoFocusTitle = false, leading }: T
   const categories = useCategoryNames();
   const queryClient = useQueryClient();
   const toast = useToast();
-  const [open, setOpen] = useState<Field | null>(null);
+  const [open, setOpen] = useState<Field | null>(initialField ?? null);
   const [newCategory, setNewCategory] = useState('');
 
   const set = (patch: Partial<TaskDraft>) => onChange(applyDraftPatch(draft, patch));

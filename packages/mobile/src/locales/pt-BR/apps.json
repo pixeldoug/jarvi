@@ -1,0 +1,44 @@
+{
+  "page": {
+    "title": "Apps"
+  },
+  "catalog": {
+    "whatsapp": {
+      "name": "WhatsApp",
+      "description": "Interaja com a Jarvi no seu WhatsApp."
+    },
+    "ai": {
+      "name": "Assistentes de IA",
+      "description": "Use suas tarefas no ChatGPT, Claude e outros."
+    },
+    "gmail": {
+      "name": "Gmail",
+      "description": "Deixe a Jarvi te ajudar com seus emails do Google."
+    },
+    "outlookMail": {
+      "name": "Outlook Mail",
+      "description": "Deixe a Jarvi te ajudar com seus emails do Outlook."
+    },
+    "googleCalendar": {
+      "name": "Google Calendar",
+      "description": "Compartilhe sua agenda do Google com a Jarvi."
+    },
+    "alexa": {
+      "name": "Alexa",
+      "description": "Use a Alexa para conversar com a Jarvi."
+    },
+    "siri": {
+      "name": "Siri",
+      "description": "Use a Siri para conversar com a Jarvi."
+    }
+  },
+  "list": {
+    "connected": "Conectados",
+    "available": "Disponíveis",
+    "connectApp": "Conectar {{app}}",
+    "manage": "Gerenciar",
+    "moreOptions": "Mais opções do {{app}}",
+    "connectedTo": "Conectado em {{phone}}.",
+    "opensWeb": "Abre a Jarvi no navegador"
+  }
+}

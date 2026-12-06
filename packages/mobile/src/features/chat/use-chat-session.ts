@@ -7,8 +7,9 @@ import { i18n } from '@/i18n';
 import { queryKeys } from '@/features/tasks/use-tasks';
 import { pendingQuestionOf, resolveChoiceArtifact } from './choices';
 import { createStreamParser, type ChatStreamEvent } from './sse';
+import { applyStreamEvent } from './stream-events';
 import { stripTaskRefs } from './task-refs';
-import type { ChatChoiceField, ChatMessageData } from './types';
+import type { ChatMessageData } from './types';
 
 /** Tools whose success means the task list changed. */
 const TASK_WRITE_TOOLS = new Set(['create_task', 'update_task', 'complete_task', 'delete_task']);
@@ -23,20 +24,28 @@ export interface ChatSession {
   status: string | null;
   send: (text: string) => Promise<void>;
   stop: () => void;
-  /** Starts a new conversation. */
+  /** Starts a new conversation. A `send` right after it goes into the new one. */
   reset: () => void;
+  /** Shows a recorded conversation (Chats history); the next turns continue it. */
+  open: (conversationId: string, messages: ChatMessageData[]) => void;
   /** Replaces the conversation, e.g. with the onboarding follow-up. */
   seed: (messages: ChatMessageData[]) => void;
 }
 
-/** `general` is the Jarvi tab; `note` adds one note as context (POST /api/ai/chat `noteId`). */
-export type ChatSessionOptions = { mode: 'general' } | { mode: 'note'; noteId: string };
+/**
+ * `general` is the Jarvi chat; `note` and `task` add one note or one task as
+ * context (POST /api/ai/chat `noteId` / `taskId`).
+ */
+export type ChatSessionOptions =
+  | { mode: 'general' }
+  | { mode: 'note'; noteId: string }
+  | { mode: 'task'; taskId: string };
+
+/** The Chats history (`/api/chats`); every turn changes it. */
+export const chatsQueryKey = ['chats'] as const;
 
 let idCounter = 0;
 const nextId = () => `msg-${++idCounter}-${Date.now()}`;
-
-const toChoiceField = (value: unknown): ChatChoiceField =>
-  value === 'time' || value === 'reminders' ? value : 'due_date';
 
 /** The plain-text history the agent reads on every turn. */
 function historyForApi(messages: ChatMessageData[]) {
@@ -94,6 +103,7 @@ export function useChatSession(options: ChatSessionOptions, initialMessages: Cha
 
   const mode = options.mode;
   const noteId = options.mode === 'note' ? options.noteId : undefined;
+  const taskId = options.mode === 'task' ? options.taskId : undefined;
 
   const send = useCallback(
     async (text: string) => {
@@ -123,34 +133,23 @@ export function useChatSession(options: ChatSessionOptions, initialMessages: Cha
         setMessages((current) => current.map((m) => (m.id === assistantId ? update(m) : m)));
 
       const handleEvent = (event: ChatStreamEvent) => {
+        // Stopped, or the conversation was replaced while the turn was in flight.
+        if (controller.signal.aborted) return;
         switch (event.type) {
           case 'conversation':
-            // A reset while the turn was in flight already dropped this stream.
-            if (event.id && !controller.signal.aborted) conversationIdRef.current = event.id;
-            break;
+            if (event.id) conversationIdRef.current = event.id;
+            return;
           case 'status':
             if (event.message) setStatus(event.message);
-            break;
+            return;
           case 'reasoning':
-            setIsWaiting(false);
-            updateAssistant((m) => ({ ...m, reasoning: (m.reasoning ?? '') + (event.content ?? '') }));
-            break;
           case 'text':
+          case 'journey_nudge':
             setIsWaiting(false);
-            updateAssistant((m) => ({ ...m, content: m.content + (event.content ?? '') }));
             break;
           case 'separator':
-            // Guardrail retry: the new attempt supersedes the streamed text.
-            setIsWaiting(true);
-            updateAssistant((m) => ({ ...m, content: '', reasoning: '' }));
-            break;
           case 'tool_call':
             setIsWaiting(true);
-            updateAssistant((m) => ({
-              ...m,
-              reasoning: '',
-              toolCalls: [...(m.toolCalls ?? []), { toolName: event.toolName ?? '', toolArgs: event.toolArgs ?? {} }],
-            }));
             break;
           case 'tool_result':
             if (event.success && event.toolName) {
@@ -158,58 +157,9 @@ export function useChatSession(options: ChatSessionOptions, initialMessages: Cha
               if (CATEGORY_WRITE_TOOLS.has(event.toolName)) touched.add('categories');
               if (LIST_WRITE_TOOLS.has(event.toolName)) touched.add('lists');
             }
-            updateAssistant((m) => {
-              const calls = [...(m.toolCalls ?? [])];
-              const index = calls.findLastIndex((call) => call.toolName === event.toolName && !call.result);
-              if (index >= 0) {
-                calls[index] = { ...calls[index]!, result: { success: event.success ?? false, data: event.data } };
-              }
-              const next: ChatMessageData = { ...m, toolCalls: calls };
-              if (event.toolName === 'offer_choices' && event.success && !m.choicePrompts?.length) {
-                const artifact = resolveChoiceArtifact(next);
-                if (artifact.choices.length > 0) {
-                  next.choicePromptTitle = artifact.question;
-                  next.choicePrompts = artifact.choices;
-                }
-              }
-              return next;
-            });
-            break;
-          case 'choices':
-            updateAssistant((m) => ({
-              ...m,
-              choicePromptTitle: event.question || undefined,
-              choicePrompts: Array.isArray(event.choices) ? event.choices : [],
-              choiceTaskId: event.taskId || undefined,
-              choiceTaskTitle: event.taskTitle || undefined,
-              choiceField: toChoiceField(event.field),
-            }));
-            break;
-          case 'journey_nudge':
-            setIsWaiting(false);
-            updateAssistant((m) => ({
-              ...m,
-              journeyNudge: {
-                text: event.text ?? '',
-                remaining: typeof event.remaining === 'number' ? event.remaining : 0,
-                resumeLabel: event.resumeLabel || i18n.t('chat:stream.resume'),
-              },
-            }));
-            break;
-          case 'error': {
-            const errorText = event.message || i18n.t('chat:stream.error');
-            updateAssistant((m) => ({ ...m, content: m.content ? `${m.content}\n\n⚠️ ${errorText}` : errorText }));
-            break;
-          }
-          case 'done':
-            updateAssistant((m) => {
-              const artifact = resolveChoiceArtifact(m);
-              return artifact.choices.length === 0
-                ? { ...m, reasoning: '' }
-                : { ...m, reasoning: '', choicePromptTitle: artifact.question, choicePrompts: artifact.choices };
-            });
             break;
         }
+        updateAssistant((m) => applyStreamEvent(m, event));
       };
 
       try {
@@ -225,6 +175,7 @@ export function useChatSession(options: ChatSessionOptions, initialMessages: Cha
             messages: history,
             mode,
             ...(noteId ? { noteId } : {}),
+            ...(taskId ? { taskId } : {}),
             ...(pendingQuestion ? { pendingQuestion } : {}),
             ...(conversationId ? { conversationId } : {}),
             ...(priorMessages.length > 0 ? { priorMessages } : {}),
@@ -259,16 +210,20 @@ export function useChatSession(options: ChatSessionOptions, initialMessages: Cha
       } finally {
         // Stopping only drops the stream; the agent may still have changed tasks.
         if (controller.signal.aborted) touched.add('tasks');
-        abortRef.current = null;
-        setIsStreaming(false);
-        setIsWaiting(false);
-        setStatus(null);
+        // A reset or another conversation may have taken over since; its state is not this turn's to clear.
+        if (abortRef.current === controller) {
+          abortRef.current = null;
+          setIsStreaming(false);
+          setIsWaiting(false);
+          setStatus(null);
+        }
+        void queryClient.invalidateQueries({ queryKey: chatsQueryKey });
         if (touched.has('tasks')) void queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
         if (touched.has('categories')) void queryClient.invalidateQueries({ queryKey: queryKeys.categories });
         if (touched.has('lists')) void queryClient.invalidateQueries({ queryKey: queryKeys.lists });
       }
     },
-    [queryClient, mode, noteId],
+    [queryClient, mode, noteId, taskId],
   );
 
   const stop = useCallback(() => abortRef.current?.abort(), []);
@@ -276,17 +231,24 @@ export function useChatSession(options: ChatSessionOptions, initialMessages: Cha
   // Sign-out, the trial gate or closing the screen unmounts the chat; drop any stream in flight.
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  const reset = useCallback(() => {
+  /** Drops the turn in flight and swaps the conversation at once, so a `send` can follow in the same tick. */
+  const replace = useCallback((conversationId: string | null, next: ChatMessageData[]) => {
     abortRef.current?.abort();
-    conversationIdRef.current = null;
-    setMessages([]);
+    abortRef.current = null;
+    conversationIdRef.current = conversationId;
+    messagesRef.current = next;
+    setMessages(next);
+    setIsStreaming(false);
+    setIsWaiting(false);
+    setStatus(null);
   }, []);
 
-  const seed = useCallback((seeded: ChatMessageData[]) => {
-    abortRef.current?.abort();
-    conversationIdRef.current = null;
-    setMessages(seeded);
-  }, []);
+  const reset = useCallback(() => replace(null, []), [replace]);
+  const seed = useCallback((seeded: ChatMessageData[]) => replace(null, seeded), [replace]);
+  const open = useCallback(
+    (conversationId: string, stored: ChatMessageData[]) => replace(conversationId, stored),
+    [replace],
+  );
 
-  return { messages, isStreaming, isWaiting, status, send, stop, reset, seed };
+  return { messages, isStreaming, isWaiting, status, send, stop, reset, seed, open };
 }

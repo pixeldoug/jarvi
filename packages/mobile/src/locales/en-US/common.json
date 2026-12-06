@@ -19,11 +19,13 @@
     "done": "Done",
     "ok": "OK",
     "tryAgain": "Try again",
-    "signOut": "Log out"
+    "signOut": "Log out",
+    "connect": "Connect"
   },
   "status": {
     "loading": "Loading…",
-    "saving": "Saving…"
+    "saving": "Saving…",
+    "comingSoon": "Coming soon"
   },
   "errors": {
     "generic": "Something went wrong. Please try again.",

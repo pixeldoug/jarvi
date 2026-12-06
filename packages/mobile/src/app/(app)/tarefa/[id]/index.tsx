@@ -30,8 +30,12 @@ import { Text } from '@/ui/text';
 import { useToast } from '@/ui/toast';
 import type { Task } from '@/types/models';
 
+/** What the task list's ⋮ menu asked to edit: `?campo=date` (Reagendar) or `?campo=title` (Editar título). */
+type Focus = 'date' | 'title' | undefined;
+
 export default function TaskDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, campo } = useLocalSearchParams<{ id: string; campo?: string }>();
+  const focus: Focus = campo === 'date' || campo === 'title' ? campo : undefined;
   const { colors } = useTheme();
   const { t } = useTranslation('tasks');
   const tasks = useTasks();
@@ -65,14 +69,14 @@ export default function TaskDetailScreen() {
     );
   }
 
-  return <TaskEditor task={task} reminders={reminders.data} />;
+  return <TaskEditor task={task} reminders={reminders.data} focus={focus} />;
 }
 
 /**
  * Owns the draft from its first render. Later refetches (realtime, focus)
  * update `task` but never overwrite what the person is typing.
  */
-function TaskEditor({ task, reminders }: { task: Task; reminders: ConfiguredReminder[] }) {
+function TaskEditor({ task, reminders, focus }: { task: Task; reminders: ConfiguredReminder[]; focus: Focus }) {
   const { colors } = useTheme();
   const { t } = useTranslation(['tasks', 'common']);
   const update = useUpdateTask();
@@ -143,6 +147,8 @@ function TaskEditor({ task, reminders }: { task: Task; reminders: ConfiguredRemi
         <TaskForm
           draft={draft}
           onChange={setDraft}
+          autoFocusTitle={focus === 'title'}
+          initialField={focus === 'date' ? 'date' : undefined}
           leading={
             <View style={styles.checkbox}>
               <TaskCheckbox checked={task.completed} onToggle={() => toggle(task)} label={displayTitle(task.title)} />

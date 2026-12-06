@@ -4,6 +4,16 @@
     "emptyTitle": "Como posso ajudar?",
     "emptyDescription": "Conte o que você precisa fazer. A Jarvi cria e organiza suas tarefas."
   },
+  "promptBar": {
+    "placeholder": "O que você tem em mente?"
+  },
+  "history": {
+    "openFailed": "Não foi possível abrir a conversa."
+  },
+  "task": {
+    "emptyTitle": "Como posso ajudar com esta tarefa?",
+    "emptyDescription": "Peça para detalhar, dividir em etapas ou melhorar a descrição."
+  },
   "skills": {
     "general": {
       "planDay": "Planejar meu dia",
@@ -11,6 +21,13 @@
       "captureIdea": "Capturar ideia",
       "amILate": "Estou atrasado?",
       "summarizeWeek": "Resumir minha semana"
+    },
+    "task": {
+      "detail": "Detalhar tarefa",
+      "subtasks": "Dividir em subtarefas",
+      "improveDescription": "Melhorar descrição",
+      "spelling": "Revisar ortografia",
+      "suggestCategory": "Sugerir categoria"
     },
     "note": {
       "nextStepTasks": "Criar tarefas dos próximos passos",

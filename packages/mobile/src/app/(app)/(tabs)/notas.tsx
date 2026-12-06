@@ -1,17 +1,21 @@
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, Alert, Pressable, RefreshControl, SectionList, StyleSheet, View } from 'react-native';
+import { Alert, RefreshControl, SectionList, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { errorMessage } from '@/api/client';
+import { usePromptBarSpace } from '@/features/navigation/prompt-bar';
+import { ScreenHeader } from '@/features/navigation/screen-header';
 import { noteSections, noteTimeLabel } from '@/features/notes/note-text';
 import { useCreateNote, useDeleteNote, useNotes, useSetNotePinned } from '@/features/notes/use-notes';
 import { useLocale } from '@/i18n';
 import { useToday } from '@/lib/use-today';
 import { useTheme } from '@/theme/theme-provider';
-import { radius, spacing } from '@/theme/tokens';
-import { MicrophoneIcon, NoteIcon, PlusIcon, PushPinIcon, SparkleIcon } from '@/ui/icons';
+import { spacing } from '@/theme/tokens';
+import { NewNoteIcon, NoteIcon, WaveformIcon } from '@/ui/icons';
+import { ListCard, ListCardIcon, ListCardText } from '@/ui/list-card';
+import { NavButton } from '@/ui/nav-button';
 import { EmptyState, ErrorState, LoadingState } from '@/ui/states';
 import { Text } from '@/ui/text';
 import { useToast } from '@/ui/toast';
@@ -27,6 +31,7 @@ export default function NotesScreen() {
   const setPinned = useSetNotePinned();
   const toast = useToast();
   const today = useToday();
+  const bottomSpace = usePromptBarSpace();
   const [refreshing, setRefreshing] = useState(false);
 
   // useToday() changes at midnight, which regroups the list.
@@ -77,55 +82,72 @@ export default function NotesScreen() {
   };
 
   const header = (
-    <View style={styles.titleRow}>
-      <Text variant="heading-lg" style={styles.title}>
-        {t('list.title')}
-      </Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={t('list.newNote')}
-        accessibilityState={{ busy: createNote.isPending }}
-        hitSlop={8}
-        disabled={createNote.isPending}
-        onPress={create}
-        style={({ pressed }) => [styles.addButton, { backgroundColor: colors.surfaceAccent, opacity: pressed ? 0.8 : 1 }]}
-      >
-        {createNote.isPending ? (
-          <ActivityIndicator color={colors.contentOnAccent} />
-        ) : (
-          <PlusIcon size={20} color={colors.contentOnAccent} weight="bold" />
-        )}
-      </Pressable>
-    </View>
+    <ScreenHeader
+      title={t('list.title')}
+      action={
+        <NavButton
+          icon={<NewNoteIcon size={22} color={colors.contentPrimary} />}
+          accessibilityLabel={t('list.newNote')}
+          busy={createNote.isPending}
+          onPress={create}
+        />
+      }
+    />
   );
 
   let body;
   if (notes.isPending) {
-    body = <LoadingState />;
+    body = (
+      <>
+        {header}
+        <LoadingState />
+      </>
+    );
   } else if (notes.isError && !notes.data) {
-    body = <ErrorState message={errorMessage(notes.error)} onRetry={() => void notes.refetch()} />;
+    body = (
+      <>
+        {header}
+        <ErrorState message={errorMessage(notes.error)} onRetry={() => void notes.refetch()} />
+      </>
+    );
   } else {
     body = (
       <SectionList
         sections={sections}
         keyExtractor={(note) => note.id}
-        renderItem={({ item }) => (
-          <NoteRow
-            note={item}
-            time={noteTimeLabel(item, today, { locale })}
-            onOpen={() => router.push({ pathname: '/nota/[id]', params: { id: item.id } })}
-            onLongPress={() => showActions(item)}
-          />
-        )}
+        renderItem={({ item }) => {
+          const title = item.title.trim() || t('untitled');
+          const description = item.preview || t('noContent');
+          const time = noteTimeLabel(item, today, { locale });
+          const Icon = item.has_transcript ? WaveformIcon : NoteIcon;
+          return (
+            <View style={styles.card}>
+              <ListCard
+                icon={
+                  <ListCardIcon>
+                    <Icon size={20} color={colors.contentPrimary} />
+                  </ListCardIcon>
+                }
+                title={title}
+                titleMuted={!item.title.trim()}
+                description={description}
+                action={time ? <ListCardText>{time}</ListCardText> : undefined}
+                accessibilityLabel={[title, item.preview, time].filter(Boolean).join(', ')}
+                accessibilityHint={t('list.rowHint')}
+                onPress={() => router.push({ pathname: '/nota/[id]', params: { id: item.id } })}
+                onLongPress={() => showActions(item)}
+              />
+            </View>
+          );
+        }}
         renderSectionHeader={({ section }) => (
-          <View style={[styles.sectionHeader, { backgroundColor: colors.surfacePrimary }]}>
-            {section.key === 'pinned' ? <PushPinIcon size={14} color={colors.contentSecondary} weight="fill" /> : null}
-            <Text variant="label-md">{t(`list.groups.${section.key}`)}</Text>
-          </View>
+          <Text variant="label-md" color="contentSecondary" accessibilityRole="header" style={styles.groupLabel}>
+            {t(`list.groups.${section.key}`)}
+          </Text>
         )}
-        stickySectionHeadersEnabled={false}
-        contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={sections.length === 0 ? styles.emptyContainer : styles.listContent}
+        renderSectionFooter={() => <GroupGap />}
+        ItemSeparatorComponent={CardGap}
+        ListHeaderComponent={header}
         ListEmptyComponent={
           <EmptyState
             icon={<NoteIcon size={32} color={colors.contentInfo} />}
@@ -135,6 +157,9 @@ export default function NotesScreen() {
             onAction={create}
           />
         }
+        stickySectionHeadersEnabled={false}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingBottom: bottomSpace }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={colors.contentInfo} />}
       />
     );
@@ -142,113 +167,35 @@ export default function NotesScreen() {
 
   return (
     <SafeAreaView edges={['top']} style={[styles.root, { backgroundColor: colors.surfacePrimary }]}>
-      {header}
       {body}
     </SafeAreaView>
   );
 }
 
-function NoteRow({
-  note,
-  time,
-  onOpen,
-  onLongPress,
-}: {
-  note: NoteListItem;
-  time: string;
-  onOpen: () => void;
-  onLongPress: () => void;
-}) {
-  const { colors } = useTheme();
-  const { t } = useTranslation('notes');
-  const title = note.title.trim() || t('untitled');
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={[title, note.preview, time].filter(Boolean).join(', ')}
-      accessibilityHint={t('list.rowHint')}
-      onPress={onOpen}
-      onLongPress={onLongPress}
-      style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfaceSecondary }]}
-    >
-      <View style={styles.rowText}>
-        <Text variant="label-md" numberOfLines={1} color={note.title.trim() ? 'contentPrimary' : 'contentSecondary'}>
-          {title}
-        </Text>
-        {note.preview ? (
-          <Text variant="body-sm" color="contentSecondary" numberOfLines={2}>
-            {note.preview}
-          </Text>
-        ) : null}
-      </View>
-      <View style={styles.rowMeta}>
-        {time ? (
-          <Text variant="label-sm" color="contentTertiary">
-            {time}
-          </Text>
-        ) : null}
-        <View style={styles.badges}>
-          {note.has_transcript ? <MicrophoneIcon size={14} color={colors.contentTertiary} /> : null}
-          {note.has_summary ? <SparkleIcon size={14} color={colors.contentTertiary} /> : null}
-        </View>
-      </View>
-    </Pressable>
-  );
+function CardGap() {
+  return <View style={styles.gap} />;
+}
+
+function GroupGap() {
+  return <View style={styles.groupGap} />;
 }
 
 const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  groupLabel: {
     paddingHorizontal: spacing.xl,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.sm,
-    gap: spacing.md,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.md,
   },
-  title: {
-    flex: 1,
+  groupGap: {
+    height: spacing.lg,
   },
-  addButton: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.round,
-    alignItems: 'center',
-    justifyContent: 'center',
+  card: {
+    paddingHorizontal: spacing.lg,
   },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    paddingHorizontal: spacing.xl,
-    paddingTop: spacing.lg,
-    paddingBottom: spacing.xs,
-  },
-  row: {
-    flexDirection: 'row',
-    gap: spacing.md,
-    paddingHorizontal: spacing.xl,
-    paddingVertical: spacing.md,
-  },
-  rowText: {
-    flex: 1,
-    gap: spacing.xxs,
-  },
-  rowMeta: {
-    alignItems: 'flex-end',
-    gap: spacing.xs,
-  },
-  badges: {
-    flexDirection: 'row',
-    gap: spacing.xs,
-  },
-  listContent: {
-    paddingBottom: spacing.xxl * 2,
-  },
-  emptyContainer: {
-    flexGrow: 1,
-    justifyContent: 'center',
+  gap: {
+    height: spacing.sm,
   },
 });
