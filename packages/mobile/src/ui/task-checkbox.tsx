@@ -9,9 +9,11 @@ interface TaskCheckboxProps {
   checked: boolean;
   onToggle: () => void;
   label: string;
+  /** `square` in the task list (rounded square, like the web); round elsewhere. */
+  shape?: 'round' | 'square';
 }
 
-export function TaskCheckbox({ checked, onToggle, label }: TaskCheckboxProps) {
+export function TaskCheckbox({ checked, onToggle, label, shape = 'round' }: TaskCheckboxProps) {
   const { t } = useTranslation('ui');
   const { colors } = useTheme();
   return (
@@ -26,6 +28,7 @@ export function TaskCheckbox({ checked, onToggle, label }: TaskCheckboxProps) {
       }}
       style={[
         styles.box,
+        shape === 'square' && styles.square,
         checked
           ? { backgroundColor: colors.contentInfo, borderColor: colors.contentInfo }
           : { borderColor: colors.contentTertiary },
@@ -44,5 +47,9 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  square: {
+    borderRadius: 7,
+    borderCurve: 'continuous',
   },
 });

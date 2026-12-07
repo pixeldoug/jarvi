@@ -3,8 +3,33 @@
     "tasks": "Tarefas",
     "calendar": "Calendário",
     "notes": "Notas",
-    "jarvi": "Jarvi",
+    "apps": "Apps",
     "settings": "Ajustes"
+  },
+  "menu": {
+    "open": "Abrir menu",
+    "close": "Fechar menu",
+    "categories": "Categorias",
+    "newCategory": "Nova categoria",
+    "chats": "Chats",
+    "search": "Buscar"
+  },
+  "header": {
+    "profile": "{{name}}, abrir ajustes"
+  },
+  "search": {
+    "title": "Buscar",
+    "placeholder": "Buscar tarefas, notas e conversas",
+    "inputLabel": "Buscar",
+    "hintTitle": "Busque em tudo",
+    "hintDescription": "Tarefas, notas e conversas com a Jarvi em um só lugar.",
+    "emptyTitle": "Nada encontrado",
+    "emptyDescription": "Tente outras palavras.",
+    "groups": {
+      "tasks": "Tarefas",
+      "notes": "Notas",
+      "chats": "Chats"
+    }
   },
   "chip": {
     "remove": "Remover {{label}}"

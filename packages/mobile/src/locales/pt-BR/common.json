@@ -19,11 +19,13 @@
     "done": "Pronto",
     "ok": "OK",
     "tryAgain": "Tentar de novo",
-    "signOut": "Sair"
+    "signOut": "Sair",
+    "connect": "Conectar"
   },
   "status": {
     "loading": "Carregando…",
-    "saving": "Salvando…"
+    "saving": "Salvando…",
+    "comingSoon": "Em breve"
   },
   "errors": {
     "generic": "Algo deu errado. Tente de novo.",

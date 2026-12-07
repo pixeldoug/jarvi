@@ -28,6 +28,7 @@ import type {
   NoteTranscriptSegment,
   TranscriptionUpload,
 } from '@/types/notes';
+import type { StoredChatMessage } from '@/features/chat/stream-events';
 import { api } from './client';
 
 export const authApi = {
@@ -162,4 +163,31 @@ export const notesApi = {
     api.post<{ tasks: NoteCreatedTask[] }>(`${notePath(id)}/tasks`, { items }),
   reviewStep: (id: string, stepId: string, decision: NoteStepDecision) =>
     api.post<NoteStepReviewResponse>(`${notePath(id)}/steps/${encodeURIComponent(stepId)}/review`, { decision }),
+};
+
+/** A recorded conversation (web `ChatConversationListItem`). Turns are recorded by POST /api/ai/chat. */
+export interface ChatConversation {
+  id: string;
+  /** '' when the first message had no text (shown as "Nova conversa"). */
+  title: string;
+  /** Context of the latest turn: the conversation continues with it. */
+  mode: 'general' | 'task' | 'note';
+  task_id: string | null;
+  note_id: string | null;
+  created_at: string;
+  /** Last message. */
+  updated_at: string;
+}
+
+export const chatsApi = {
+  list: () => api.get<ChatConversation[]>('/api/chats'),
+  get: (id: string) =>
+    api.get<ChatConversation & { messages: StoredChatMessage[] }>(`/api/chats/${encodeURIComponent(id)}`),
+};
+
+/** What the Apps screen needs to know about each connection. */
+export const appsApi = {
+  whatsapp: () => api.get<{ linked?: boolean; phone?: string | null }>('/api/users/whatsapp-link'),
+  /** AI assistants (MCP): connected when there is a token or a client. */
+  assistants: () => api.get<{ tokens?: unknown[]; clients?: unknown[] }>('/api/mcp/status'),
 };

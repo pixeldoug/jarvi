@@ -1,10 +1,19 @@
 {
   "screen": {
     "title": "Tarefas",
-    "newTask": "Nova tarefa",
-    "talkToJarvi": "Falar com a Jarvi",
     "sectionA11y_one": "{{title}}, {{count}} tarefas",
     "sectionA11y_other": "{{title}}, {{count}} tarefas"
+  },
+  "options": {
+    "label": "Mais opções",
+    "collapseAll": "Colapsar tudo",
+    "expandAll": "Expandir tudo",
+    "filter": "Filtrar"
+  },
+  "taskMenu": {
+    "askJarvi": "Perguntar pra Jarvi",
+    "reschedule": "Reagendar",
+    "editTitle": "Editar título"
   },
   "views": {
     "all": "Todas",
@@ -117,7 +126,8 @@
   },
   "row": {
     "viaWhatsApp": "pelo WhatsApp",
-    "openHint": "Abre os detalhes da tarefa"
+    "openHint": "Abre os detalhes da tarefa",
+    "moreA11y": "Mais opções de {{title}}"
   },
   "toast": {
     "createdFromWhatsApp": "Nova tarefa criada pelo WhatsApp.",

@@ -18,6 +18,9 @@ interface ToastState extends ToastOptions {
   id: number;
 }
 
+/** Clears the prompt bar floating at the bottom of the main screens. */
+const TOAST_BOTTOM = 84;
+
 const ToastContext = createContext<((options: ToastOptions) => void) | null>(null);
 
 /** Bottom toast for confirmations and undo, styled like the web Sonner toasts. */
@@ -52,7 +55,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           entering={FadeInDown}
           exiting={FadeOutDown}
           pointerEvents="box-none"
-          style={[styles.container, { bottom: insets.bottom + 72 }]}
+          style={[styles.container, { bottom: insets.bottom + TOAST_BOTTOM }]}
         >
           <View style={styles.toast} accessibilityLiveRegion="polite" accessibilityRole="alert">
             <Text variant="body-md" style={styles.message}>

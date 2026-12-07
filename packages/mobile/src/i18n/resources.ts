@@ -13,6 +13,7 @@
  */
 import type { Locale } from './locale';
 
+import ptBRApps from '../locales/pt-BR/apps.json';
 import ptBRAuth from '../locales/pt-BR/auth.json';
 import ptBRChat from '../locales/pt-BR/chat.json';
 import ptBRCommon from '../locales/pt-BR/common.json';
@@ -24,6 +25,7 @@ import ptBRSubscription from '../locales/pt-BR/subscription.json';
 import ptBRTasks from '../locales/pt-BR/tasks.json';
 import ptBRUi from '../locales/pt-BR/ui.json';
 
+import enUSApps from '../locales/en-US/apps.json';
 import enUSAuth from '../locales/en-US/auth.json';
 import enUSChat from '../locales/en-US/chat.json';
 import enUSCommon from '../locales/en-US/common.json';
@@ -45,6 +47,7 @@ export const NAMESPACES = [
   'chat',
   'settings',
   'subscription',
+  'apps',
   'ui',
 ] as const;
 
@@ -63,6 +66,7 @@ export const ptBR = {
   chat: ptBRChat,
   settings: ptBRSettings,
   subscription: ptBRSubscription,
+  apps: ptBRApps,
   ui: ptBRUi,
 } satisfies Record<Namespace, object>;
 
@@ -80,6 +84,7 @@ export const enUS: typeof ptBR = {
   chat: enUSChat,
   settings: enUSSettings,
   subscription: enUSSubscription,
+  apps: enUSApps,
   ui: enUSUi,
 };
 

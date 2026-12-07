@@ -82,7 +82,7 @@ export default function SettingsScreen() {
   };
 
   return (
-    <SafeAreaView edges={['top']} style={[styles.root, { backgroundColor: colors.surfaceGrouped }]}>
+    <SafeAreaView edges={[]} style={[styles.root, { backgroundColor: colors.surfaceGrouped }]}>
       <ScrollView contentContainerStyle={styles.content} contentInsetAdjustmentBehavior="automatic">
         <View style={styles.profile}>
           <Text variant="heading-lg">{displayName(user, { locale })}</Text>

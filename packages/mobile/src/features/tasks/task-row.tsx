@@ -1,13 +1,13 @@
-import { memo } from 'react';
+import { memo, useRef, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { useLocale } from '@/i18n';
-import { dateKeyOf, toDateKey } from '@/lib/dates';
 import { formatRecurrence } from '@/lib/recurrence';
 import { useTheme } from '@/theme/theme-provider';
 import { spacing } from '@/theme/tokens';
-import { FireSimpleIcon, HashIcon, RepeatIcon, WhatsappLogoIcon } from '@/ui/icons';
+import type { ViewInstance } from '@/ui/dropdown-menu';
+import { DotsThreeVerticalIcon, FireSimpleIcon } from '@/ui/icons';
 import { TaskCheckbox } from '@/ui/task-checkbox';
 import { Text } from '@/ui/text';
 import type { Task } from '@/types/models';
@@ -29,15 +29,20 @@ interface TaskRowProps {
   today: Date;
   onToggle: (task: Task) => void;
   onOpen: (task: Task) => void;
+  /** Shows the ⋮ button; gets the button so a menu can open under it. */
+  onMenu?: (task: Task, button: RefObject<ViewInstance | null>) => void;
 }
 
-function TaskRowComponent({ task, today, onToggle, onOpen }: TaskRowProps) {
+/**
+ * A task in a list: checkbox, title and the ⋮ menu. The date, repeat and
+ * category are not drawn (the section says when); screen readers still get them.
+ */
+function TaskRowComponent({ task, today, onToggle, onOpen, onMenu }: TaskRowProps) {
   const { colors } = useTheme();
   const { t } = useTranslation('tasks');
   const locale = useLocale();
+  const menuButton = useRef<ViewInstance>(null);
   const dueLabel = formatDueLabel(task.due_date, task.time, { now: today, locale });
-  const dueKey = dateKeyOf(task.due_date);
-  const overdue = !task.completed && !!dueKey && dueKey < toDateKey(today);
   const recurrence = formatRecurrence(task.recurrence_type, task.recurrence_config, { locale });
   const fromWhatsApp = task.source === 'whatsapp' || !!task.original_whatsapp_content;
   const priorityColor =
@@ -48,63 +53,48 @@ function TaskRowComponent({ task, today, onToggle, onOpen }: TaskRowProps) {
         : colors.contentInfo;
   const title = displayTitle(task.title);
   const category = categoryLabel(task.category, { locale });
-  const metaColor = task.completed ? colors.contentTertiary : colors.contentSecondary;
 
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={[title, dueLabel, recurrence, category, fromWhatsApp && t('row.viaWhatsApp')]
-        .filter(Boolean)
-        .join(', ')}
-      accessibilityHint={t('row.openHint')}
-      onPress={() => onOpen(task)}
-      style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfaceSecondary }]}
-    >
+    <View style={styles.row}>
       <View style={styles.checkbox}>
-        <TaskCheckbox checked={task.completed} onToggle={() => onToggle(task)} label={title} />
+        <TaskCheckbox checked={task.completed} onToggle={() => onToggle(task)} label={title} shape="square" />
       </View>
-      <View style={styles.body}>
-        <View style={styles.titleLine}>
-          {task.priority ? (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={[title, dueLabel, recurrence, category, fromWhatsApp && t('row.viaWhatsApp')]
+          .filter(Boolean)
+          .join(', ')}
+        accessibilityHint={t('row.openHint')}
+        onPress={() => onOpen(task)}
+        style={({ pressed }) => [styles.body, { opacity: pressed ? 0.6 : 1 }]}
+      >
+        {task.priority ? (
+          <View style={styles.priority}>
             <FireSimpleIcon size={14} weight="fill" color={task.completed ? colors.contentTertiary : priorityColor} />
-          ) : null}
-          <Text
-            variant="body-md"
-            color={task.completed ? 'contentTertiary' : 'contentPrimary'}
-            style={[styles.title, task.completed && styles.completed]}
-            numberOfLines={2}
-          >
-            {title}
-          </Text>
-        </View>
-        {dueLabel || recurrence || category || fromWhatsApp ? (
-          <View style={styles.meta}>
-            {dueLabel ? (
-              <Text variant="body-sm" style={{ color: overdue ? colors.contentNegative : metaColor }}>
-                {dueLabel}
-              </Text>
-            ) : null}
-            {recurrence ? (
-              <View style={styles.metaItem}>
-                <RepeatIcon size={12} color={metaColor} />
-                <Text variant="body-sm" style={{ color: metaColor }} numberOfLines={1}>
-                  {recurrence}
-                </Text>
-              </View>
-            ) : null}
-            {category ? (
-              <View style={styles.metaItem}>
-                <HashIcon size={12} color={metaColor} />
-                <Text variant="body-sm" style={{ color: metaColor }} numberOfLines={1}>
-                  {category}
-                </Text>
-              </View>
-            ) : null}
-            {fromWhatsApp ? <WhatsappLogoIcon size={13} color={metaColor} /> : null}
           </View>
         ) : null}
-      </View>
-    </Pressable>
+        <Text
+          variant="label-md-strong"
+          color={task.completed ? 'contentTertiary' : 'contentPrimary'}
+          style={[styles.title, task.completed && styles.completed]}
+          numberOfLines={2}
+        >
+          {title}
+        </Text>
+      </Pressable>
+      {onMenu ? (
+        <Pressable
+          ref={menuButton}
+          accessibilityRole="button"
+          accessibilityLabel={t('row.moreA11y', { title })}
+          hitSlop={12}
+          onPress={() => onMenu(task, menuButton)}
+          style={({ pressed }) => [styles.menu, { opacity: pressed ? 0.5 : 1 }]}
+        >
+          <DotsThreeVerticalIcon size={20} color={colors.contentTertiary} />
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
 
@@ -115,20 +105,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: spacing.md,
-    paddingHorizontal: spacing.xl,
-    paddingVertical: spacing.md,
+    paddingLeft: spacing.xl,
+    paddingRight: spacing.lg,
   },
   checkbox: {
-    paddingTop: 1,
+    paddingVertical: spacing.lg,
   },
   body: {
     flex: 1,
-    gap: spacing.xxs,
-  },
-  titleLine: {
     flexDirection: 'row',
-    alignItems: 'center',
     gap: spacing.xs,
+    paddingVertical: spacing.lg,
+  },
+  priority: {
+    paddingTop: spacing.xs,
   },
   title: {
     flexShrink: 1,
@@ -136,17 +126,8 @@ const styles = StyleSheet.create({
   completed: {
     textDecorationLine: 'line-through',
   },
-  meta: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    columnGap: spacing.md,
-    rowGap: spacing.xxs,
-  },
-  metaItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xxs,
-    maxWidth: 160,
+  menu: {
+    paddingTop: spacing.lg + 1,
+    paddingBottom: spacing.lg,
   },
 });

@@ -53,7 +53,7 @@ export default function CalendarScreen() {
   const selectedLabel = formatDate(selectedDate, 'weekdayDayMonthLong', { now: today });
 
   return (
-    <SafeAreaView edges={['top']} style={[styles.root, { backgroundColor: colors.surfacePrimary }]}>
+    <SafeAreaView edges={[]} style={[styles.root, { backgroundColor: colors.surfacePrimary }]}>
       <FlatList
         data={dayTasks}
         keyExtractor={(task) => task.id}
