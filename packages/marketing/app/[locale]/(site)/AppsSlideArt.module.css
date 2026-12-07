@@ -1,0 +1,838 @@
+/* The "Apps" carousel slide (Figma 391:20047). Everything is laid out at the
+   Figma size, 2400 × 1352, and the whole drawing is scaled to the slide, so
+   the numbers below are the Figma ones. Generated values (keyframes) follow
+   the Figma timeline: 7 s, looping. */
+
+.frame {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  container-type: inline-size;
+  background: linear-gradient(155.775deg, rgb(219, 220, 254) 5.4684%, rgb(210, 197, 253) 126.3%);
+  pointer-events: none;
+}
+
+.art {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 2400px;
+  height: 1352px;
+  /* slide width / 2400px, as a plain number */
+  transform: scale(tan(atan2(100cqw, 2400px)));
+  transform-origin: 0 0;
+  color: #18191b;
+  font-size: 23.033px;
+  font-weight: 500;
+  line-height: 33.782px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.art p {
+  margin: 0;
+}
+
+.art img {
+  display: block;
+  flex-shrink: 0;
+}
+
+.noise {
+  position: absolute;
+  inset: 0 0 0 2px;
+  background: url('/assets/v2/apps/noise.png') 0 0 / 303.899px 303.899px;
+  opacity: 0.04;
+}
+
+/* Settings dialog behind the screen. The picture is the part of it that
+   shows inside the frame. */
+.dialog {
+  position: absolute;
+  top: -222px;
+  left: 1521px;
+  width: 2141px;
+  height: 1524px;
+  overflow: hidden;
+  border-radius: 33.446px;
+  background: #fff;
+  box-shadow: 0 2.09px 4.181px rgba(9, 9, 11, 0.05);
+  opacity: 0.16;
+}
+
+.dialog img {
+  position: absolute;
+  top: 222px;
+  left: 0.82px;
+}
+
+/* Sidebar */
+
+.sidebar {
+  position: absolute;
+  top: 128px;
+  left: 89.62px;
+  display: flex;
+  flex-direction: column;
+  gap: 36.853px;
+  box-sizing: border-box;
+  width: 491.379px;
+  height: 1058px;
+  padding-top: 42.996px;
+  overflow: hidden;
+  border-radius: 55.28px;
+  background: linear-gradient(
+    111.291deg,
+    rgb(255, 255, 255) 9.1931%,
+    rgb(255, 255, 255) 72.776%,
+    rgba(255, 255, 255, 0.8) 90.714%
+  );
+}
+
+.profile {
+  display: flex;
+  flex-shrink: 0;
+  gap: 6.142px;
+  align-items: center;
+  padding: 0 42.996px 0 36.853px;
+}
+
+.profileButton {
+  display: flex;
+  flex: 1;
+  gap: 18.427px;
+  align-items: center;
+  min-width: 0;
+  padding: 9.213px;
+}
+
+.art .avatar {
+  width: 73.707px;
+  height: 73.707px;
+  border-radius: 24.569px;
+  object-fit: cover;
+}
+
+.profileText {
+  display: flex;
+  flex-direction: column;
+  gap: 3.071px;
+}
+
+.profileName {
+  letter-spacing: -0.3839px;
+}
+
+.profilePlan {
+  color: #4b5058;
+  font-size: 16.891px;
+  font-weight: 400;
+  line-height: 24.569px;
+  letter-spacing: -0.1536px;
+}
+
+.collapse {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 61.422px;
+  height: 61.422px;
+}
+
+.sidebarBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 36.853px;
+  align-items: center;
+  min-height: 0;
+  padding: 0 3.071px;
+  overflow: hidden;
+}
+
+.nav {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: 3.071px;
+  box-sizing: border-box;
+  width: 485.237px;
+  height: 304.041px;
+  padding: 0 18.427px;
+}
+
+.navItem {
+  display: flex;
+  flex-shrink: 0;
+  gap: 12.284px;
+  align-items: center;
+  box-sizing: border-box;
+  width: 448.383px;
+  height: 73.707px;
+  padding: 18.427px 18.427px 18.427px 24.569px;
+  border-radius: 18.427px;
+}
+
+.navItemActive {
+  background: #f3f1fc;
+  color: #6137f3;
+}
+
+.navIcon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 24.569px;
+  height: 24.569px;
+}
+
+.navLabel {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chats {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: 12.284px;
+  align-items: center;
+  box-sizing: border-box;
+  width: 485.237px;
+  padding: 0 12.284px;
+}
+
+.chatsTitle {
+  display: flex;
+  gap: 6.142px;
+  align-items: center;
+  box-sizing: border-box;
+  width: 460.668px;
+  height: 58.351px;
+  padding: 12.284px 15.356px 12.284px 24.569px;
+  color: #4b5058;
+  letter-spacing: -0.3839px;
+}
+
+.chatList {
+  display: flex;
+  flex-direction: column;
+  gap: 3.071px;
+  box-sizing: border-box;
+  width: 460.668px;
+  padding: 0 6.142px;
+}
+
+.sidebarFooter {
+  display: flex;
+  flex-shrink: 0;
+  gap: 18.427px;
+  align-items: center;
+  box-sizing: border-box;
+  height: 118.24px;
+  padding: 27.64px 42.996px;
+  border-top: 1.536px solid #d8dbe0;
+}
+
+.theme {
+  display: flex;
+  flex: 1;
+  gap: 12.284px;
+  align-items: center;
+  min-width: 0;
+  letter-spacing: -0.3839px;
+}
+
+.themeSwitch {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  box-sizing: border-box;
+  width: 85.991px;
+  height: 42.996px;
+  padding: 3.071px;
+  border-radius: 999px;
+  background: #f9f9fa;
+}
+
+.themeKnob {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36.853px;
+  height: 36.853px;
+  border-radius: 50%;
+  background: #6137f3;
+}
+
+.footerButtons {
+  display: flex;
+  flex-shrink: 0;
+  gap: 12.284px;
+}
+
+.footerButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 61.422px;
+  height: 61.422px;
+  border: 1.536px solid #d8dbe0;
+  border-radius: 24.569px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* Apps screen */
+
+.main {
+  position: absolute;
+  top: 130px;
+  left: 610px;
+  display: flex;
+  flex-direction: column;
+  gap: 60px;
+  align-items: center;
+  box-sizing: border-box;
+  width: 1662px;
+  height: 1056px;
+  padding: 96px 60px;
+  overflow: hidden;
+  border-radius: 32px;
+  background: #fff;
+  font-size: 23.599px;
+  line-height: 34.612px;
+  letter-spacing: -0.3933px;
+}
+
+/* Figma rounds a text box up to whole pixels; the heights below keep the
+   rows where it puts them. */
+.title {
+  flex-shrink: 0;
+  align-self: stretch;
+  height: 59px;
+  color: #09090b;
+  font-size: 51.945px;
+  font-weight: 600;
+  line-height: 58.438px;
+  letter-spacing: -1.2175px;
+}
+
+.sections {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: 50.345px;
+  box-sizing: border-box;
+  width: 1321.563px;
+  padding: 0 62.932px;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 25.173px;
+}
+
+.sectionTitle {
+  height: 35px;
+  color: #4b5058;
+}
+
+.appList {
+  display: flex;
+  flex-direction: column;
+  gap: 12.586px;
+}
+
+.app {
+  display: flex;
+  gap: 37.759px;
+  align-items: center;
+  padding: 25.173px 37.759px 25.173px 25.173px;
+  border-radius: 37.759px;
+  background: #f9f9fa;
+}
+
+.appMain {
+  display: flex;
+  flex: 1;
+  gap: 25.173px;
+  align-items: center;
+  min-width: 0;
+}
+
+.tileClip {
+  flex-shrink: 0;
+  width: 75.518px;
+  height: 75.518px;
+  overflow: hidden;
+  border-radius: 25.173px;
+  background: #eeeff2;
+}
+
+.tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 25.173px;
+  background: #fff;
+}
+
+.tileWhatsapp {
+  background: #25d366;
+}
+
+.appText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3.147px;
+  min-width: 0;
+}
+
+.appDetail {
+  height: 34px;
+  color: #4b5058;
+  font-weight: 400;
+  line-height: 33.039px;
+  letter-spacing: 0.3147px;
+}
+
+.more {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 62.932px;
+  height: 62.932px;
+}
+
+/* Pills. Their right edges line up, so a longer text grows to the left. */
+
+.pill {
+  position: absolute;
+  right: 58.68px;
+  display: flex;
+  gap: 20.166px;
+  align-items: center;
+  box-sizing: border-box;
+  height: 114.28px;
+  padding: 0 47.055px 0 40.332px;
+  border: 3.361px solid #2b2d31;
+  border-radius: 53.777px;
+  background: #18191b;
+  box-shadow:
+    0 0 3.361px rgba(9, 9, 11, 0.2),
+    0 53.777px 120.997px rgba(9, 9, 11, 0.18);
+  color: #eeeff2;
+  font-size: 36.971px;
+  line-height: 60.499px;
+}
+
+.pillWhatsapp {
+  top: 291px;
+}
+
+.pillGmail {
+  top: 459px;
+}
+
+.pillCalendar {
+  top: 655px;
+}
+
+.pillChatgpt {
+  top: 838px;
+}
+
+/* Motion. Each track is its own animation, as in Figma, so opacity, position
+   and size keep their own timing. */
+
+.frame[data-playing='true'] .shell {
+  animation:
+    appsShellFade 7s linear infinite,
+    appsShellFloat 7s linear infinite;
+}
+
+.frame[data-playing='true'] .dialog {
+  animation:
+    appsDialogFade 7s linear infinite,
+    appsDialogFloat 7s linear infinite;
+}
+
+.frame[data-playing='true'] .tileWhatsapp {
+  animation: appsTileWhatsapp 7s linear infinite;
+}
+
+.frame[data-playing='true'] .tileGmail {
+  animation: appsTileGmail 7s linear infinite;
+}
+
+.frame[data-playing='true'] .tileCalendar {
+  animation: appsTileCalendar 7s linear infinite;
+}
+
+.frame[data-playing='true'] .tileChatgpt {
+  animation: appsTileChatgpt 7s linear infinite;
+}
+
+.frame[data-playing='true'] .pillWhatsapp {
+  animation:
+    appsPillWhatsappFade 7s linear infinite,
+    appsPillWhatsappGrow 7s linear infinite,
+    appsPillWhatsappFly 7s linear infinite;
+}
+
+.frame[data-playing='true'] .pillGmail {
+  animation:
+    appsPillGmailFade 7s linear infinite,
+    appsPillGmailGrow 7s linear infinite,
+    appsPillGmailFly 7s linear infinite;
+}
+
+.frame[data-playing='true'] .pillCalendar {
+  animation:
+    appsPillCalendarFade 7s linear infinite,
+    appsPillCalendarGrow 7s linear infinite,
+    appsPillCalendarFly 7s linear infinite;
+}
+
+.frame[data-playing='true'] .pillChatgpt {
+  animation:
+    appsPillChatgptFade 7s linear infinite,
+    appsPillChatgptGrow 7s linear infinite,
+    appsPillChatgptFly 7s linear infinite;
+}
+
+@keyframes appsShellFade {
+  0% {
+    opacity: 0;
+    animation-timing-function: ease-out;
+  }
+  10%,
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes appsShellFloat {
+  0% {
+    translate: 0 60px;
+    animation-timing-function: ease-out;
+  }
+  12.86% {
+    translate: 0 0;
+    animation-timing-function: ease-in-out;
+  }
+  50% {
+    translate: 0 -10px;
+    animation-timing-function: ease-in-out;
+  }
+  85.71%,
+  100% {
+    translate: 0 0;
+  }
+}
+
+@keyframes appsDialogFade {
+  0% {
+    opacity: 0;
+    animation-timing-function: ease-out;
+  }
+  15.71%,
+  100% {
+    opacity: 0.16;
+  }
+}
+
+@keyframes appsDialogFloat {
+  0% {
+    translate: 0 30px;
+    animation-timing-function: ease-out;
+  }
+  17.14% {
+    translate: 0 0;
+    animation-timing-function: ease-in-out;
+  }
+  50% {
+    translate: 0 -4px;
+    animation-timing-function: ease-in-out;
+  }
+  85.71%,
+  100% {
+    translate: 0 0;
+  }
+}
+
+@keyframes appsTileWhatsapp {
+  0%,
+  12.14% {
+    scale: 1;
+    animation-timing-function: ease-out;
+  }
+  14.29% {
+    scale: 1.2;
+    animation-timing-function: cubic-bezier(0.25, 0.9, 0.4, 1.03);
+    animation-timing-function: linear(0, 0.0657, 0.2108, 0.3805, 0.5428, 0.682, 0.7927, 0.8753, 0.9333, 0.9716, 0.9951, 1.008, 1.0138, 1.0152, 1.0141, 1.0119, 1.0093, 1.0068, 1.0048, 1.0031, 1.0019, 1.001, 1.0004, 1.0001, 1);
+  }
+  21.43%,
+  100% {
+    scale: 1;
+  }
+}
+
+@keyframes appsTileGmail {
+  0%,
+  20.71% {
+    scale: 1;
+    animation-timing-function: ease-out;
+  }
+  22.86% {
+    scale: 1.2;
+    animation-timing-function: cubic-bezier(0.25, 0.9, 0.4, 1.03);
+    animation-timing-function: linear(0, 0.0657, 0.2108, 0.3805, 0.5428, 0.682, 0.7927, 0.8753, 0.9333, 0.9716, 0.9951, 1.008, 1.0138, 1.0152, 1.0141, 1.0119, 1.0093, 1.0068, 1.0048, 1.0031, 1.0019, 1.001, 1.0004, 1.0001, 1);
+  }
+  30%,
+  100% {
+    scale: 1;
+  }
+}
+
+@keyframes appsTileCalendar {
+  0%,
+  29.29% {
+    scale: 1;
+    animation-timing-function: ease-out;
+  }
+  31.43% {
+    scale: 1.2;
+    animation-timing-function: cubic-bezier(0.25, 0.9, 0.4, 1.03);
+    animation-timing-function: linear(0, 0.0657, 0.2108, 0.3805, 0.5428, 0.682, 0.7927, 0.8753, 0.9333, 0.9716, 0.9951, 1.008, 1.0138, 1.0152, 1.0141, 1.0119, 1.0093, 1.0068, 1.0048, 1.0031, 1.0019, 1.001, 1.0004, 1.0001, 1);
+  }
+  38.57%,
+  100% {
+    scale: 1;
+  }
+}
+
+@keyframes appsTileChatgpt {
+  0%,
+  37.86% {
+    scale: 1;
+    animation-timing-function: ease-out;
+  }
+  40% {
+    scale: 1.2;
+    animation-timing-function: cubic-bezier(0.25, 0.9, 0.4, 1.03);
+    animation-timing-function: linear(0, 0.0657, 0.2108, 0.3805, 0.5428, 0.682, 0.7927, 0.8753, 0.9333, 0.9716, 0.9951, 1.008, 1.0138, 1.0152, 1.0141, 1.0119, 1.0093, 1.0068, 1.0048, 1.0031, 1.0019, 1.001, 1.0004, 1.0001, 1);
+  }
+  47.14%,
+  100% {
+    scale: 1;
+  }
+}
+
+@keyframes appsPillWhatsappFade {
+  0%,
+  14.29% {
+    opacity: 0;
+    animation-timing-function: ease-out;
+  }
+  15.71%,
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes appsPillWhatsappGrow {
+  0%,
+  14.29% {
+    scale: 0.08;
+    animation-timing-function: ease-out;
+  }
+  17.14% {
+    scale: 0.3;
+    animation-timing-function: cubic-bezier(0.25, 0.9, 0.4, 1.03);
+    animation-timing-function: linear(0, 0.0657, 0.2108, 0.3805, 0.5428, 0.682, 0.7927, 0.8753, 0.9333, 0.9716, 0.9951, 1.008, 1.0138, 1.0152, 1.0141, 1.0119, 1.0093, 1.0068, 1.0048, 1.0031, 1.0019, 1.001, 1.0004, 1.0001, 1);
+  }
+  28.57%,
+  100% {
+    scale: 1;
+  }
+}
+
+@keyframes appsPillWhatsappFly {
+  0%,
+  17.14% {
+    translate: -1066px 120px;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  28.57% {
+    translate: 0 0;
+    animation-timing-function: ease-in-out;
+  }
+  64.29% {
+    translate: 0 -10px;
+    animation-timing-function: ease-in-out;
+  }
+  100% {
+    translate: 0 0;
+  }
+}
+
+@keyframes appsPillGmailFade {
+  0%,
+  22.86% {
+    opacity: 0;
+    animation-timing-function: ease-out;
+  }
+  24.29%,
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes appsPillGmailGrow {
+  0%,
+  22.86% {
+    scale: 0.08;
+    animation-timing-function: ease-out;
+  }
+  25.71% {
+    scale: 0.3;
+    animation-timing-function: cubic-bezier(0.25, 0.9, 0.4, 1.03);
+    animation-timing-function: linear(0, 0.0657, 0.2108, 0.3805, 0.5428, 0.682, 0.7927, 0.8753, 0.9333, 0.9716, 0.9951, 1.008, 1.0138, 1.0152, 1.0141, 1.0119, 1.0093, 1.0068, 1.0048, 1.0031, 1.0019, 1.001, 1.0004, 1.0001, 1);
+  }
+  37.14%,
+  100% {
+    scale: 1;
+  }
+}
+
+@keyframes appsPillGmailFly {
+  0%,
+  25.71% {
+    translate: -1080px 91px;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  37.14% {
+    translate: 0 0;
+    animation-timing-function: ease-in-out;
+  }
+  68.57% {
+    translate: 0 10px;
+    animation-timing-function: ease-in-out;
+  }
+  100% {
+    translate: 0 0;
+  }
+}
+
+@keyframes appsPillCalendarFade {
+  0%,
+  31.43% {
+    opacity: 0;
+    animation-timing-function: ease-out;
+  }
+  32.86%,
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes appsPillCalendarGrow {
+  0%,
+  31.43% {
+    scale: 0.08;
+    animation-timing-function: ease-out;
+  }
+  34.29% {
+    scale: 0.3;
+    animation-timing-function: cubic-bezier(0.25, 0.9, 0.4, 1.03);
+    animation-timing-function: linear(0, 0.0657, 0.2108, 0.3805, 0.5428, 0.682, 0.7927, 0.8753, 0.9333, 0.9716, 0.9951, 1.008, 1.0138, 1.0152, 1.0141, 1.0119, 1.0093, 1.0068, 1.0048, 1.0031, 1.0019, 1.001, 1.0004, 1.0001, 1);
+  }
+  45.71%,
+  100% {
+    scale: 1;
+  }
+}
+
+@keyframes appsPillCalendarFly {
+  0%,
+  34.29% {
+    translate: -1003px 33px;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  45.71% {
+    translate: 0 0;
+    animation-timing-function: ease-in-out;
+  }
+  72.86% {
+    translate: 0 -8px;
+    animation-timing-function: ease-in-out;
+  }
+  100% {
+    translate: 0 0;
+  }
+}
+
+@keyframes appsPillChatgptFade {
+  0%,
+  40% {
+    opacity: 0;
+    animation-timing-function: ease-out;
+  }
+  41.43%,
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes appsPillChatgptGrow {
+  0%,
+  40% {
+    scale: 0.08;
+    animation-timing-function: ease-out;
+  }
+  42.86% {
+    scale: 0.3;
+    animation-timing-function: cubic-bezier(0.25, 0.9, 0.4, 1.03);
+    animation-timing-function: linear(0, 0.0657, 0.2108, 0.3805, 0.5428, 0.682, 0.7927, 0.8753, 0.9333, 0.9716, 0.9951, 1.008, 1.0138, 1.0152, 1.0141, 1.0119, 1.0093, 1.0068, 1.0048, 1.0031, 1.0019, 1.001, 1.0004, 1.0001, 1);
+  }
+  54.29%,
+  100% {
+    scale: 1;
+  }
+}
+
+@keyframes appsPillChatgptFly {
+  0%,
+  42.86% {
+    translate: -1015px -11px;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  54.29% {
+    translate: 0 0;
+    animation-timing-function: ease-in-out;
+  }
+  77.14% {
+    translate: 0 10px;
+    animation-timing-function: ease-in-out;
+  }
+  100% {
+    translate: 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .frame[data-playing='true'] :is(.shell, .dialog, .tile, .pill) {
+    animation: none;
+  }
+}
