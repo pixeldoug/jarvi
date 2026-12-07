@@ -45,26 +45,6 @@
   box-shadow: 0 30.47px 60.94px rgba(13, 10, 31, 0.28);
 }
 
-/* Entrance (Figma motion on 425:30564): the phone starts 35.683px to the
-   left and slides into place. Played once, when the art shows on screen. */
-.frame[data-entrance='waiting'] .phone {
-  transform: translateX(-35.683px);
-}
-
-.frame[data-entrance='playing'] .phone {
-  animation: phoneIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) 0.15s both;
-}
-
-@keyframes phoneIn {
-  from {
-    transform: translateX(-35.683px);
-  }
-
-  to {
-    transform: translateX(0);
-  }
-}
-
 .screen {
   position: absolute;
   top: 8.89px;

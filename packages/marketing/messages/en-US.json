@@ -156,7 +156,7 @@
         "next": "Next"
       },
       "slides": {
-        "whatsapp": {
+        "devices": {
           "title": "Capture tasks any way you like, wherever you are",
           "description": "Send texts, voice notes, or documents, and Jarvi gets the context and creates the tasks for you."
         },

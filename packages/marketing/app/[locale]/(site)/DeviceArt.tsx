@@ -1,4 +1,3 @@
-import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 
 import styles from './DeviceArt.module.css';
@@ -65,35 +64,8 @@ function TaskRow({ task }: { task: Task }) {
  */
 export function DeviceArt({ className = '' }: { className?: string }) {
   const t = useTranslations('v2.illustrations.devices');
-  const frameRef = useRef<HTMLDivElement | null>(null);
-  // The phone slides in once, the first time the art shows on screen.
-  const [entrance, setEntrance] = useState<'idle' | 'waiting' | 'playing'>('idle');
-
-  useEffect(() => {
-    const frame = frameRef.current;
-    if (!frame || typeof IntersectionObserver === 'undefined') return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    setEntrance('waiting');
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry.isIntersecting) return;
-        setEntrance('playing');
-        observer.disconnect();
-      },
-      { threshold: 0.35 },
-    );
-    observer.observe(frame);
-    return () => observer.disconnect();
-  }, []);
-
   return (
-    <div
-      ref={frameRef}
-      className={`${styles.frame} ${className}`}
-      role="img"
-      aria-label={t('ariaLabel')}
-      data-entrance={entrance}
-    >
+    <div className={`${styles.frame} ${className}`} role="img" aria-label={t('ariaLabel')}>
       <div className={styles.art} aria-hidden="true">
         <img src={`${I}/bg-green.svg`} alt="" className={styles.background} />
 

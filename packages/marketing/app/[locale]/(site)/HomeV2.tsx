@@ -29,14 +29,19 @@ const A = '/assets/v2';
 
 type Slide = {
   /** Key of `v2.home.slides`. */
-  key: 'whatsapp' | 'apps' | 'memory' | 'withOrWithoutAi' | 'chat' | 'theme';
+  key: 'devices' | 'apps' | 'memory' | 'withOrWithoutAi' | 'chat' | 'theme';
   // Screenshots of the pt-BR app; en-US reuses them until there are English ones.
   image: string;
   video?: { webm: string; mp4: string };
 };
 
 const slides: Slide[] = [
-  { key: 'whatsapp', image: `${A}/slide-whatsapp.png` },
+  {
+    // Figma 406:7029 ("Devices · animação"), exported as a 7 s video.
+    key: 'devices',
+    image: `${A}/slide-dispositivos.jpg`,
+    video: { webm: '/assets/videos/devices-jarvi.webm', mp4: '/assets/videos/devices-jarvi.mp4' },
+  },
   { key: 'apps', image: `${A}/slide-apps.png` },
   { key: 'memory', image: `${A}/slide-memoria.png` },
   {
