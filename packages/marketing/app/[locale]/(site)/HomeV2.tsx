@@ -423,18 +423,23 @@ function Carousel() {
   }, [active, started, paused, hovered, reducedMotion, ended]);
 
   // Only the active slide's video plays, and only once the carousel is seen.
+  // With reduced motion none plays: each one rests on its poster.
   useEffect(() => {
     if (!seen) return;
     videoRefs.current.forEach((video, index) => {
       if (!video) return;
-      if (index === active) {
+      if (reducedMotion) {
+        video.pause();
+        // A video that already played goes back to its poster.
+        if (video.currentTime > 0) video.load();
+      } else if (index === active) {
         video.currentTime = 0;
         void video.play().catch(() => {});
       } else {
         video.pause();
       }
     });
-  }, [active, seen]);
+  }, [active, seen, reducedMotion]);
 
   const goTo = (index: number) => {
     const next = Math.max(0, Math.min(slides.length - 1, index));
