@@ -789,6 +789,11 @@ export async function deleteReminder(
   return true;
 }
 
+/**
+ * Callers read the row a moment before writing it. The status guard keeps a
+ * reminder that was cancelled in between (by the person, or by a cleanup)
+ * from being scheduled again.
+ */
 const setReminderSchedule = async (
   reminderId: string,
   triggerAt: string | null,
@@ -798,15 +803,33 @@ const setReminderSchedule = async (
 
   if (isPostgreSQL()) {
     await getPool().query(
-      'UPDATE task_reminders SET trigger_at = $1, status = $2, updated_at = $3 WHERE id = $4',
+      `UPDATE task_reminders SET trigger_at = $1, status = $2, updated_at = $3
+       WHERE id = $4 AND status IN ('pending', 'scheduled')`,
       [triggerAt, status, now, reminderId],
     );
   } else {
     await getDatabase().run(
-      'UPDATE task_reminders SET trigger_at = ?, status = ?, updated_at = ? WHERE id = ?',
+      `UPDATE task_reminders SET trigger_at = ?, status = ?, updated_at = ?
+       WHERE id = ? AND status IN ('pending', 'scheduled')`,
       [triggerAt, status, now, reminderId],
     );
   }
+};
+
+/** Whether the reminder is still waiting to be sent, read fresh from the database. */
+const isReminderActive = async (reminderId: string): Promise<boolean> => {
+  if (isPostgreSQL()) {
+    const result = await getPool().query(
+      `SELECT 1 FROM task_reminders WHERE id = $1 AND status IN ('pending', 'scheduled')`,
+      [reminderId],
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+  const row = await getDatabase().get(
+    `SELECT 1 FROM task_reminders WHERE id = ? AND status IN ('pending', 'scheduled')`,
+    [reminderId],
+  );
+  return Boolean(row);
 };
 
 export async function rescheduleRemindersForTask(taskId: string): Promise<void> {
@@ -974,13 +997,15 @@ const markReminderSent = async (
   const now = new Date().toISOString();
 
   // Reset the attempt budget so a recurring reminder that hit a transient blip
-  // once does not carry that count into its next occurrence.
+  // once does not carry that count into its next occurrence. Only while the
+  // row is still active: one cancelled during the send stays cancelled,
+  // instead of a recurring one going back to `scheduled`.
   if (isPostgreSQL()) {
     await getPool().query(
       `UPDATE task_reminders
        SET status = $1, trigger_at = $2, sent_at = $3, updated_at = $4,
            attempt_count = 0, last_error = NULL
-       WHERE id = $5`,
+       WHERE id = $5 AND status IN ('pending', 'scheduled')`,
       [nextStatus, nextTriggerAt, now, now, reminderId],
     );
   } else {
@@ -988,7 +1013,7 @@ const markReminderSent = async (
       `UPDATE task_reminders
        SET status = ?, trigger_at = ?, sent_at = ?, updated_at = ?,
            attempt_count = 0, last_error = NULL
-       WHERE id = ?`,
+       WHERE id = ? AND status IN ('pending', 'scheduled')`,
       [nextStatus, nextTriggerAt, now, now, reminderId],
     );
   }
@@ -1120,6 +1145,10 @@ const deliverReminder = async (
     await markReminderSkipped(row.id, 'pro plan required');
     return 'skipped';
   }
+
+  // The batch was read before the sends started: a reminder cancelled since
+  // then must not go out.
+  if (!(await isReminderActive(row.id))) return 'skipped';
 
   // Claimed before the provider call because a rejected send is billed too.
   if (!claimDailyDeliverySlot()) {
