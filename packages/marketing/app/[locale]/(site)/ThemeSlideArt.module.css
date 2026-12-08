@@ -1,0 +1,113 @@
+/* The "tema" carousel slide (Figma section 519:27340: six frames of a
+   prototype, each the same screen on another wallpaper, light or dark). Each
+   frame is a picture of the whole slide at twice the slide's size; they are
+   stacked and cross-fade as in the prototype: 1.5 s each, 0.2 s between,
+   10.2 s in all, looping. Keyframes are generated. */
+
+.frame {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #f1c9a4;
+  pointer-events: none;
+}
+
+.frame img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Frames 2 to 6 wait, hidden, above frame 1. */
+.later {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .frame[data-playing='true'] .frame2 {
+    animation: themeFrame2 10.2s linear infinite;
+  }
+
+  .frame[data-playing='true'] .frame3 {
+    animation: themeFrame3 10.2s linear infinite;
+  }
+
+  .frame[data-playing='true'] .frame4 {
+    animation: themeFrame4 10.2s linear infinite;
+  }
+
+  .frame[data-playing='true'] .frame5 {
+    animation: themeFrame5 10.2s linear infinite;
+  }
+
+  .frame[data-playing='true'] .frame6 {
+    animation: themeFrame6 10.2s linear infinite;
+  }
+}
+
+@keyframes themeFrame2 {
+  0%, 14.706% {
+    opacity: 0;
+  }
+  16.667%, 84.314% {
+    opacity: 1;
+    animation-timing-function: step-end;
+  }
+  88.235%, 100% {
+    opacity: 0;
+  }
+}
+
+@keyframes themeFrame3 {
+  0%, 31.373% {
+    opacity: 0;
+  }
+  33.333%, 84.314% {
+    opacity: 1;
+    animation-timing-function: step-end;
+  }
+  88.235%, 100% {
+    opacity: 0;
+  }
+}
+
+@keyframes themeFrame4 {
+  0%, 48.039% {
+    opacity: 0;
+  }
+  50%, 84.314% {
+    opacity: 1;
+    animation-timing-function: step-end;
+  }
+  88.235%, 100% {
+    opacity: 0;
+  }
+}
+
+@keyframes themeFrame5 {
+  0%, 64.706% {
+    opacity: 0;
+  }
+  66.667%, 84.314% {
+    opacity: 1;
+    animation-timing-function: step-end;
+  }
+  88.235%, 100% {
+    opacity: 0;
+  }
+}
+
+@keyframes themeFrame6 {
+  0%, 81.373% {
+    opacity: 0;
+  }
+  83.333%, 98.039% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}

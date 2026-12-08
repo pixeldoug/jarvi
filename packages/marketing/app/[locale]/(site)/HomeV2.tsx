@@ -17,9 +17,14 @@ import styles from './HomeV2.module.css';
 import { Link } from '../../../i18n/navigation';
 import { Button } from '../../components/Button/Button';
 import { AiChatIllustration } from './AiChatIllustration';
+import { AiModeSlideArt } from './AiModeSlideArt';
+import { AppsSlideArt } from './AppsSlideArt';
+import { ChatSlideArt } from './ChatSlideArt';
+import { MemorySlideArt } from './MemorySlideArt';
 import { ManageCardArt } from './ManageCardArt';
 import { NoteWindow } from './NoteWindow';
 import { DeviceArt } from './DeviceArt';
+import { ThemeSlideArt } from './ThemeSlideArt';
 import { APP_URL } from '../../lib/appLinks';
 import { CtaFooter, SiteNav, pageClassName, useAttributedLinks } from './SiteChrome';
 import { APP_STORE_URL } from '../../lib/storeLinks';
@@ -29,34 +34,43 @@ const A = '/assets/v2';
 
 type Slide = {
   /** Key of `v2.home.slides`. */
-  key: 'whatsapp' | 'apps' | 'memory' | 'withOrWithoutAi' | 'chat' | 'theme';
-  // Screenshots of the pt-BR app; en-US reuses them until there are English ones.
-  image: string;
+  key: 'devices' | 'apps' | 'memory' | 'withOrWithoutAi' | 'chat' | 'theme';
+  /** Picture and video of the pt-BR app. The en-US ones are beside them: see `screenFile`. */
+  image?: string;
   video?: { webm: string; mp4: string };
+  /** Drawn in HTML instead of an image or video. */
+  art?: 'apps' | 'memory' | 'aiMode' | 'chat' | 'theme';
+  /** Time on screen in ms, when the slide's animation needs more than SLIDE_DURATION. */
+  duration?: number;
 };
 
+/** A picture or video of the app for a locale: `name.ext` in pt-BR, `name.en-US.ext` in en-US. */
+const screenFile = (file: string, locale: string) =>
+  locale === 'en-US' ? file.replace(/(\.\w+)$/, '.en-US$1') : file;
+
 const slides: Slide[] = [
-  { key: 'whatsapp', image: `${A}/slide-whatsapp.png` },
-  { key: 'apps', image: `${A}/slide-apps.png` },
-  { key: 'memory', image: `${A}/slide-memoria.png` },
   {
-    key: 'withOrWithoutAi',
-    image: `${A}/slide-com-ou-sem-ia.png`,
-    video: { webm: '/assets/videos/ai-mode-jarvi.webm', mp4: '/assets/videos/ai-mode-jarvi.mp4' },
+    // Figma 406:7029 ("Devices · animação"), exported as a 7 s video.
+    key: 'devices',
+    image: `${A}/slide-dispositivos.jpg`,
+    video: { webm: '/assets/videos/devices-jarvi.webm', mp4: '/assets/videos/devices-jarvi.mp4' },
   },
-  {
-    key: 'chat',
-    image: `${A}/slide-conversa.png`,
-    video: { webm: '/assets/videos/ai-chat-jarvi.webm', mp4: '/assets/videos/ai-chat-jarvi.mp4' },
-  },
-  {
-    key: 'theme',
-    image: `${A}/slide-tema.png`,
-    video: { webm: '/assets/videos/themming-demo.webm', mp4: '/assets/videos/themming-demo.mp4' },
-  },
+  // Figma 391:20047, drawn and animated in HTML (AppsSlideArt).
+  { key: 'apps', art: 'apps' },
+  // The account dialog's Memory page, drawn in HTML (MemorySlideArt). Still.
+  { key: 'memory', art: 'memory' },
+  // Figma 515:20021, drawn and animated in HTML (AiModeSlideArt). It stays for
+  // one full run of its 8.8 s story.
+  { key: 'withOrWithoutAi', art: 'aiMode', duration: 8800 },
+  // Figma 519:29542, built from layers and animated in HTML (ChatSlideArt): 9.6 s.
+  { key: 'chat', art: 'chat', duration: 9600 },
+  // Figma 519:27340, six pictures that cross-fade (ThemeSlideArt): 10.2 s.
+  { key: 'theme', art: 'theme', duration: 10200 },
 ];
 
 const SLIDE_DURATION = 6000;
+/** Extra time on the first slide, once the carousel is on screen. */
+const START_DELAY = 3000;
 
 const assistants = [
   { name: 'ChatGPT', logo: `${A}/logo-chatgpt.svg`, size: 30 },
@@ -135,7 +149,7 @@ export default function HomeV2({
 
         <div className={styles.appPreview}>
           <img
-            src={`${A}/app-preview.jpg`}
+            src={screenFile(`${A}/app-preview.jpg`, locale)}
             alt={t('home.previewAlt')}
             width={1160}
             height={676}
@@ -325,10 +339,17 @@ export default function HomeV2({
 
 function Carousel() {
   const t = useTranslations('v2.home');
+  const locale = useLocale();
   const [active, setActive] = useState(0);
   const [progress, setProgress] = useState(0);
   const [paused, setPaused] = useState(false);
   const [ended, setEnded] = useState(false);
+  // Half of the carousel has been scrolled into view.
+  const [seen, setSeen] = useState(false);
+  // The timer may run: `seen`, plus START_DELAY to look at the first slide.
+  const [started, setStarted] = useState(false);
+  // The mouse is over a slide; the timer waits while it is.
+  const [hovered, setHovered] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const progressRef = useRef(0);
   progressRef.current = progress;
@@ -350,14 +371,36 @@ function Carousel() {
     return () => mq.removeEventListener('change', apply);
   }, []);
 
+  // Nothing moves until the visitor scrolls half of the carousel into view.
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    let timer = 0;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.intersectionRatio < 0.5) return;
+        observer.disconnect();
+        setSeen(true);
+        timer = window.setTimeout(() => setStarted(true), START_DELAY);
+      },
+      { threshold: 0.5 },
+    );
+    observer.observe(viewport);
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(timer);
+    };
+  }, []);
+
   // Fixed timer per slide; stops on the last one and offers a replay.
   useEffect(() => {
-    if (paused || reducedMotion || ended) return;
+    if (!started || paused || hovered || reducedMotion || ended) return;
     let raf = 0;
     let start: number | null = null;
+    const duration = slides[active].duration ?? SLIDE_DURATION;
     const tick = (now: number) => {
-      if (start === null) start = now - progressRef.current * SLIDE_DURATION;
-      const pct = Math.min((now - start) / SLIDE_DURATION, 1);
+      if (start === null) start = now - progressRef.current * duration;
+      const pct = Math.min((now - start) / duration, 1);
       setProgress(pct);
       if (pct >= 1) {
         // Don't jump away from under a drag; advance once it ends.
@@ -377,20 +420,26 @@ function Carousel() {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [active, paused, reducedMotion, ended]);
+  }, [active, started, paused, hovered, reducedMotion, ended]);
 
-  // Only the active slide's video plays.
+  // Only the active slide's video plays, and only once the carousel is seen.
+  // With reduced motion none plays: each one rests on its poster.
   useEffect(() => {
+    if (!seen) return;
     videoRefs.current.forEach((video, index) => {
       if (!video) return;
-      if (index === active) {
+      if (reducedMotion) {
+        video.pause();
+        // A video that already played goes back to its poster.
+        if (video.currentTime > 0) video.load();
+      } else if (index === active) {
         video.currentTime = 0;
         void video.play().catch(() => {});
       } else {
         video.pause();
       }
     });
-  }, [active]);
+  }, [active, seen, reducedMotion]);
 
   const goTo = (index: number) => {
     const next = Math.max(0, Math.min(slides.length - 1, index));
@@ -581,6 +630,10 @@ function Carousel() {
                 title: t(`slides.${item.key}.title`),
               })}
               aria-hidden={index !== active}
+              onPointerEnter={(event) => {
+                if (event.pointerType === 'mouse') setHovered(true);
+              }}
+              onPointerLeave={() => setHovered(false)}
               onClick={
                 index !== active
                   ? () => {
@@ -589,7 +642,20 @@ function Carousel() {
                   : undefined
               }
             >
-              {item.video ? (
+              {item.art === 'apps' ? (
+                <AppsSlideArt playing={seen && index === active} />
+              ) : item.art === 'memory' ? (
+                <MemorySlideArt />
+              ) : item.art === 'aiMode' ? (
+                <AiModeSlideArt playing={seen && index === active} />
+              ) : item.art === 'chat' ? (
+                <ChatSlideArt playing={seen && index === active} />
+              ) : item.art === 'theme' ? (
+                <ThemeSlideArt
+                  playing={seen && index === active}
+                  near={seen && Math.abs(index - active) <= 1}
+                />
+              ) : item.video ? (
                 <video
                   ref={(el) => {
                     videoRefs.current[index] = el;
@@ -598,13 +664,17 @@ function Carousel() {
                   playsInline
                   loop
                   preload="none"
-                  poster={item.image}
+                  poster={item.image ? screenFile(item.image, locale) : undefined}
                 >
-                  <source src={item.video.webm} type="video/webm" />
-                  <source src={item.video.mp4} type="video/mp4" />
+                  <source src={screenFile(item.video.webm, locale)} type="video/webm" />
+                  <source src={screenFile(item.video.mp4, locale)} type="video/mp4" />
                 </video>
               ) : (
-                <img src={item.image} alt="" draggable={false} />
+                <img
+                  src={item.image ? screenFile(item.image, locale) : undefined}
+                  alt=""
+                  draggable={false}
+                />
               )}
             </div>
           ))}

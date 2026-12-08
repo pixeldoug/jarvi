@@ -156,7 +156,7 @@
         "next": "Próximo"
       },
       "slides": {
-        "whatsapp": {
+        "devices": {
           "title": "Capture tarefas de qualquer jeito, onde estiver",
           "description": "Envie textos, áudios ou documentos e a Jarvi entende o contexto e cria as tarefas para você."
         },
@@ -369,6 +369,82 @@
         "task2": "Agendar vistoria do carro",
         "question": "Quer que eu adicione direto na sua Jarvi?",
         "placeholder": "Pergunte alguma coisa"
+      },
+      "apps": {
+        "userName": "Doug",
+        "plan": "Plano Pro",
+        "nav": {
+          "tasks": "Tarefas",
+          "notes": "Notas",
+          "apps": "Apps",
+          "search": "Buscar"
+        },
+        "chats": "Chats",
+        "chat1": "Pagamento da madeira do muro da Casita",
+        "chat2": "Follow-up sobre dar baixa na LLC",
+        "chat3": "Cobrar resposta da Sabesp",
+        "chat4": "Confirmar férias da Tati",
+        "lightMode": "Modo Claro",
+        "title": "Apps",
+        "connected": "Conectados",
+        "available": "Disponíveis",
+        "whatsapp": {
+          "name": "Whatsapp",
+          "detail": "Conectado ao número +55 11 99999-0123",
+          "pill": "Um áudio no WhatsApp vira tarefa"
+        },
+        "gmail": {
+          "name": "Gmail",
+          "detail": "Conectado a alex.silva@jarvi.com",
+          "pill": "Um e-mail com prazo vira tarefa"
+        },
+        "calendar": {
+          "name": "Google Calendário",
+          "detail": "Conectado a alex.silva@jarvi.com",
+          "pill": "Reuniões e tarefas no mesmo calendário"
+        },
+        "chatgpt": {
+          "name": "ChatGPT",
+          "detail": "Conectado a alex.silva@jarvi.com",
+          "pill": "Uma conversa com ChatGPT vira tarefa"
+        },
+        "claude": {
+          "name": "Claude",
+          "detail": "Acesse e gerencie suas tarefas da Jarvi diretamente no Claude."
+        }
+      },
+      "aiMode": {
+        "prompt": "Descreva uma tarefa ou me pergunte algo...",
+        "title": "Digite o título da tarefa",
+        "description": "Descrição",
+        "today": "Hoje",
+        "category": "Categoria",
+        "priority": "Prioridade",
+        "create": "Criar Tarefa"
+      },
+      "jarviChat": {
+        "tooltip": "Interagir com a Jarvi"
+      },
+      "memory": {
+        "account": "Minha conta",
+        "profile": "Perfil",
+        "subscription": "Assinatura",
+        "apps": "Apps",
+        "memory": "Memória",
+        "subtitle": "Gerencie o que a Jarvi sabe sobre você para respostas mais relevantes e personalizadas.",
+        "intro": "A Jarvi aprende com suas interações e com os dados de apps conectados para construir seu contexto. Você pode visualizar, editar ou remover essas informações a qualquer momento.",
+        "settingTitle": "Usar dados de apps conectados para melhorar a memória",
+        "settingDescription": "Quando ativado, a Jarvi utiliza informações de apps conectados para entender melhor seu contexto e personalizar respostas.",
+        "profileTitle": "Perfil Profissional",
+        "profileBody": "Douglas Henrique é Senior Product Designer, com cerca de nove anos de experiência, especializado em design com foco em IA, design systems e na integração entre design e desenvolvimento. Atualmente, seu foco está na criação de design systems escaláveis, no desenvolvimento de produtos com inteligência artificial e na busca por eficiência por meio da automação de workflows. Seu objetivo é expandir sua atuação para o mercado internacional, especialmente nos Estados Unidos, com remuneração acima de $100k, enquanto também constrói e desenvolve seus próprios produtos.",
+        "mindsetTitle": "Mentalidade & Forma de Trabalhar",
+        "likes": "Gosta de:",
+        "like1": "Iterações rápidas",
+        "like2": "Liberdade para testar ideias",
+        "like3": "Construir enquanto aprende (build in public)",
+        "values": "Valoriza:",
+        "value1": "Eficiência extrema",
+        "value2": "Automação com IA"
       },
       "manage": {
         "reminderTask": "Pagar o DAS de novembro",

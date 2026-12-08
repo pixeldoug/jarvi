@@ -565,8 +565,8 @@ a.localeOption:focus-visible {
   cursor: default;
 }
 
-.slide img,
-.slide video {
+.slide > img,
+.slide > video {
   display: block;
   width: 100%;
   height: 100%;
@@ -1443,9 +1443,36 @@ a.localeOption:focus-visible {
     zoom: 1;
   }
 
+  /* On the phone the text of the stacked sections is centred. */
+  .notesText,
+  .splitText {
+    align-items: center;
+    text-align: center;
+  }
+
+  .assistants {
+    justify-content: center;
+  }
+
+  .splitText > .storeButton {
+    align-self: center;
+  }
+
+  /* A title right under a picture sits 64px from it in both places: the
+     devices and their text (40px gap + 24), Notas and the assistants title
+     (88px section gap − 24). */
+  .deviceArt + .splitText {
+    margin-top: 24px;
+  }
+
+  .notes + .split {
+    margin-top: -24px;
+  }
+
   .noteFeatures {
     grid-template-columns: 1fr 1fr;
     gap: 16px 12px;
+    text-align: start;
   }
 
   .noteFeatures li {

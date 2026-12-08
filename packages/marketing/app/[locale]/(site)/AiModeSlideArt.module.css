@@ -1,0 +1,577 @@
+/* The "com ou sem IA" carousel slide (Figma section 515:20021: seven frames of
+   a prototype, 2400 × 1352 each). The scene is laid out at the Figma size and
+   scaled to the slide. Two things move: the app screen (a picture) and the
+   control bar (HTML). Both are drawn at the largest size they reach and only
+   ever scaled down, so they stay sharp at every zoom. Keyframes are generated
+   from the prototype's timings: 8.8 s, looping. */
+
+.frame {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  container-type: inline-size;
+  background: linear-gradient(to bottom right, #d1dae3, #d3d8eb 50%, #d4d7f2);
+  pointer-events: none;
+}
+
+.art {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 2400px;
+  height: 1352px;
+  /* slide width / 2400px, as a plain number */
+  transform: scale(tan(atan2(100cqw, 2400px)));
+  transform-origin: 0 0;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.art p {
+  margin: 0;
+}
+
+.art img {
+  display: block;
+  flex-shrink: 0;
+  max-width: none;
+}
+
+.noise {
+  position: absolute;
+  inset: 0;
+  background: url('/assets/v2/apps/noise.png') 0 0 / 303.899px 303.899px;
+  opacity: 0.04;
+}
+
+/* The app screen, at its frame-3 size (2.39 × frame 1). */
+.screen {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 4432.8px;
+  height: 2585px;
+  transform-origin: 0 0;
+  translate: 274px 136px;
+  scale: 0.417795;
+}
+
+/* The control bar. --u is one Figma pixel of the bar at its frame-3 zoom. */
+.bar {
+  --u: 5.63753px;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(var(--u) * 608);
+  height: calc(var(--u) * 70);
+  border-radius: calc(var(--u) * 28);
+  background: #18191b;
+  box-shadow:
+    0 calc(var(--u) * 1) 0 rgba(0, 0, 0, 0.3),
+    0 calc(var(--u) * 1) calc(var(--u) * 4) rgba(0, 0, 0, 0.15);
+  color: #eee9fe;
+  font-size: calc(var(--u) * 16);
+  font-weight: 500;
+  line-height: calc(var(--u) * 22);
+  letter-spacing: calc(var(--u) * -0.25);
+  transform-origin: 0 0;
+  translate: 906px 1122px;
+  scale: 0.177383;
+}
+
+/* The glow of the AI mode; the manual form has none. */
+.glow,
+.strokeAi,
+.strokeManual,
+.inner {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.glow {
+  box-shadow:
+    0 calc(var(--u) * 29) calc(var(--u) * 12) calc(var(--u) * -28) rgba(0, 0, 0, 0.6),
+    0 calc(var(--u) * 4) calc(var(--u) * 40) #ffe6d8,
+    0 calc(var(--u) * 1) calc(var(--u) * 22) rgba(97, 55, 243, 0.86);
+}
+
+/* Inside strokes: a fading one in AI mode, a solid one on the form. */
+.strokeAi {
+  padding: calc(var(--u) * 1);
+  background: linear-gradient(#34373c, rgba(52, 55, 60, 0.07));
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+
+.strokeManual {
+  box-shadow: inset 0 0 0 calc(var(--u) * 1) #2b2d31;
+  opacity: 0;
+}
+
+.inner {
+  overflow: hidden;
+}
+
+.prompt {
+  position: absolute;
+  top: calc(var(--u) * 24);
+  left: calc(var(--u) * 28);
+  color: #4b5058;
+}
+
+.form {
+  position: absolute;
+  top: calc(var(--u) * 20);
+  left: calc(var(--u) * 24);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 24);
+  opacity: 0;
+}
+
+.formTitle {
+  color: #4b5058;
+  font-size: calc(var(--u) * 24);
+  font-weight: 600;
+  line-height: calc(var(--u) * 28);
+  letter-spacing: calc(var(--u) * -0.5);
+}
+
+.formDescription {
+  color: #a0a8b4;
+}
+
+.chips {
+  position: absolute;
+  bottom: calc(var(--u) * 14);
+  left: calc(var(--u) * 8);
+  display: flex;
+  gap: calc(var(--u) * 8);
+  opacity: 0;
+}
+
+.chip {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 6);
+  height: calc(var(--u) * 36);
+  padding: 0 calc(var(--u) * 12);
+  border-radius: calc(var(--u) * 16);
+  box-shadow: inset 0 0 0 calc(var(--u) * 1) #2b2d31;
+}
+
+.chip img {
+  width: calc(var(--u) * 16);
+  height: calc(var(--u) * 16);
+}
+
+.chip .chipClose {
+  width: calc(var(--u) * 14);
+  height: calc(var(--u) * 14);
+}
+
+/* Mode switch and button: bottom right in both shapes. */
+.actions {
+  position: absolute;
+  right: calc(var(--u) * 8);
+  bottom: calc(var(--u) * 8);
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 8);
+  translate: calc(var(--u) * -4) calc(var(--u) * -3);
+}
+
+.toggle {
+  position: relative;
+  display: flex;
+  gap: calc(var(--u) * 4);
+  padding: calc(var(--u) * 4);
+  border-radius: calc(var(--u) * 18);
+  background: #23232f;
+}
+
+.knob {
+  position: absolute;
+  top: calc(var(--u) * 4);
+  left: calc(var(--u) * 4);
+  width: calc(var(--u) * 40);
+  height: calc(var(--u) * 40);
+  border-radius: calc(var(--u) * 16);
+  background: #1a1a27;
+}
+
+.mode {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: calc(var(--u) * 40);
+  height: calc(var(--u) * 40);
+}
+
+.mode img {
+  grid-area: 1 / 1;
+}
+
+.sparkles {
+  width: calc(var(--u) * 17.371);
+  height: calc(var(--u) * 16);
+}
+
+.pencil {
+  width: calc(var(--u) * 20);
+  height: calc(var(--u) * 20);
+}
+
+.whenManual {
+  opacity: 0;
+}
+
+.send {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: calc(var(--u) * 48);
+  padding-inline: calc(var(--u) * 14);
+  border-radius: calc(var(--u) * 16);
+  background: #4f26e4;
+  box-shadow: inset 0 calc(var(--u) * -2) 0 rgba(0, 0, 0, 0.3);
+  color: #fff;
+}
+
+/* The icon gives way to the label: one column closes as the other opens. */
+.sendIcon,
+.sendLabel {
+  display: grid;
+  grid-template-columns: 1fr;
+}
+
+.sendLabel {
+  grid-template-columns: 0fr;
+  opacity: 0;
+}
+
+.sendIcon > span,
+.sendLabel > span {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.sendIcon img {
+  width: calc(var(--u) * 20);
+  height: calc(var(--u) * 20);
+}
+
+/* ---- The prototype's timeline: 8.8 s, looping. ----
+   0.8 s whole screen → the bar grows (0.8 s) → closes in on the mode switch
+   (0.8 s) → the switch moves to manual (0.6 s) → back out (0.6 s) → the bar
+   opens into the manual form (0.6 s) → whole screen (0.6 s) → back to the
+   start (0.6 s). Off, it rests on the first frame. */
+@media (prefers-reduced-motion: no-preference) {
+  /* Under the animation both stand at their largest size, for browsers that
+     pick a layer's resolution from the style and not from the animation. */
+  .frame[data-playing='true'] .screen {
+    translate: -2350px -1257px;
+    scale: 1;
+    animation: aiModeScreen 8.8s linear infinite;
+  }
+
+  .frame[data-playing='true'] .bar {
+    translate: -1719.18px 290.53px;
+    scale: 1;
+    animation:
+      aiModeBarMove 8.8s linear infinite,
+      aiModeBarSize 8.8s linear infinite;
+  }
+
+  .frame[data-playing='true'] .glow,
+  .frame[data-playing='true'] .prompt {
+    animation: aiModeBarOnly 8.8s linear infinite;
+  }
+
+  .frame[data-playing='true'] .form,
+  .frame[data-playing='true'] .chips {
+    animation: aiModeFormOnly 8.8s linear infinite;
+  }
+
+  .frame[data-playing='true'] .strokeAi {
+    animation: aiModeStrokeOut 8.8s linear infinite;
+  }
+
+  .frame[data-playing='true'] .strokeManual {
+    animation: aiModeStrokeIn 8.8s linear infinite;
+  }
+
+  .frame[data-playing='true'] .actions {
+    animation: aiModeActions 8.8s linear infinite;
+  }
+
+  .frame[data-playing='true'] .knob {
+    animation: aiModeKnob 8.8s linear infinite;
+  }
+
+  .frame[data-playing='true'] .whenAi {
+    animation: aiModeWhenAi 8.8s linear infinite;
+  }
+
+  .frame[data-playing='true'] .whenManual {
+    animation: aiModeWhenManual 8.8s linear infinite;
+  }
+
+  .frame[data-playing='true'] .send {
+    animation: aiModeSend 8.8s linear infinite;
+  }
+
+  .frame[data-playing='true'] .sendIcon {
+    animation: aiModeSendIcon 8.8s linear infinite;
+  }
+
+  .frame[data-playing='true'] .sendLabel {
+    animation: aiModeSendLabel 8.8s linear infinite;
+  }
+}
+
+@keyframes aiModeScreen {
+  0%, 9.091% {
+    translate: 274px 136px;
+    scale: 0.417795;
+    animation-timing-function: cubic-bezier(0, 0, 0.58, 1);
+  }
+  18.182%, 22.727% {
+    translate: 51px -178px;
+    scale: 0.518374;
+    animation-timing-function: cubic-bezier(0, 0, 0.58, 1);
+  }
+  31.818%, 45.455% {
+    translate: -2350px -1257px;
+    scale: 1;
+    animation-timing-function: cubic-bezier(0, 0, 0.58, 1);
+  }
+  52.273%, 77.273% {
+    translate: 51px -178px;
+    scale: 0.518374;
+    animation-timing-function: cubic-bezier(0, 0, 0.58, 1);
+  }
+  84.091%, 100% {
+    translate: 274px 136px;
+    scale: 0.417795;
+  }
+}
+
+@keyframes aiModeBarMove {
+  0%, 9.091% {
+    translate: 906px 1122px;
+    scale: 0.177383;
+    animation-timing-function: cubic-bezier(0, 0, 0.58, 1);
+  }
+  18.182%, 22.727% {
+    translate: 378px 624px;
+    scale: 0.518374;
+    animation-timing-function: cubic-bezier(0, 0, 0.58, 1);
+  }
+  31.818%, 45.455% {
+    translate: -1719.18px 290.53px;
+    scale: 1;
+    animation-timing-function: cubic-bezier(0, 0, 0.58, 1);
+  }
+  52.273%, 61.364% {
+    translate: 378px 624px;
+    scale: 0.518374;
+    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+  }
+  68.182%, 77.273% {
+    translate: 144px 287px;
+    scale: 0.557523;
+    animation-timing-function: cubic-bezier(0, 0, 0.58, 1);
+  }
+  84.091%, 93.182% {
+    translate: 855px 948px;
+    scale: 0.23215;
+    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+  }
+  100% {
+    translate: 906px 1122px;
+    scale: 0.177383;
+  }
+}
+
+@keyframes aiModeBarSize {
+  0%, 61.364% {
+    width: calc(var(--u) * 608);
+    height: calc(var(--u) * 70);
+    border-radius: calc(var(--u) * 28);
+    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+  }
+  68.182%, 93.182% {
+    width: calc(var(--u) * 672);
+    height: calc(var(--u) * 178.3);
+    border-radius: calc(var(--u) * 24);
+    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+  }
+  100% {
+    width: calc(var(--u) * 608);
+    height: calc(var(--u) * 70);
+    border-radius: calc(var(--u) * 28);
+  }
+}
+
+@keyframes aiModeActions {
+  0%, 61.364% {
+    translate: calc(var(--u) * -4) calc(var(--u) * -3);
+    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+  }
+  68.182%, 93.182% {
+    translate: 0 0;
+    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+  }
+  100% {
+    translate: calc(var(--u) * -4) calc(var(--u) * -3);
+  }
+}
+
+@keyframes aiModeSend {
+  0%, 61.364% {
+    padding-inline: calc(var(--u) * 14);
+    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+  }
+  68.182%, 93.182% {
+    padding-inline: calc(var(--u) * 24);
+    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+  }
+  100% {
+    padding-inline: calc(var(--u) * 14);
+  }
+}
+
+@keyframes aiModeSendIcon {
+  0%, 61.364% {
+    grid-template-columns: 1fr;
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+  }
+  68.182%, 93.182% {
+    grid-template-columns: 0fr;
+    opacity: 0;
+    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+  }
+  100% {
+    grid-template-columns: 1fr;
+    opacity: 1;
+  }
+}
+
+@keyframes aiModeSendLabel {
+  0%, 61.364% {
+    grid-template-columns: 0fr;
+    opacity: 0;
+    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+  }
+  68.182%, 93.182% {
+    grid-template-columns: 1fr;
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+  }
+  100% {
+    grid-template-columns: 0fr;
+    opacity: 0;
+  }
+}
+
+@keyframes aiModeStrokeOut {
+  0%, 61.364% {
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+  }
+  68.182%, 93.182% {
+    opacity: 0;
+    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes aiModeStrokeIn {
+  0%, 61.364% {
+    opacity: 0;
+    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+  }
+  68.182%, 93.182% {
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes aiModeBarOnly {
+  0%, 61.364% {
+    opacity: 1;
+  }
+  63.636%, 97.273% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes aiModeFormOnly {
+  0%, 65.455% {
+    opacity: 0;
+  }
+  68.182%, 93.182% {
+    opacity: 1;
+  }
+  95.455%, 100% {
+    opacity: 0;
+  }
+}
+
+@keyframes aiModeKnob {
+  0%, 36.364% {
+    translate: 0 0;
+    animation-timing-function: cubic-bezier(0, 0, 0.58, 1);
+  }
+  43.182%, 93.182% {
+    translate: calc(var(--u) * 44) 0;
+    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+  }
+  100% {
+    translate: 0 0;
+  }
+}
+
+@keyframes aiModeWhenAi {
+  0%, 36.364% {
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0, 0, 0.58, 1);
+  }
+  43.182%, 93.182% {
+    opacity: 0;
+    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes aiModeWhenManual {
+  0%, 36.364% {
+    opacity: 0;
+    animation-timing-function: cubic-bezier(0, 0, 0.58, 1);
+  }
+  43.182%, 93.182% {
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+  }
+  100% {
+    opacity: 0;
+  }
+}

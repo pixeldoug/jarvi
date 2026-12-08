@@ -1,0 +1,362 @@
+/* The "conversa" carousel slide (Figma section 519:29542: five frames of a
+   prototype, 2400 × 1352 each). The scene is laid out at the Figma size and
+   scaled to the slide. The panels are pictures cut from the frames (pt-BR
+   app); the tooltip is text. Whatever zooms is drawn at its largest size and
+   only ever scaled down, so it stays sharp. Positions and keyframes are
+   generated from the frames' boxes and the prototype's timings: 9.6 s,
+   looping. */
+
+.frame {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  container-type: inline-size;
+  background: #6f5fc0;
+  pointer-events: none;
+}
+
+.art {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 2400px;
+  height: 1352px;
+  /* slide width / 2400px, as a plain number */
+  transform: scale(tan(atan2(100cqw, 2400px)));
+  transform-origin: 0 0;
+  white-space: nowrap;
+}
+
+.art img {
+  position: absolute;
+  display: block;
+  max-width: none;
+}
+
+.wallpaper {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.panel {
+  position: absolute;
+  overflow: hidden;
+}
+
+/* ---- Frames 1 to 3: the task list with a task open. The camera holds the
+   three panels at their frame-2 size (3.64 × frame 1) and, at rest, scales
+   them down to frame 1. ---- */
+.first,
+.second {
+  position: absolute;
+  inset: 0;
+}
+
+.camera {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  translate: 1617.466px 106.61px;
+  scale: 0.274492;
+}
+
+.sidebar1 {
+  top: 205.434px;
+  left: -4806.566px;
+  width: 233.158px;
+  height: 3613.944px;
+  border-radius: 43.717px;
+}
+
+.sidebar1 > img {
+  top: 0px;
+  left: -0.364px;
+  width: 236.801px;
+  height: 3613.944px;
+}
+
+.main1 {
+  top: 205.434px;
+  left: -4515.119px;
+  width: 4014.684px;
+  height: 3613.944px;
+  border-radius: 65.576px;
+}
+
+.main1 > img {
+  top: 0px;
+  left: -0.364px;
+  width: 4018.327px;
+  height: 3613.944px;
+}
+
+.detail1 {
+  top: 205.434px;
+  left: -442.146px;
+  width: 2207.712px;
+  height: 3613.944px;
+  border-radius: 65.576px;
+}
+
+.detail1 > img {
+  top: 0px;
+  left: -0.364px;
+  width: 2211.355px;
+  height: 3613.944px;
+}
+
+/* The part of the task panel that frame 2 shows, at full size. */
+.detail1 > .zoom {
+  top: -0.434px;
+  left: 442.146px;
+  width: 1766px;
+  height: 1147px;
+}
+
+/* Frame 3: the tooltip over the "talk to Jarvi" button, and the cursor. */
+.hint {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
+.tooltip {
+  position: absolute;
+  top: 162px;
+  left: 1363.7px;
+  display: flex;
+  align-items: center;
+  height: 130.909px;
+  padding: 0 58.182px;
+  border-radius: 43.636px;
+  background: #18191b;
+  box-shadow:
+    0 0 3.636px rgba(9, 9, 11, 0.2),
+    0 14.545px 65.455px rgba(9, 9, 11, 0.1),
+    0 21.818px 29.091px rgba(9, 9, 11, 0.05);
+  color: #f3f1fc;
+  font-size: 50.909px;
+  font-weight: 400;
+  line-height: 76.364px;
+  letter-spacing: 0.7273px;
+  translate: -50% 0;
+}
+
+.tooltip > img {
+  top: calc(100% - 0.5px);
+  left: calc(50% - 18.182px);
+  width: 36.364px;
+  height: 21.818px;
+  scale: 1 -1;
+}
+
+.cursor {
+  top: 439.149px;
+  left: 1321.463px;
+  width: 180.311px;
+  height: 188.53px;
+}
+
+/* ---- Frames 4 and 5: the task as a page, and the chat panel, which lands
+   large over the page and settles beside it. ---- */
+.second {
+  opacity: 0;
+}
+
+.page {
+  position: absolute;
+  inset: 0;
+}
+
+.sidebar2 {
+  top: 187.7px;
+  left: 346.7px;
+  width: 60.6px;
+  height: 938.7px;
+  border-radius: 11.4px;
+}
+
+.sidebar2 > img {
+  top: -0.7px;
+  left: -0.7px;
+  width: 62px;
+  height: 940px;
+}
+
+.main2 {
+  top: 187.7px;
+  left: 422.4px;
+  width: 1107.7px;
+  height: 938.7px;
+  border-radius: 18px;
+}
+
+.main2 > img {
+  top: -0.7px;
+  left: -0.4px;
+  width: 1109px;
+  height: 940px;
+}
+
+/* Drawn at its frame-4 size; at rest (frame 5) it is 0.75 of that. */
+.chat {
+  position: absolute;
+  top: 43px;
+  left: 1298px;
+  width: 678px;
+  height: 1245.488px;
+  border-radius: 22.662px;
+  transform-origin: 0 0;
+  translate: 247.2px 144.7px;
+  scale: 0.750147;
+}
+
+.chat > .panel {
+  inset: 0;
+  border-radius: inherit;
+}
+
+.chat > .panel > img {
+  top: -0.933px;
+  left: -0.267px;
+  width: 678.533px;
+  height: 1247.755px;
+}
+
+/* Its outline while it floats over the page. */
+.chatEdge {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    0 0 0 1.5px rgba(9, 9, 11, 0.16),
+    0 8px 32px rgba(9, 9, 11, 0.08);
+  opacity: 0;
+}
+
+/* ---- The prototype's timeline: 9.6 s, looping. ----
+   0.8 s task list → the camera closes in on the task's "talk to Jarvi"
+   button (0.8 s) → tooltip and cursor (0.6 s) → cut to the task page with
+   the chat panel (0.2 s) → the panel settles beside the page (0.6 s) and
+   stays 4 s → back to the start (0.2 s). Off, it rests on the first frame. */
+@media (prefers-reduced-motion: no-preference) {
+  /* Under the animation the camera stands at its largest size, for browsers
+     that pick a layer's resolution from the style and not the animation. */
+  .frame[data-playing='true'] .camera {
+    translate: 0 0;
+    scale: 1;
+    animation: chatCamera 9.6s linear infinite;
+  }
+
+  .frame[data-playing='true'] .first {
+    animation: chatFirst 9.6s linear infinite;
+  }
+
+  .frame[data-playing='true'] .second {
+    animation: chatSecond 9.6s linear infinite;
+  }
+
+  .frame[data-playing='true'] .hint {
+    animation: chatHint 9.6s linear infinite;
+  }
+
+  .frame[data-playing='true'] .page {
+    animation: chatPage 9.6s linear infinite;
+  }
+
+  .frame[data-playing='true'] .chat {
+    translate: 0 0;
+    scale: 1;
+    animation: chatPanel 9.6s linear infinite;
+  }
+
+  .frame[data-playing='true'] .chatEdge {
+    animation: chatEdge 9.6s linear infinite;
+  }
+}
+
+@keyframes chatCamera {
+  0%, 8.333% {
+    translate: 1617.466px 106.61px;
+    scale: 0.274492;
+    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+  }
+  16.667%, 41.667% {
+    translate: 0 0;
+    scale: 1;
+    animation-timing-function: step-end;
+  }
+  43.75%, 100% {
+    translate: 1617.466px 106.61px;
+    scale: 0.274492;
+  }
+}
+
+@keyframes chatFirst {
+  0%, 39.583% {
+    opacity: 1;
+  }
+  41.667%, 97.917% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes chatSecond {
+  0%, 39.583% {
+    opacity: 0;
+  }
+  41.667%, 97.917% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes chatHint {
+  0%, 20.833% {
+    opacity: 0;
+    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+  }
+  27.083%, 41.667% {
+    opacity: 1;
+    animation-timing-function: step-end;
+  }
+  43.75%, 100% {
+    opacity: 0;
+  }
+}
+
+@keyframes chatPage {
+  0%, 50% {
+    translate: -26.1px 0;
+  }
+  56.25%, 100% {
+    translate: 0 0;
+  }
+}
+
+@keyframes chatPanel {
+  0%, 50% {
+    translate: 0 0;
+    scale: 1;
+  }
+  56.25%, 100% {
+    translate: 247.2px 144.7px;
+    scale: 0.750147;
+  }
+}
+
+@keyframes chatEdge {
+  0%, 50% {
+    opacity: 1;
+  }
+  56.25%, 100% {
+    opacity: 0;
+  }
+}

@@ -156,7 +156,7 @@
         "next": "Next"
       },
       "slides": {
-        "whatsapp": {
+        "devices": {
           "title": "Capture tasks any way you like, wherever you are",
           "description": "Send texts, voice notes, or documents, and Jarvi gets the context and creates the tasks for you."
         },
@@ -369,6 +369,82 @@
         "task2": "Schedule the car inspection",
         "question": "Want me to add them straight to your Jarvi?",
         "placeholder": "Ask anything"
+      },
+      "apps": {
+        "userName": "Doug",
+        "plan": "Pro plan",
+        "nav": {
+          "tasks": "Tasks",
+          "notes": "Notes",
+          "apps": "Apps",
+          "search": "Search"
+        },
+        "chats": "Chats",
+        "chat1": "Payment for the wood for the garden wall",
+        "chat2": "Follow-up on closing the LLC",
+        "chat3": "Call the water company",
+        "chat4": "Confirm Tati's vacation",
+        "lightMode": "Light mode",
+        "title": "Apps",
+        "connected": "Connected",
+        "available": "Available",
+        "whatsapp": {
+          "name": "WhatsApp",
+          "detail": "Connected to +55 11 99999-0123",
+          "pill": "A voice note on WhatsApp becomes a task"
+        },
+        "gmail": {
+          "name": "Gmail",
+          "detail": "Connected to alex.silva@jarvi.com",
+          "pill": "An email with a deadline becomes a task"
+        },
+        "calendar": {
+          "name": "Google Calendar",
+          "detail": "Connected to alex.silva@jarvi.com",
+          "pill": "Meetings and tasks on the same calendar"
+        },
+        "chatgpt": {
+          "name": "ChatGPT",
+          "detail": "Connected to alex.silva@jarvi.com",
+          "pill": "A chat with ChatGPT becomes a task"
+        },
+        "claude": {
+          "name": "Claude",
+          "detail": "Access and manage your Jarvi tasks right in Claude."
+        }
+      },
+      "aiMode": {
+        "prompt": "Describe a task or ask me something...",
+        "title": "Type the task title",
+        "description": "Description",
+        "today": "Today",
+        "category": "Category",
+        "priority": "Priority",
+        "create": "Create task"
+      },
+      "jarviChat": {
+        "tooltip": "Chat with Jarvi"
+      },
+      "memory": {
+        "account": "My account",
+        "profile": "Profile",
+        "subscription": "Subscription",
+        "apps": "Apps",
+        "memory": "Memory",
+        "subtitle": "Manage what Jarvi knows about you for more relevant, personalized answers.",
+        "intro": "Jarvi learns from your interactions and from your connected apps' data to build your context. You can view, edit or remove this information at any time.",
+        "settingTitle": "Use data from connected apps to improve memory",
+        "settingDescription": "When on, Jarvi uses information from connected apps to better understand your context and personalize answers.",
+        "profileTitle": "Professional Profile",
+        "profileBody": "Douglas Henrique is a Senior Product Designer with about nine years of experience, specialized in AI-focused design, design systems and the integration between design and development. The current focus is on building scalable design systems, developing products with artificial intelligence and pursuing efficiency through workflow automation. The goal is to expand into the international market, especially the United States, with compensation above $100k, while also building and developing personal products.",
+        "mindsetTitle": "Mindset & Way of Working",
+        "likes": "Likes:",
+        "like1": "Fast iterations",
+        "like2": "Freedom to test ideas",
+        "like3": "Building while learning (build in public)",
+        "values": "Values:",
+        "value1": "Extreme efficiency",
+        "value2": "Automation with AI"
       },
       "manage": {
         "reminderTask": "Pay November's estimated taxes",
