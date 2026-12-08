@@ -26,6 +26,11 @@
  * Run with the production env (DATABASE_URL, STRIPE_SECRET_KEY). Run it
  * once: a second run would switch off again whoever turned the messages back
  * on in between.
+ *
+ * It can run while the backend is sending reminders, as long as the backend
+ * already has the status guards in reminderService (same change as this
+ * script): they keep a reminder cancelled here from being sent or scheduled
+ * again by a sweep that had already read it. Deploy first, then --apply.
  */
 import 'dotenv/config';
 import Stripe from 'stripe';
