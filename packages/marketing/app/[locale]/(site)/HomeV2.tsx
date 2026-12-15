@@ -299,7 +299,10 @@ export default function HomeV2({
                 <p className={styles.planDescription}>{t('home.plans.freeDescription')}</p>
               </div>
               <div className={styles.planBottom}>
-                <span className={styles.planValue}>{money(0)}</span>
+                <span className={styles.planPrice}>
+                  <span className={styles.planValue}>{money(0)}</span>
+                  <span className={styles.planNote}>{t('pricing.forever')}</span>
+                </span>
                 <Button className={`${styles.poppinsButton} ${styles.planDarkCta}`} href={signupHref} size="lg" onClick={(e) => goAttributed(e, 'plan_free')}>
                   {t('plans.startFree')}
                 </Button>
@@ -316,9 +319,15 @@ export default function HomeV2({
                 </p>
               </div>
               <div className={styles.planBottom}>
-                <span className={styles.planValueRow}>
-                  <span className={styles.planValue}>{money(prices.annualPerMonth)}</span>
-                  <span className={styles.planPeriod}>{t('plans.perMonth')}</span>
+                {/* The per-month figure is the yearly plan's: say what is charged. */}
+                <span className={styles.planPrice}>
+                  <span className={styles.planValueRow}>
+                    <span className={styles.planValue}>{money(prices.annualPerMonth)}</span>
+                    <span className={styles.planPeriod}>{t('plans.perMonth')}</span>
+                  </span>
+                  <span className={styles.planNote}>
+                    {t('pricing.billedYearly', { amount: money(prices.annual) })}
+                  </span>
                 </span>
                 <Button className={styles.poppinsButton} href={signupHref} size="lg" onClick={(e) => goAttributed(e, 'plan_pro')}>
                   {t('plans.tryPro')}

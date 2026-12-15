@@ -181,7 +181,8 @@ export function UpgradeDialog() {
                 icon={Lightning}
                 iconPosition="left"
                 fullWidth
-                disabled={checkoutStatus === 'loading'}
+                // No Payment Link configured: nothing to open.
+                disabled={checkoutStatus === 'loading' || !plan.paymentUrl}
                 onClick={() =>
                   checkoutStatus === 'error'
                     ? retry()

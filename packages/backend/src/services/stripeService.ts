@@ -113,6 +113,15 @@ async function retrievePriceCached(priceId: string): Promise<Stripe.Price | null
   return price;
 }
 
+const warnedPrices = new Set<string>();
+
+/** One log line per problem and process: /prices is asked for on every paywall. */
+function warnPriceOnce(key: string, message: string): void {
+  if (warnedPrices.has(key)) return;
+  warnedPrices.add(key);
+  console.warn(`[stripe] ${message}: the plan is left out of /api/subscriptions/prices`);
+}
+
 /**
  * Prices to show a user, read from Stripe (amount and currency are the real
  * `price` values, never hard-coded). Cached 10 minutes per price id. Empty
@@ -128,10 +137,21 @@ export async function getPublicPrices(
   const prices: PublicPrice[] = [];
   for (const plan of BILLING_PLANS) {
     const { priceId, currency: planCurrency } = resolvePriceId(plan, locale);
-    if (!priceId) continue;
+    if (!priceId) {
+      // Lifetime is optional; without monthly or annual the web shows its fallback.
+      if (plan !== 'lifetime') {
+        warnPriceOnce(`${plan}:missing`, `No Stripe price id for the ${plan} plan (${PRICE_ID_ENV[plan].BRL} is empty)`);
+      }
+      continue;
+    }
     try {
       const price = await retrievePriceCached(priceId);
-      if (!price || price.unit_amount == null || price.active === false) continue;
+      if (!price || price.unit_amount == null || price.active === false) {
+        if (plan !== 'lifetime') {
+          warnPriceOnce(`${priceId}:unusable`, `Stripe price ${priceId} (${plan}) is archived or has no amount`);
+        }
+        continue;
+      }
       // A multi-currency price: the amount in the user's currency when it has one.
       const option = price.currency_options?.[planCurrency.toLowerCase()];
       const inOption = option?.unit_amount != null && price.currency.toUpperCase() !== planCurrency;

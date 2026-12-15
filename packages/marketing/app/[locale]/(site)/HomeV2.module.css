@@ -1016,8 +1016,20 @@ a.localeOption:focus-visible {
   font-weight: 500;
 }
 
+.planPrice {
+  display: flex;
+  flex-direction: column;
+}
+
+.planNote {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+}
+
 .planCardPro .planDescription,
-.planCardPro .planPeriod {
+.planCardPro .planPeriod,
+.planCardPro .planNote {
   color: rgba(255, 255, 255, 0.72);
 }
 

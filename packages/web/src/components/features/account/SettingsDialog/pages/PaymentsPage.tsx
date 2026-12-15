@@ -201,11 +201,13 @@ export function PaymentsPage({ onClose: _onClose }: PaymentsPageProps) {
             </div>
 
             <Button
-              variant="secondary"
+              // The annual plan is the one we put forward, as in UpgradeDialog.
+              variant={plan.id === 'annual' ? 'primary' : 'secondary'}
               icon={Lightning}
               iconPosition="left"
               fullWidth
-              disabled={checkoutStatus === 'loading'}
+              // No Payment Link configured: nothing to open.
+              disabled={checkoutStatus === 'loading' || !plan.paymentUrl}
               onClick={() =>
                 checkoutStatus === 'error'
                   ? retryCheckoutReference()
