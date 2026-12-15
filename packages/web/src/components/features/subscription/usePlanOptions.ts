@@ -64,17 +64,19 @@ function hasPaymentLinks(currency: string): boolean {
   return Boolean(links?.monthly && links?.annual);
 }
 
-let fallbackReported = false;
+const reportedFallbacks = new Set<string>();
 
 /**
  * The server answered, yet its prices can't be shown: the cards then show
- * numbers that are not Stripe's. Say so once (a missing annual price id went
- * unnoticed in production this way).
+ * numbers that are not Stripe's. Say so once per reason (a missing annual
+ * price id went unnoticed in production this way). Only a warning in local
+ * dev, where Stripe is usually not configured.
  */
 function fallbackAfterAnswer(reason: string, data: PricesResponse): ResolvedPrices {
-  if (!fallbackReported) {
-    fallbackReported = true;
-    console.error(`[plans] Showing fallback prices, not Stripe's: ${reason}`, data.prices);
+  if (!reportedFallbacks.has(reason)) {
+    reportedFallbacks.add(reason);
+    const log = import.meta.env.DEV ? console.warn : console.error;
+    log(`[plans] Showing fallback prices, not Stripe's: ${reason}`, data.prices);
   }
   return FALLBACK_PRICES;
 }

@@ -139,13 +139,17 @@ export async function getPublicPrices(
     const { priceId, currency: planCurrency } = resolvePriceId(plan, locale);
     if (!priceId) {
       // Lifetime is optional; without monthly or annual the web shows its fallback.
-      if (plan !== 'lifetime') warnPriceOnce(`${plan}:missing`, `No Stripe price id configured for the ${plan} plan`);
+      if (plan !== 'lifetime') {
+        warnPriceOnce(`${plan}:missing`, `No Stripe price id for the ${plan} plan (${PRICE_ID_ENV[plan].BRL} is empty)`);
+      }
       continue;
     }
     try {
       const price = await retrievePriceCached(priceId);
       if (!price || price.unit_amount == null || price.active === false) {
-        warnPriceOnce(`${priceId}:unusable`, `Stripe price ${priceId} (${plan}) is archived or has no amount`);
+        if (plan !== 'lifetime') {
+          warnPriceOnce(`${priceId}:unusable`, `Stripe price ${priceId} (${plan}) is archived or has no amount`);
+        }
         continue;
       }
       // A multi-currency price: the amount in the user's currency when it has one.

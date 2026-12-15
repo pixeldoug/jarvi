@@ -81,7 +81,7 @@ Preços antigos (não se vendem mais; vão **depois** da vírgula enquanto tiver
 | Mensal | US$ 4,99 | `price_1UY5OVGES2JJaug6ny4cXjd0` |
 | Anual | US$ 49,99 | `price_1UY5OWGES2JJaug6VqssNAWM` |
 
-Quem assina um preço fora dessas listas continua Pro (o plano depende do status da assinatura), só fica sem o nome do plano na tela de Pagamentos.
+Quem assina um preço fora dessas listas continua Pro (o plano depende do status da assinatura), só fica sem o nome certo do plano: o app web mostra "Pro" e o app do celular mostra "Mensal".
 
 Os dois têm **real e dólar no mesmo preço** (Stripe "currency options"). Então o mesmo id vai em `STRIPE_PRICE_ID` e em `STRIPE_PRICE_ID_USD` (e o anual nas duas variáveis do anual): o servidor escolhe a moeda e passa `currency` ao Stripe.
 
@@ -90,7 +90,7 @@ Os dois têm **real e dólar no mesmo preço** (Stripe "currency options"). Ent�
 Moeda é decisão de mercado ([0005-i18n](decisions/0005-i18n.md)): quem tem `users.locale = 'en-US'` paga em USD, os demais em BRL.
 
 - Use preços com real **e** dólar (currency options) e grave o mesmo id em `STRIPE_PRICE_ID_USD` / `STRIPE_PRICE_ID_ANNUAL_USD`. Um preço só em dólar também funciona.
-- A troca para USD só liga quando `STRIPE_PRICE_ID_USD` existe. Sem ela, quem usa en-US continua pagando em reais. Se só o mensal em USD existir, o anual cai no preço em BRL.
+- A troca para USD só liga quando `STRIPE_PRICE_ID_USD` existe. Sem ela, quem usa en-US continua pagando em reais. Se só o mensal em USD existir, o anual cai no preço em BRL; o app web não mostra moedas misturadas e cai nos valores fixos em reais, então crie os dois.
 - A moeda vem do idioma **guardado** do usuário (`users.locale`), não do header da requisição. O idioma da página do Stripe (Checkout e Portal) segue o idioma da tela (`pt-BR` ou `en`).
 - `detectPlanType` reconhece os ids nas duas moedas, então `/api/subscriptions/status` devolve o `planType` certo para assinaturas em dólar.
 - Os Payment Links escolhem a moeda pelo **país** de quem paga (preços com currency options). Para forçar a moeda da conta, o app pode usar `POST /api/subscriptions/checkout`, que cria a sessão do Checkout com `currency` explícita.
@@ -117,12 +117,12 @@ O preço **mostrado** e o preço **cobrado** vêm de lugares diferentes: o app m
 
 1. Stripe: criar o preço novo (com real e dólar) e um Payment Link novo para cada plano.
 2. Railway: pôr o id novo **primeiro** em `STRIPE_PRICE_ID`, `STRIPE_PRICE_ID_ANNUAL` e nas variáveis `_USD`, mantendo os antigos depois da vírgula.
-3. Vercel (app web): trocar `VITE_STRIPE_PAYMENT_LINK_URL` e `VITE_STRIPE_PAYMENT_LINK_YEARLY_URL` e **fazer Redeploy** (variáveis `VITE_` entram no build).
-4. Código: `FALLBACK_PRICES` em `packages/web/src/components/features/subscription/usePlanOptions.ts` e `PRICES` em `packages/marketing/app/[locale]/(site)/precos/pricingData.ts`.
+3. Vercel (app web): trocar `VITE_STRIPE_PAYMENT_LINK_URL` e `VITE_STRIPE_PAYMENT_LINK_YEARLY_URL` (e as variantes `_USD`, se existirem) e **fazer Redeploy** (variáveis `VITE_` entram no build).
+4. Código: `FALLBACK_PRICES` em `packages/web/src/components/features/subscription/usePlanOptions.ts` e `PRICES` em `packages/marketing/app/[locale]/(site)/precos/pricingData.ts` (`annualPerMonth`, `annualDiscount` e `dailyUnder` são digitados à mão: refazer a conta).
 5. Stripe: desativar os Payment Links antigos e conferir a descrição do produto (ela aparece no checkout de todos os planos).
 6. Conferir com uma conta Grátis: o valor em Configurações → Pagamentos e o valor na página do Stripe ao clicar em "Assinar".
 
-Se o servidor não conseguir informar o mensal e o anual, o app mostra `FALLBACK_PRICES` e registra `[plans] Showing fallback prices` no console; o servidor registra `[stripe] … the plan is left out of /api/subscriptions/prices`.
+Se o servidor não conseguir informar o mensal e o anual, o app mostra `FALLBACK_PRICES` e registra `[plans] Showing fallback prices` no console do navegador. Nos logs do Railway, o servidor registra `[stripe] … the plan is left out of /api/subscriptions/prices` quando falta o id ou o preço está arquivado, e `[stripe] Failed to load price` quando o Stripe não responde.
 
 ### Railway (Produção)
 

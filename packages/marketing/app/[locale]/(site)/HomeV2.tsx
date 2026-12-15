@@ -299,7 +299,10 @@ export default function HomeV2({
                 <p className={styles.planDescription}>{t('home.plans.freeDescription')}</p>
               </div>
               <div className={styles.planBottom}>
-                <span className={styles.planValue}>{money(0)}</span>
+                <span className={styles.planPrice}>
+                  <span className={styles.planValue}>{money(0)}</span>
+                  <span className={styles.planNote}>{t('pricing.forever')}</span>
+                </span>
                 <Button className={`${styles.poppinsButton} ${styles.planDarkCta}`} href={signupHref} size="lg" onClick={(e) => goAttributed(e, 'plan_free')}>
                   {t('plans.startFree')}
                 </Button>
