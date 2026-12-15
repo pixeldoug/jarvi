@@ -1,6 +1,6 @@
 /**
  * usePlanOptions - the Monthly / Annual plan cards shown by the Payments
- * settings page and the TrialExpiredGate.
+ * settings page and the UpgradeDialog.
  *
  * Prices come from Stripe through `GET /api/subscriptions/prices`
  * (`{ currency, prices: [{ plan, amount (minor units), currency, interval }] }`)
@@ -64,17 +64,38 @@ function hasPaymentLinks(currency: string): boolean {
   return Boolean(links?.monthly && links?.annual);
 }
 
+let fallbackReported = false;
+
+/**
+ * The server answered, yet its prices can't be shown: the cards then show
+ * numbers that are not Stripe's. Say so once (a missing annual price id went
+ * unnoticed in production this way).
+ */
+function fallbackAfterAnswer(reason: string, data: PricesResponse): ResolvedPrices {
+  if (!fallbackReported) {
+    fallbackReported = true;
+    console.error(`[plans] Showing fallback prices, not Stripe's: ${reason}`, data.prices);
+  }
+  return FALLBACK_PRICES;
+}
+
 function resolvePrices(data: PricesResponse | undefined): ResolvedPrices {
-  const prices = data?.prices ?? [];
+  // Still loading, or the request failed.
+  if (!data) return FALLBACK_PRICES;
+  const prices = data.prices ?? [];
   const monthly = prices.find((p) => p.plan === 'monthly' && p.interval === 'month');
   const annual = prices.find((p) => p.plan === 'annual' && p.interval === 'year');
-  if (!monthly || !annual) return FALLBACK_PRICES;
+  if (!monthly || !annual) {
+    return fallbackAfterAnswer(`no ${!monthly ? 'monthly' : 'annual'} price from the server`, data);
+  }
   const currency = monthly.currency.toUpperCase();
   if (annual.currency.toUpperCase() !== currency || monthly.amount <= 0 || annual.amount <= 0) {
-    return FALLBACK_PRICES;
+    return fallbackAfterAnswer('monthly and annual prices do not match', data);
   }
   // BRL links are the historical default; any other currency needs its own.
-  if (currency !== 'BRL' && !hasPaymentLinks(currency)) return FALLBACK_PRICES;
+  if (currency !== 'BRL' && !hasPaymentLinks(currency)) {
+    return fallbackAfterAnswer(`no Payment Links for ${currency}`, data);
+  }
   return { currency, monthly: monthly.amount, annual: annual.amount };
 }
 

@@ -63,12 +63,25 @@ STRIPE_PRICE_ID_ANNUAL_USD=price_atual              # anual
 STRIPE_PRICE_ID_LIFETIME_USD=price_...              # vitalício
 ```
 
-Cada variável aceita **vários ids separados por vírgula**: o primeiro é o preço vendido hoje; os seguintes são preços antigos cujos assinantes continuam sendo reconhecidos (`detectPlanType`). Preços atuais (novembro de 2026, produto Jarvi):
+Cada variável aceita **vários ids separados por vírgula**: o primeiro é o preço vendido hoje; os seguintes são preços antigos cujos assinantes continuam sendo reconhecidos (`detectPlanType`). Preços atuais (desde novembro de 2026, produto Jarvi):
 
 | Plano | Real | Dólar | Price id |
 |---|---|---|---|
 | Mensal | R$ 34,90 | US$ 6 | `price_1UhGZkGES2JJaug6MASJKzkM` |
 | Anual | R$ 298,80 | US$ 48 | `price_1UhGZpGES2JJaug6rBabzCzO` |
+
+Preços antigos (não se vendem mais; vão **depois** da vírgula enquanto tiverem assinantes):
+
+| Plano | Valor | Price id |
+|---|---|---|
+| Mensal | R$ 24,90 | `price_1THvbjGES2JJaug6TW2KS4yM` |
+| Mensal | R$ 12,90 (arquivado) | `price_1SsknGGES2JJaug6NKZcjdZ4` |
+| Anual | R$ 249,00 | `price_1THvfMGES2JJaug6pO0OsKmQ` |
+| Anual | R$ 298,80 (julho de 2026, só real) | `price_1TwTFGGES2JJaug6yjFaRwg0` |
+| Mensal | US$ 4,99 | `price_1UY5OVGES2JJaug6ny4cXjd0` |
+| Anual | US$ 49,99 | `price_1UY5OWGES2JJaug6VqssNAWM` |
+
+Quem assina um preço fora dessas listas continua Pro (o plano depende do status da assinatura), só fica sem o nome do plano na tela de Pagamentos.
 
 Os dois têm **real e dólar no mesmo preço** (Stripe "currency options"). Então o mesmo id vai em `STRIPE_PRICE_ID` e em `STRIPE_PRICE_ID_USD` (e o anual nas duas variáveis do anual): o servidor escolhe a moeda e passa `currency` ao Stripe.
 
@@ -87,7 +100,7 @@ Moeda é decisão de mercado ([0005-i18n](decisions/0005-i18n.md)): quem tem `us
 
 ```env
 VITE_STRIPE_PUBLISHABLE_KEY=pk_test_sua_chave_aqui
-# Usado no novo dialog /subscribe (Payment Link abre em nova aba)
+# Botões "Assinar" (tela Pagamentos e aviso de upgrade): o Payment Link abre em nova aba
 VITE_STRIPE_PAYMENT_LINK_URL=https://buy.stripe.com/4gMeVd0HIezdffQ3xMcEw0m          # mensal (real e dólar)
 VITE_STRIPE_PAYMENT_LINK_YEARLY_URL=https://buy.stripe.com/4gMfZheyybn14Bcd8mcEw0n   # anual (real e dólar)
 
@@ -97,6 +110,19 @@ VITE_STRIPE_PAYMENT_LINK_YEARLY_URL_USD=https://buy.stripe.com/...
 ```
 
 O preço mostrado vem de `GET /api/subscriptions/prices`, na moeda da conta (dólar quando `STRIPE_PRICE_ID_USD` existe e a conta é en-US). Para ver um link na moeda de outro país: `?prefilled_email=teste%2Blocation_US%40example.com`.
+
+### Ao mudar um preço
+
+O preço **mostrado** e o preço **cobrado** vêm de lugares diferentes: o app mostra o primeiro id de `STRIPE_PRICE_ID` / `STRIPE_PRICE_ID_ANNUAL` (servidor), e o botão "Assinar" abre o Payment Link de `VITE_STRIPE_PAYMENT_LINK_*` (app web). Um Payment Link vende sempre o mesmo preço. Se só um dos dois lados muda, o app mostra um valor e o Stripe cobra outro, sem erro nenhum (aconteceu em dezembro de 2026). Então, na ordem:
+
+1. Stripe: criar o preço novo (com real e dólar) e um Payment Link novo para cada plano.
+2. Railway: pôr o id novo **primeiro** em `STRIPE_PRICE_ID`, `STRIPE_PRICE_ID_ANNUAL` e nas variáveis `_USD`, mantendo os antigos depois da vírgula.
+3. Vercel (app web): trocar `VITE_STRIPE_PAYMENT_LINK_URL` e `VITE_STRIPE_PAYMENT_LINK_YEARLY_URL` e **fazer Redeploy** (variáveis `VITE_` entram no build).
+4. Código: `FALLBACK_PRICES` em `packages/web/src/components/features/subscription/usePlanOptions.ts` e `PRICES` em `packages/marketing/app/[locale]/(site)/precos/pricingData.ts`.
+5. Stripe: desativar os Payment Links antigos e conferir a descrição do produto (ela aparece no checkout de todos os planos).
+6. Conferir com uma conta Grátis: o valor em Configurações → Pagamentos e o valor na página do Stripe ao clicar em "Assinar".
+
+Se o servidor não conseguir informar o mensal e o anual, o app mostra `FALLBACK_PRICES` e registra `[plans] Showing fallback prices` no console; o servidor registra `[stripe] … the plan is left out of /api/subscriptions/prices`.
 
 ### Railway (Produção)
 
