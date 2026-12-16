@@ -44,6 +44,7 @@ import {
   Sun,
   X,
 } from '@phosphor-icons/react';
+import { isComposing } from '../../../lib/keyboard';
 import { Button, Dialog, Divider, ListItem, NewNoteIcon, NoteIcon, SegmentedControl } from '../../ui';
 import { toast } from '../../ui/Sonner';
 import { useTasks, type Task } from '../../../contexts/TaskContext';
@@ -589,7 +590,7 @@ function CommandPaletteBody({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (isComposing(event)) return;
     const count = flatItems.length;
     if (event.key === 'ArrowDown' && count > 0) {
       event.preventDefault();

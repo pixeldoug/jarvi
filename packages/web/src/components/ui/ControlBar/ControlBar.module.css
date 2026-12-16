@@ -208,14 +208,15 @@
 }
 
 .promptInput {
+  field-sizing: content;
   flex: 1;
   min-width: 0;
   padding: var(--sizes-4) var(--sizes-4);
 
   display: block;
   resize: none;
-  overflow-y: hidden;
-  /* Fallback cap at ~10 lines; JS keeps the exact height in sync */
+  overflow-y: auto;
+  /* Ten lines plus the field's vertical padding. */
   max-height: calc(var(--typography-label-md-line-height) * 10 + var(--sizes-4) * 2);
 
   background: transparent;
@@ -328,6 +329,7 @@
 }
 
 .taskDescriptionInput {
+  field-sizing: content;
   width: 100%;
   min-height: 22px;
   padding: 0;

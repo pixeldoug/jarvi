@@ -8,6 +8,7 @@ import posthog from 'posthog-js';
 import zxcvbn from 'zxcvbn';
 import { Trans, useTranslation } from 'react-i18next';
 import type { Locale } from '@jarvi/shared';
+import { isComposing } from '../../lib/keyboard';
 import { useAuth } from '../../contexts/AuthContext';
 import { Button, Divider, Input, Logo, PasswordInput } from '../../components/ui';
 import { GoogleLogin } from '../../components/features/auth';
@@ -832,7 +833,7 @@ export function CriarConta() {
   const handleFormKeyDown = (e: ReactKeyboardEvent<HTMLFormElement>) => {
     if (e.key !== 'Enter') return;
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    if (e.nativeEvent.isComposing || e.repeat) return;
+    if (isComposing(e) || e.repeat) return;
     const target = e.target;
     if (!(target instanceof HTMLElement)) return;
     if (target.tagName === 'TEXTAREA' || target.tagName === 'A') return;

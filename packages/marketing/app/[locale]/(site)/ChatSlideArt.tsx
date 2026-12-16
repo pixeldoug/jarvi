@@ -25,7 +25,7 @@ function Panel({
 }) {
   return (
     <div className={`${styles.panel} ${shape ?? ''}`}>
-      <img src={`${screens}/${name}.webp`} alt="" width={width} height={height} />
+      <img src={`${screens}/${name}.webp`} loading="lazy" alt="" width={width} height={height} />
       {children}
     </div>
   );
@@ -49,6 +49,7 @@ export function ChatSlideArt({ playing }: { playing: boolean }) {
         <img
           className={styles.wallpaper}
           src={`${A}/wallpaper.webp`}
+          loading="lazy"
           alt=""
           width={1960}
           height={1104}
@@ -74,6 +75,7 @@ export function ChatSlideArt({ playing }: { playing: boolean }) {
               <img
                 className={styles.zoom}
                 src={`${screens}/detail-zoom.webp`}
+                loading="lazy"
                 alt=""
                 width={1766}
                 height={1147}

@@ -26,6 +26,14 @@ Do not put product doctrine only in `.cursor/rules`. Markdown in git is the sour
 - Marketing UI — [packages/marketing/compliance.md](packages/marketing/compliance.md) (stub; do not import web Dialog rules)
 - Mobile UI — [packages/mobile/compliance.md](packages/mobile/compliance.md) (stub; do not import web Dialog rules)
 
+### Modern Web Guidance
+
+For browser UI changes in web or marketing, read the package compliance file first. Then use the project's pinned [Modern Web Guidance](https://github.com/GoogleChrome/modern-web-guidance) CLI from the repo root.
+
+- Search for one capability at a time with a short English query (`npm run web:guidance -- search "autosize textarea"`). Read the matching guide with `npm run web:guidance -- retrieve <id>` before choosing an implementation.
+- Keep the shared components and the package's browser targets. Check support, preserve working fallbacks, and verify keyboard and reduced-motion behavior where relevant.
+- For a broader modernization pass, run `npm run --silent audit:web -- --json`. Review each finding against its `keepWhen` and `dropWhen` criteria before editing, then rerun the scan. It covers a subset of the guides. For example, the web app targets ES2020, so ES2023 array methods are not a drop-in replacement.
+
 ### Environment variables
 
 Backend requires a `.env` at `packages/backend/.env` with at minimum:
@@ -52,6 +60,7 @@ Dev uses SQLite (auto-created at `packages/backend/jarvi.db`). No external datab
 - **Mobile is not an npm workspace**: `packages/mobile` (Expo SDK 58, React 19) has its own `package-lock.json`, because the web is on React 18 and hoisting would mix the two. Install it with `cd packages/mobile && npm install`; add packages with `npx expo install`. Checks: `npm run check` inside `packages/mobile`. See [packages/mobile/README.md](packages/mobile/README.md).
 - **ESLint config is broken**: The `.eslintrc.js` files reference `@typescript-eslint/recommended` (v8 style) but use `@typescript-eslint/eslint-plugin` v6 which expects `plugin:@typescript-eslint/recommended`. Use `npx tsc --noEmit` for type checking instead.
 - **Few automated tests**: `packages/backend` has `npm test` (node:test via ts-node, `src/**/*.test.ts`; not run in CI yet) and `packages/mobile` has `npm run check` (run in CI). Other workspace packages have no `test` script.
+- **Web interactions**: After `npm run build:web`, run `npm run check:interactions -w @jarvi/web` with Playwright Chromium installed. This uses local fixtures for tasks, chat, and notes.
 - **Build verification**: `npx tsc --noEmit` in `packages/backend` and `packages/web` are the best static verification checks.
 
 ### Quick start for future agents

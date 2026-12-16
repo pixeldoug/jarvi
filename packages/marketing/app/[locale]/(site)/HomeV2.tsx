@@ -127,7 +127,7 @@ export default function HomeV2({
       {/* Hero */}
       <header className={styles.hero}>
         <div className={styles.heroBg} aria-hidden="true">
-          <img src={`${A}/hero.jpg`} alt="" className={styles.heroImage} />
+          <img src={`${A}/hero.jpg`} alt="" fetchPriority="high" className={styles.heroImage} />
           <div className={styles.heroOverlay} />
           <img src={`${A}/hero-curve.svg`} alt="" className={styles.heroCurve} />
         </div>
@@ -151,6 +151,7 @@ export default function HomeV2({
           <img
             src={screenFile(`${A}/app-preview.jpg`, locale)}
             alt={t('home.previewAlt')}
+            fetchPriority="high"
             width={1160}
             height={676}
           />
@@ -246,11 +247,8 @@ export default function HomeV2({
           </div>
           <div className={styles.manageCards}>
             {manageCards.map((card) => (
-              <article
-                key={card.id}
-                className={styles.manageCard}
-                style={{ backgroundImage: `url(${card.background})` }}
-              >
+              <article key={card.id} className={styles.manageCard}>
+                <img className={styles.manageCardBg} src={card.background} alt="" loading="lazy" />
                 <div className={styles.manageCardText}>
                   <h3 className={styles.h3}>{t(`home.manage.cards.${card.id}.title`)}</h3>
                   <p>{t(`home.manage.cards.${card.id}.description`)}</p>

@@ -3,9 +3,11 @@
  * NoteHeader — the editable title, at the top of the document column.
  */
 
-import { useLayoutEffect, useRef, type KeyboardEvent } from 'react';
+import type { KeyboardEvent } from 'react';
 import { ArrowLeft } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
+import { useAutoSizeTextarea } from '../../../hooks/useAutoSizeTextarea';
+import { isComposing } from '../../../lib/keyboard';
 import { Button, Tooltip } from '../../ui';
 import { NoteActionsMenu } from './NoteActionsMenu';
 import { NoteCopyMenu, type NoteCopyMenuProps } from './NoteCopyMenu';
@@ -61,21 +63,10 @@ export function NoteHeader({ title, onTitleChange, onTitleBlur, readOnly }: Note
   // A textarea (not an input) so long titles wrap instead of being cut off on
   // narrow screens; it grows with its content and never holds a line break.
   const { t } = useTranslation(['notes', 'common']);
-  const titleRef = useRef<HTMLTextAreaElement>(null);
-  useLayoutEffect(() => {
-    const fit = () => {
-      const el = titleRef.current;
-      if (!el) return;
-      el.style.height = 'auto';
-      el.style.height = `${el.scrollHeight}px`;
-    };
-    fit();
-    window.addEventListener('resize', fit);
-    return () => window.removeEventListener('resize', fit);
-  }, [title]);
+  const titleRef = useAutoSizeTextarea(title);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+    if (event.key === 'Enter' && !isComposing(event)) {
       event.preventDefault();
       event.currentTarget.blur();
     }

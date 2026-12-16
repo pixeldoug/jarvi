@@ -26,7 +26,7 @@ export function ThemeSlideArt({ playing, near }: { playing: boolean; near: boole
 
   return (
     <div className={styles.frame} data-playing={playing} aria-hidden="true">
-      <img src={`${screens}/theme-1.webp`} alt="" width={1960} height={1104} draggable={false} />
+      <img src={`${screens}/theme-1.webp`} loading="lazy" alt="" width={1960} height={1104} draggable={false} />
       {wanted
         ? later.map((frame) => (
             <img

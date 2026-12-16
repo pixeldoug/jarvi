@@ -15,6 +15,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Plus } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
+import { isComposing } from '../../../../lib/keyboard';
 import styles from './QuickTaskCreator.module.css';
 
 export interface QuickTaskCreatorProps {
@@ -114,14 +115,11 @@ export const QuickTaskCreator: React.FC<QuickTaskCreatorProps> = ({
   }, [state, triggerUpdate]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') {
+    if (e.key === 'Escape' && !isComposing(e)) {
       e.preventDefault();
       handleCancel();
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      handleSubmit(e as any);
     }
-  }, [handleCancel, handleSubmit]);
+  }, [handleCancel]);
 
   // Lógica de visibilidade
   const isFullyVisible = state.isEditing || state.isHovered || !hasTasks;
@@ -151,6 +149,7 @@ export const QuickTaskCreator: React.FC<QuickTaskCreatorProps> = ({
             onChange={handleTitleChange}
             onKeyDown={handleKeyDown}
             className={styles.input}
+            aria-label={t('quickCreator.placeholder')}
             placeholder={t('quickCreator.placeholder')}
           />
         </form>

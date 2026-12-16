@@ -582,6 +582,7 @@
 }
 
 .choiceArtifactInput {
+  field-sizing: content;
   flex: 1;
   min-width: 0;
   min-height: var(--typography-label-md-line-height);
@@ -869,6 +870,7 @@
 }
 
 .inputField {
+  field-sizing: content;
   flex: 1;
   min-width: 0;
   border: none;

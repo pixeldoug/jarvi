@@ -21,6 +21,7 @@ import {
 import { useState, useRef, useEffect, useCallback, useReducer, MouseEvent as ReactMouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { isComposing } from '../../../lib/keyboard';
 import { Button } from '../Button';
 import { ListItem } from '../ListItem';
 import { toast } from '../Sonner';
@@ -441,6 +442,7 @@ export function EditorToolbar({ editor, onImageUpload, onFileUpload }: EditorToo
             aria-label={t('editorToolbar.linkUrl')}
             data-allow-focus="true"
             onKeyDown={e => {
+              if (isComposing(e)) return;
               if (e.key === 'Enter') {
                 e.preventDefault();
                 applyLink();

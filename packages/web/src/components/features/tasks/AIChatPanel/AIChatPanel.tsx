@@ -2,6 +2,8 @@ import { useState, useRef, useEffect, useCallback, useLayoutEffect, useMemo } fr
 import type { ClipboardEvent, DragEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X, PaperPlaneRight, NotePencil, Sparkle, Paperclip, FileText, UploadSimple } from '@phosphor-icons/react';
+import { useAutoSizeTextarea } from '../../../../hooks/useAutoSizeTextarea';
+import { isComposing } from '../../../../lib/keyboard';
 import { useAuth } from '../../../../contexts/AuthContext';
 import {
   useChatStream,
@@ -108,7 +110,7 @@ export function AIChatPanel({
   // history opens at its latest messages.
   const stickToBottomRef = useRef((seededMessages?.length ?? 0) === 0 || !!conversationId);
   const chatBodyRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const textareaRef = useAutoSizeTextarea(input);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const initialSentRef = useRef(false);
   // Track already-processed tool results to avoid calling onTaskMutated repeatedly
@@ -302,12 +304,10 @@ export function AIChatPanel({
     // hand them to the parent in sendFromUser.
     if (mode === 'task' && payload.length > 0) onAttachToTask?.(payload);
     sendFromUser(text, payload);
-    if (textareaRef.current) {
-      textareaRef.current.style.height = 'auto';
-    }
   }, [input, attachments, isStreaming, sendFromUser, mode, onAttachToTask]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (isComposing(e)) return;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSend();
@@ -323,13 +323,6 @@ export function AIChatPanel({
     setInput('');
     setAttachments([]);
     setDismissedChoiceId(null);
-  };
-
-  const handleTextareaInput = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    setInput(e.target.value);
-    const el = e.target;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
   };
 
   // The WhatsApp placeholder name ('Você') is not a name: greet without one.
@@ -452,7 +445,6 @@ export function AIChatPanel({
             disabled={isStreaming}
             onSelect={(text) => {
               setInput('');
-              if (textareaRef.current) textareaRef.current.style.height = 'auto';
               sendFromUser(text);
             }}
             onDismiss={() => setDismissedChoiceId(activeChoice.messageId)}
@@ -461,9 +453,10 @@ export function AIChatPanel({
               <textarea
                 ref={textareaRef}
                 className={styles.choiceArtifactInput}
+                aria-label={choiceOtherPlaceholder(activeChoice.field)}
                 placeholder={choiceOtherPlaceholder(activeChoice.field)}
                 value={input}
-                onChange={handleTextareaInput}
+                onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
                 onPaste={handlePaste}
                 rows={1}
@@ -504,9 +497,10 @@ export function AIChatPanel({
               <textarea
                 ref={textareaRef}
                 className={styles.inputField}
+                aria-label={t('composer.placeholder')}
                 placeholder={t('composer.placeholder')}
                 value={input}
-                onChange={handleTextareaInput}
+                onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
                 onPaste={handlePaste}
                 rows={1}

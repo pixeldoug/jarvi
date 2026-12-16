@@ -272,6 +272,7 @@
 
 /* Borderless page title — same as the note title (NoteHeader `.titleInput`) */
 .pageTitleInput {
+  field-sizing: content;
   flex: 1;
   min-width: 0;
   margin: 0;

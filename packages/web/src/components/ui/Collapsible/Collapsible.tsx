@@ -5,7 +5,7 @@
  * Following JarviDS design system from Figma
  */
 
-import { useState, useRef, useEffect, ReactNode } from 'react';
+import { useState, useRef, useEffect, useId, ReactNode } from 'react';
 import { CaretDown } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
 import styles from './Collapsible.module.css';
@@ -45,6 +45,7 @@ export function Collapsible({
   const { t } = useTranslation('ui');
   const [uncontrolledIsOpen, setUncontrolledIsOpen] = useState(defaultOpen);
   const [isStuck, setIsStuck] = useState(false);
+  const contentId = useId();
   const sentinelRef = useRef<HTMLDivElement>(null);
   
   // Support both controlled and uncontrolled modes
@@ -115,6 +116,7 @@ export function Collapsible({
             className={buttonClasses}
             onClick={disabled ? undefined : handleToggle}
             aria-expanded={isOpen}
+            aria-controls={contentId}
             aria-label={isOpen ? t('collapsible.collapse', { label }) : t('collapsible.expand', { label })}
             disabled={disabled}
           >
@@ -132,8 +134,8 @@ export function Collapsible({
         <hr className={styles.divider} />
       </div>
 
-      {/* Content */}
-      <div className={contentClasses}>
+      {/* React 18 forwards inert as a presence attribute with an empty string. */}
+      <div id={contentId} className={contentClasses} {...(isOpen ? {} : { inert: '' })}>
         {children}
       </div>
     </div>

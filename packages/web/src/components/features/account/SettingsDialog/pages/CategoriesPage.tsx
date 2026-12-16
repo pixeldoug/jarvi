@@ -26,6 +26,7 @@ import {
 } from '@dnd-kit/sortable';
 import { Check, X } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
+import { isComposing } from '../../../../../lib/keyboard';
 import { useCategories } from '../../../../../contexts/CategoryContext';
 import { CategoryRow } from '../../../../ui/CategoryRow';
 import { PrimaryButton } from '../../../../ui';
@@ -213,12 +214,14 @@ export function CategoriesPage({ hideHeader = false }: { hideHeader?: boolean } 
               type="text"
               autoFocus
               placeholder={t('settings:categories.namePlaceholder')}
+              aria-label={t('taskDetails:category.picker.nameTitle')}
               value={createValue}
               onChange={(e) => setCreateValue(e.target.value)}
               onKeyDown={(e) => {
+                e.stopPropagation();
+                if (isComposing(e)) return;
                 if (e.key === 'Enter') { e.preventDefault(); void handleCreateSave(); }
                 if (e.key === 'Escape') { e.preventDefault(); handleCreateCancel(); }
-                e.stopPropagation();
               }}
               className={styles.newRowInput}
               disabled={isSaving}

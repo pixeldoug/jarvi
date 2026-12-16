@@ -29,6 +29,7 @@ import {
   RecurrenceType,
   type CustomRecurrenceConfig,
 } from '@jarvi/shared';
+import { isComposing } from '../../../../lib/keyboard';
 import { Calendar, Dropdown, ListItem, TextInput } from '../../../ui';
 import type { SelectOption } from '../../../ui';
 import { useFormat } from '../../../../i18n';
@@ -257,12 +258,15 @@ function ExactTimeFieldRow({ label, value, isOpen, onOpenChange, onSelect }: Exa
         disableOutsideIgnoreCheck
         buttonSection={(
           <TextInput
+            label={t('timePicker.title')}
             placeholder={t('timePicker.placeholder')}
             value={manualTime}
             onChange={handleManualTimeChange}
             onBlur={commitManualTime}
             onKeyDown={(e) => {
+              if (isComposing(e)) return;
               if (e.key === 'Enter') {
+                e.preventDefault();
                 commitManualTime();
                 onOpenChange(false);
               }

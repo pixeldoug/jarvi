@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { XCircle } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
+import { isComposing } from '../../../../lib/keyboard';
 import { Dropdown, ListItem, TextInput } from '../../../ui';
 import { useFormat } from '../../../../i18n';
 import {
@@ -66,7 +67,9 @@ export function ReminderCustomTimePicker({
   };
 
   const handleManualTimeKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (isComposing(e)) return;
     if (e.key === 'Enter') {
+      e.preventDefault();
       commitManualTime();
     } else if (e.key === 'Escape') {
       onClose();
@@ -114,6 +117,7 @@ export function ReminderCustomTimePicker({
         </div>
         <div className={timePickerStyles.timePickerFooter}>
           <TextInput
+            label={t('timePicker.title')}
             placeholder={t('timePicker.placeholder')}
             value={manualTime}
             onChange={handleManualTimeChange}

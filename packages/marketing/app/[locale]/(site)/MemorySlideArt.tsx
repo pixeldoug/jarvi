@@ -20,7 +20,7 @@ export function MemorySlideArt() {
   const t = useTranslations('v2.illustrations.memory');
   return (
     <div className={styles.frame} aria-hidden="true">
-      <img src="/assets/v2/memory/wallpaper.webp" alt="" draggable={false} />
+      <img src="/assets/v2/memory/wallpaper.webp" alt="" loading="lazy" draggable={false} />
 
       <div className={styles.art}>
         <div className={styles.dialog}>
