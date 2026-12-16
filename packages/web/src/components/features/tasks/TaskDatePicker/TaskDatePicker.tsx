@@ -10,6 +10,7 @@ import { useRef, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Flag, SunHorizon, Couch, Prohibit, Clock, XCircle, ClockCounterClockwise } from '@phosphor-icons/react';
+import { isComposing } from '../../../../lib/keyboard';
 import { Calendar } from '../../../ui/Calendar';
 import { Button } from '../../../ui/Button';
 import { ListItem } from '../../../ui/ListItem';
@@ -318,7 +319,9 @@ export function TaskDatePicker({
   };
 
   const handleManualTimeKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (isComposing(e)) return;
     if (e.key === 'Enter') {
+      e.preventDefault();
       handleManualTimeBlur();
       setShowTimePicker(false);
     } else if (e.key === 'Escape') {
@@ -432,6 +435,7 @@ export function TaskDatePicker({
       </div>
       <div className={styles.timePickerFooter}>
         <TextInput
+          label={t('timePicker.title')}
           placeholder={t('timePicker.placeholder')}
           value={manualTime}
           onChange={(e) => handleManualTimeChange(e)}

@@ -14,6 +14,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { isComposing } from '../../../../lib/keyboard';
 import { Task } from '../../../../contexts/TaskContext';
 import { Chip, Dropdown, ListItem } from '../../../ui';
 import { TaskCheckbox } from '../TaskCheckbox';
@@ -423,10 +424,13 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
               <input
                 ref={inputRef}
                 type="text"
+                aria-label={t('sidebar.titleLabel')}
                 value={titleValue}
                 onChange={(e) => setTitleValue(e.target.value)}
                 onBlur={() => void handleTitleSave()}
                 onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (isComposing(e)) return;
                   if (e.key === 'Enter') {
                     e.preventDefault();
                     void handleTitleSave();
@@ -434,7 +438,6 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
                     e.preventDefault();
                     handleTitleCancel();
                   }
-                  e.stopPropagation();
                 }}
                 className={styles.titleInput}
                 autoFocus

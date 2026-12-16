@@ -27,6 +27,7 @@
 
 /* Borderless page title — typography of MainLayout `.mainTitle` */
 .titleInput {
+  field-sizing: content;
   width: 100%;
   min-width: 0;
   margin: 0;

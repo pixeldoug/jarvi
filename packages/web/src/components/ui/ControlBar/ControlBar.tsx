@@ -11,6 +11,8 @@ import { CalendarDots, Hash, Fire, Sparkle, PencilSimple, PaperPlaneTilt, CaretD
 import { motion, AnimatePresence } from 'motion/react';
 import { useTranslation } from 'react-i18next';
 import type { RecurrenceType, TaskReminderDraft } from '@jarvi/shared';
+import { useAutoSizeTextarea } from '../../../hooks/useAutoSizeTextarea';
+import { isComposing } from '../../../lib/keyboard';
 import { Button } from '../Button';
 import { Chip } from '../Chip';
 import { TaskDatePicker, PriorityPicker, CategoryPicker, FrequencyPicker, ReminderPicker, getCategoryLabel, type FrequencyValue } from '../../features/tasks';
@@ -126,7 +128,7 @@ export function ControlBar({
   const [promptAttachments, setPromptAttachments] = useState<PendingAttachment[]>([]);
   const [viewingPromptAttachment, setViewingPromptAttachment] = useState<PendingAttachment | null>(null);
   const [isDraggingPrompt, setIsDraggingPrompt] = useState(false);
-  const promptInputRef = useRef<HTMLTextAreaElement>(null);
+  const promptInputRef = useAutoSizeTextarea(promptText);
   const promptFileInputRef = useRef<HTMLInputElement>(null);
 
   // Task creation state
@@ -148,7 +150,7 @@ export function ControlBar({
   const [showReminderPicker, setShowReminderPicker] = useState(false);
 
   const titleInputRef = useRef<HTMLInputElement>(null);
-  const descriptionRef = useRef<HTMLTextAreaElement>(null);
+  const descriptionRef = useAutoSizeTextarea(description);
   const dateChipRef = useRef<HTMLDivElement>(null);
   const categoryChipRef = useRef<HTMLDivElement>(null);
   const priorityChipRef = useRef<HTMLDivElement>(null);
@@ -214,7 +216,7 @@ export function ControlBar({
   // the toggle: there would be no way back to prompt mode)
   const hasLeading = !!leading;
   useEffect(() => {
-    if (!onCreateTask || hasLeading) return;
+    if (hidden || !onCreateTask || hasLeading) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       const isModifier = e.metaKey || e.ctrlKey;
@@ -237,32 +239,7 @@ export function ControlBar({
 
     document.addEventListener('keydown', handleKeyDown, { capture: true, passive: false });
     return () => document.removeEventListener('keydown', handleKeyDown, { capture: true });
-  }, [onCreateTask, hasLeading, mode, handleSwitchToTask]);
-
-  // Auto-resize description textarea
-  useEffect(() => {
-    if (descriptionRef.current) {
-      descriptionRef.current.style.height = 'auto';
-      descriptionRef.current.style.height = `${descriptionRef.current.scrollHeight}px`;
-    }
-  }, [description]);
-
-  // Auto-resize prompt textarea: grow with content up to 10 lines, then scroll
-  const MAX_PROMPT_LINES = 10;
-  useEffect(() => {
-    const el = promptInputRef.current;
-    if (!el) return;
-
-    el.style.height = 'auto';
-
-    const cs = getComputedStyle(el);
-    const lineHeight = parseFloat(cs.lineHeight) || 22;
-    const paddingY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
-    const maxHeight = lineHeight * MAX_PROMPT_LINES + paddingY;
-
-    el.style.height = `${Math.min(el.scrollHeight, maxHeight)}px`;
-    el.style.overflowY = el.scrollHeight > maxHeight ? 'auto' : 'hidden';
-  }, [promptText, mode]);
+  }, [hidden, onCreateTask, hasLeading, mode, handleSwitchToTask]);
 
   // ── Prompt handlers ──────────────────────────────────────────────────────────
 
@@ -331,6 +308,7 @@ export function ControlBar({
   };
 
   const handlePromptKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (isComposing(e)) return;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handlePromptSubmit();
@@ -375,6 +353,7 @@ export function ControlBar({
   };
 
   const handleTaskKeyDown = (e: React.KeyboardEvent) => {
+    if (isComposing(e)) return;
     if (e.key === 'Escape') handleSwitchToPrompt();
     if (e.key === 'Enter' && !e.shiftKey && e.target === titleInputRef.current) {
       e.preventDefault();
@@ -492,6 +471,7 @@ export function ControlBar({
       onKeyDown={mode === 'task' ? handleTaskKeyDown : undefined}
       data-theme="dark"
       data-control-bar
+      {...(hidden ? { inert: '' } : {})}
       style={{ x: "-50%" }}
       // A page that mounts with the bar hidden (Apps, Chats) must not flash it
       initial={false}
@@ -528,6 +508,7 @@ export function ControlBar({
                     type="text"
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
+                    aria-label={t('controlBar.titlePlaceholder')}
                     placeholder={t('controlBar.titlePlaceholder')}
                     className={styles.taskTitleInput}
                     autoFocus
@@ -540,6 +521,7 @@ export function ControlBar({
                   ref={descriptionRef}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
+                  aria-label={t('controlBar.descriptionPlaceholder')}
                   placeholder={t('controlBar.descriptionPlaceholder')}
                   className={styles.taskDescriptionInput}
                   rows={1}
@@ -697,6 +679,7 @@ export function ControlBar({
                 onChange={(e) => setPromptText(e.target.value)}
                 onKeyDown={handlePromptKeyDown}
                 onPaste={handlePromptPaste}
+                aria-label={placeholder ?? t('controlBar.placeholder')}
                 placeholder={placeholder ?? t('controlBar.placeholder')}
                 className={styles.promptInput}
               />

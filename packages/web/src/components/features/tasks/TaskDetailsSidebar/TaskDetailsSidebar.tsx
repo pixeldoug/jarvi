@@ -5,10 +5,12 @@
  * Following JarviDS design system from Figma
  */
 
-import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { Calendar, ClockCounterClockwise, Hash, Fire, Sparkle, Bell, Repeat, Trash } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
 import type { RecurrenceType, TaskReminderDraft } from '@jarvi/shared';
+import { useAutoSizeTextarea } from '../../../../hooks/useAutoSizeTextarea';
+import { isComposing } from '../../../../lib/keyboard';
 import { Task, useTasks } from '../../../../contexts/TaskContext';
 import { useCategories, type Category } from '../../../../contexts/CategoryContext';
 import { useMergedTaskCategories } from '../../../../hooks/useMergedTaskCategories';
@@ -110,7 +112,7 @@ export function TaskDetailsSidebar({
   const [showFrequencyPicker, setShowFrequencyPicker] = useState(false);
   const [showReminderPicker, setShowReminderPicker] = useState(false);
   const titleInputRef = useRef<HTMLInputElement>(null);
-  const titleAreaRef = useRef<HTMLTextAreaElement>(null);
+  const titleAreaRef = useAutoSizeTextarea(titleDraft);
   const pageRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const [isTitleMultiLine, setIsTitleMultiLine] = useState(false);
@@ -122,27 +124,6 @@ export function TaskDetailsSidebar({
   const reminderChipRef = useRef<HTMLDivElement>(null);
 
   useScrollFade(pageRef);
-
-  // Expanded title: a textarea (as on the note page) so long titles wrap; it
-  // grows with its content and never holds a line break. Re-fits whenever its
-  // width changes (window resize, the card sliding in or opening mid-layout).
-  useLayoutEffect(() => {
-    const el = titleAreaRef.current;
-    if (!el) return;
-    const fit = () => {
-      el.style.height = 'auto';
-      el.style.height = `${el.scrollHeight}px`;
-    };
-    fit();
-    let lastWidth = el.offsetWidth;
-    const observer = new ResizeObserver(() => {
-      if (el.offsetWidth === lastWidth) return;
-      lastWidth = el.offsetWidth;
-      fit();
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [titleDraft, variant]);
 
   // Update local state when task changes
   useEffect(() => {
@@ -904,7 +885,8 @@ export function TaskDetailsSidebar({
                 void handleTitleSave();
               }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                if (isComposing(e)) return;
+                if (e.key === 'Enter') {
                   e.preventDefault();
                   e.currentTarget.blur();
                 }
@@ -994,6 +976,7 @@ export function TaskDetailsSidebar({
                 void handleTitleSave();
               }}
               onKeyDown={(e) => {
+                if (isComposing(e)) return;
                 if (e.key === 'Enter') {
                   e.preventDefault();
                   void handleTitleSave();

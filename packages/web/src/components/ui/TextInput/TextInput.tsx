@@ -5,7 +5,7 @@
  * Following JarviDS design system from Figma
  */
 
-import React, { forwardRef, useState } from 'react';
+import React, { forwardRef, useId, useState } from 'react';
 import { IconProps } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
 import styles from './TextInput.module.css';
@@ -92,6 +92,8 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(({
   actionDisabled = false,
 }, ref) => {
   const { t } = useTranslation('ui');
+  const generatedId = useId();
+  const inputId = id ?? generatedId;
   const [isFocused, setIsFocused] = useState(false);
 
   const handleFocus = (e: React.FocusEvent<HTMLInputElement>) => {
@@ -121,7 +123,7 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(({
     <div className={styles.wrapper}>
       {showLabel && label && (
         <label 
-          htmlFor={id} 
+          htmlFor={inputId}
           className={styles.label}
         >
           {label}
@@ -131,7 +133,8 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(({
       <div className={inputContainerClasses}>
         <input
           ref={ref}
-          id={id}
+          id={inputId}
+          aria-label={showLabel ? undefined : label}
           name={name}
           type={type}
           placeholder={placeholder}

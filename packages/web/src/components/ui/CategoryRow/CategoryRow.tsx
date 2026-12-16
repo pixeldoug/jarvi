@@ -13,6 +13,7 @@ import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { DotsSixVertical, Hash, PencilSimple, Trash, Eye, EyeSlash, type Icon } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
+import { isComposing } from '../../../lib/keyboard';
 import { Tooltip } from '../Tooltip';
 import styles from './CategoryRow.module.css';
 
@@ -97,13 +98,15 @@ export function CategoryRow({
         <input
           ref={inputRef}
           type="text"
+          aria-label={editLabel}
           value={editValue}
           onChange={(e) => onEditChange?.(e.target.value)}
           onBlur={() => onEditSave?.()}
           onKeyDown={(e) => {
+            e.stopPropagation();
+            if (isComposing(e)) return;
             if (e.key === 'Enter') { e.preventDefault(); onEditSave?.(); }
             if (e.key === 'Escape') { e.preventDefault(); onEditCancel?.(); }
-            e.stopPropagation();
           }}
           className={styles.labelInput}
         />

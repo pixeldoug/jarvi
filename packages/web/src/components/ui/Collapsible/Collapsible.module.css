@@ -118,17 +118,27 @@
 .content {
   width: 100%;
   overflow: hidden;
-  transition: max-height 0.3s ease, opacity 0.2s ease;
+  /* Without keyword interpolation, the size changes immediately. */
+  interpolate-size: allow-keywords;
+  transition: block-size 0.3s ease, opacity 0.2s ease, visibility 0.2s;
 }
 
 .contentOpen {
-  max-height: 10000px;
+  block-size: auto;
   opacity: 1;
 }
 
 .contentClosed {
-  max-height: 0;
+  block-size: 0;
   opacity: 0;
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .content,
+  .toggleIcon {
+    transition: none;
+  }
 }
 
 /* Disabled state (when section is empty) */

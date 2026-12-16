@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Calendar, Trash } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
 import type { Locale } from '@jarvi/shared';
+import { isComposing } from '../../lib/keyboard';
 import { Card, Chip } from '../../components/ui';
 import { TaskCheckbox, TaskDatePicker } from '../../components/features/tasks';
 import { parseDateString } from '../../lib/utils';
@@ -153,11 +154,12 @@ function TaskRow({
           <input
             className={styles.titleInput}
             value={title}
+            aria-label={placeholder}
             autoFocus={autoFocus}
             placeholder={placeholder}
             onChange={(e) => onTitleChange(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key !== 'Enter') return;
+              if (e.key !== 'Enter' || isComposing(e)) return;
               e.preventDefault();
               e.stopPropagation();
               onCommit();

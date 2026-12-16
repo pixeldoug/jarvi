@@ -11,6 +11,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { isComposing } from '../../../lib/keyboard';
 import styles from './OtpInput.module.css';
 
 export interface OtpInputProps {
@@ -129,6 +130,7 @@ export function OtpInput({
   const handleKeyDown = (idx: number, e: React.KeyboardEvent<HTMLInputElement>) => {
     if (disabled) return;
 
+    if (isComposing(e)) return;
     if (e.key === 'Enter') {
       const combined = digits.arr.join('');
       if (combined.length === length) {

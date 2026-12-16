@@ -1,5 +1,6 @@
 import { useState, useRef, KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { isComposing } from '../../../../lib/keyboard';
 import styles from './SubTaskList.module.css';
 import { SubTask } from '../../../../contexts/TaskContext';
 
@@ -40,6 +41,7 @@ export function SubTaskList({
   };
 
   const handleAddKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (isComposing(e)) return;
     if (e.key === 'Enter') {
       e.preventDefault();
       handleAddConfirm();
@@ -61,6 +63,7 @@ export function SubTaskList({
   };
 
   const handleEditKeyDown = (e: KeyboardEvent<HTMLInputElement>, subtask: SubTask) => {
+    if (isComposing(e)) return;
     if (e.key === 'Enter') {
       e.preventDefault();
       commitEdit(subtask);
@@ -112,6 +115,7 @@ export function SubTaskList({
               {editingId === subtask.id ? (
                 <input
                   className={styles.itemTitle}
+                  aria-label={t('subtasks.placeholder')}
                   value={editingValue}
                   onChange={e => setEditingValue(e.target.value)}
                   onKeyDown={e => handleEditKeyDown(e, subtask)}
@@ -158,6 +162,7 @@ export function SubTaskList({
             onChange={e => setAddValue(e.target.value)}
             onKeyDown={handleAddKeyDown}
             onBlur={handleAddConfirm}
+            aria-label={t('subtasks.placeholder')}
             placeholder={t('subtasks.placeholder')}
           />
         </div>

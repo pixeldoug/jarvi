@@ -16,6 +16,7 @@ import { useRef, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Ghost, Plus, Hash, X } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
+import { isComposing } from '../../../../lib/keyboard';
 import { Button } from '../../../ui/Button';
 import { ListItem } from '../../../ui/ListItem';
 import { type Category } from '../../../../contexts/CategoryContext';
@@ -212,7 +213,9 @@ export function CategoryPicker({
   };
 
   const handleInputKeyDown = (e: React.KeyboardEvent) => {
+    if (isComposing(e)) return;
     if (e.key === 'Enter' && newCategoryName.trim()) {
+      e.preventDefault();
       handleCreate();
     }
   };
@@ -250,6 +253,7 @@ export function CategoryPicker({
                   ref={inputRef}
                   type="text"
                   className={styles.input}
+                  aria-label={t('category.picker.nameTitle')}
                   value={newCategoryName}
                   onChange={(e) => setNewCategoryName(e.target.value)}
                   onKeyDown={handleInputKeyDown}
