@@ -32,6 +32,7 @@ import { getIO, hasIO } from '../../utils/ioManager';
 import { getDateTimeForTimezone } from '../agent/core/time';
 import { getUserTimezone, localWallClockToUtcIso } from '../reminderService';
 import { getCalendarApi, isAuthRevoked, isRateLimited, type CalendarApi } from './api';
+import type { CalendarEvent } from './mapping';
 import {
   addDaysToDate,
   dateOnly,
@@ -49,6 +50,7 @@ import {
   claimLink,
   deleteConnection,
   deleteImportLinksBefore,
+  deleteImportLinksWithoutTask,
   deleteLink,
   deleteLinks,
   deleteOpenImportedTasks,
@@ -62,6 +64,7 @@ import {
   listTimedTasks,
   markNeedsReconnect,
   markSynced,
+  tombstoneImportLinksWithoutTask,
   tombstoneLink,
   updateImportedTask,
   updateLink,
@@ -130,6 +133,22 @@ export const emitCalendarTasksChanged = (userId: string): void => {
 // ---------------------------------------------------------------------------
 // Import: Google events -> tasks
 // ---------------------------------------------------------------------------
+
+/**
+ * The event as Google has it now; undefined when Google couldn't answer
+ * (the link is looked at again on the next run).
+ */
+async function lookUpEvent(ctx: SyncContext, eventId: string): Promise<CalendarEvent | null | undefined> {
+  try {
+    return await ctx.api.getEvent(eventId);
+  } catch (error) {
+    if (isAuthRevoked(error) || isRateLimited(error)) throw error;
+    console.error(`[googleCalendar] could not look up an event for user ${ctx.userId}:`, {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return undefined;
+  }
+}
 
 interface SyncContext {
   userId: string;
@@ -214,7 +233,23 @@ async function importEvents(ctx: SyncContext, untitledTitle: string): Promise<vo
     // Outside the window we just listed: unknown, not gone.
     if (!link.event_date || link.event_date < today || link.event_date > lastDay) continue;
 
+    // Missing from the listing: cancelled, declined, or moved to a day outside
+    // the window. Only Google can tell which.
+    const current = await lookUpEvent(ctx, link.event_id);
+    if (current === undefined) continue;
     const task = taskById.get(link.task_id);
+    const moved = current && shouldImportEvent(current) ? eventToTaskFields(current, timezone, untitledTitle) : null;
+    if (moved) {
+      // Still on the calendar, on another day: the task follows it.
+      const fingerprint = importFingerprint(moved);
+      if (task && !link.removed_at && link.fingerprint !== fingerprint) {
+        await updateImportedTask(userId, task.id, moved);
+        result.updated++;
+      }
+      await updateLink(userId, link.id, { fingerprint, eventDate: moved.dueDate });
+      continue;
+    }
+
     if (task && !link.removed_at && !task.completed) {
       await deleteTask(userId, task.id);
       result.removed++;
@@ -431,21 +466,46 @@ export const syncUserCalendar = (
  */
 export const removeImportedTasks = (userId: string): Promise<number> =>
   inUserQueue(userId, async () => {
-    const removed = await deleteOpenImportedTasks(userId);
-    await deleteLinks(userId, 'import');
+    const removed = await removeOpenImportedTasksKeepingHistory(userId);
     if (removed > 0) emitCalendarTasksChanged(userId);
     return removed;
   });
 
 /**
- * The calendar was disconnected: imported open tasks leave the list and every
- * link is forgotten. Events Jarvi wrote stay on the user's calendar; if they
- * connect again, the same events are picked up (see `exportEventId`).
+ * Removes the open mirrors and their links. Completed tasks and tasks the user
+ * deleted keep their links, so turning the import on again (or connecting the
+ * calendar again) brings back neither a duplicate nor a deleted task.
  */
-export const forgetCalendarData = (userId: string): Promise<number> =>
+async function removeOpenImportedTasksKeepingHistory(userId: string): Promise<number> {
+  await tombstoneImportLinksWithoutTask(userId);
+  const removed = await deleteOpenImportedTasks(userId);
+  await deleteImportLinksWithoutTask(userId);
+  return removed;
+}
+
+/**
+ * The calendar was disconnected, or replaced by another Google account:
+ * imported open tasks leave the list and the export links are forgotten.
+ * Events Jarvi wrote stay on the user's calendar; if they connect again, the
+ * same events are picked up (see `exportEventId`).
+ *
+ * `keepImportHistory` (a plain disconnect) keeps the import links of completed
+ * and deleted tasks, so connecting the same account again doesn't bring those
+ * events back. Another account's event ids never match them, so they are harmless.
+ */
+export const forgetCalendarData = (
+  userId: string,
+  options: { keepImportHistory?: boolean } = {},
+): Promise<number> =>
   inUserQueue(userId, async () => {
-    const removed = await deleteOpenImportedTasks(userId);
-    await deleteLinks(userId);
+    let removed: number;
+    if (options.keepImportHistory) {
+      removed = await removeOpenImportedTasksKeepingHistory(userId);
+      await deleteLinks(userId, 'export');
+    } else {
+      removed = await deleteOpenImportedTasks(userId);
+      await deleteLinks(userId);
+    }
     if (removed > 0) emitCalendarTasksChanged(userId);
     return removed;
   });

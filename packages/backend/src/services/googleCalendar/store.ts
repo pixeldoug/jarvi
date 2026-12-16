@@ -281,6 +281,34 @@ export async function deleteLinks(userId: string, direction?: LinkDirection): Pr
   await exec('DELETE FROM google_calendar_links WHERE user_id = $1', [userId]);
 }
 
+/**
+ * Import links whose task is already gone were left by the user deleting that
+ * task in Jarvi: mark them, so the event never comes back as a task.
+ */
+export async function tombstoneImportLinksWithoutTask(userId: string): Promise<void> {
+  const now = nowIso();
+  await exec(
+    `UPDATE google_calendar_links SET removed_at = $1, updated_at = $2
+     WHERE user_id = $3 AND direction = 'import' AND removed_at IS NULL
+       AND task_id NOT IN (SELECT id FROM tasks WHERE user_id = $4)`,
+    [now, now, userId, userId],
+  );
+}
+
+/**
+ * Forgets the import links of the tasks the sync itself just removed (open
+ * mirrors), so those events come back if the import is turned on again. The
+ * links of completed tasks and of tasks the user deleted stay.
+ */
+export async function deleteImportLinksWithoutTask(userId: string): Promise<void> {
+  await exec(
+    `DELETE FROM google_calendar_links
+     WHERE user_id = $1 AND direction = 'import' AND removed_at IS NULL
+       AND task_id NOT IN (SELECT id FROM tasks WHERE user_id = $2)`,
+    [userId, userId],
+  );
+}
+
 /** Import links of days long gone: nothing can recreate those events' tasks any more. */
 export async function deleteImportLinksBefore(userId: string, date: string): Promise<void> {
   await exec(

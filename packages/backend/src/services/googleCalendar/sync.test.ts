@@ -23,6 +23,10 @@ class FakeCalendar implements CalendarApi {
   events = new Map<string, CalendarEvent>();
   /** Ids Google still remembers after a delete. */
   deleted = new Set<string>();
+  /** Events moved to a day the listing doesn't cover. */
+  elsewhere = new Map<string, CalendarEvent>();
+  /** Makes `getEvent` fail (Google not answering about one event). */
+  failGet: unknown = null;
   calls: string[] = [];
   complete = true;
   failWith: unknown = null;
@@ -39,6 +43,14 @@ class FakeCalendar implements CalendarApi {
   async listEvents() {
     this.step('list');
     return { events: [...this.events.values()], complete: this.complete };
+  }
+
+  async getEvent(eventId: string) {
+    this.step(`get:${eventId}`);
+    if (this.failGet) throw this.failGet;
+    const event = this.events.get(eventId) ?? this.elsewhere.get(eventId);
+    if (event) return event;
+    return this.deleted.has(eventId) ? { id: eventId, status: 'cancelled' } : null;
   }
 
   async insertEvent(event: CalendarEvent & { id: string }) {
@@ -72,7 +84,7 @@ class FakeCalendar implements CalendarApi {
   }
 
   writes(): string[] {
-    return this.calls.filter((call) => call !== 'list');
+    return this.calls.filter((call) => call !== 'list' && !call.startsWith('get:'));
   }
 }
 
@@ -277,6 +289,48 @@ describe('Google Calendar sync', () => {
       assert.equal((await tasks()).length, 1);
     });
 
+    it('follows an event moved to a day outside the window instead of removing its task', async () => {
+      calendar.add(meeting('ev-1', 'Reunião', '2026-12-17T13:00:00Z'));
+      await sync();
+      await getDatabase().run("UPDATE tasks SET description = 'Levar o relatório' WHERE title = 'Reunião'");
+
+      // Postponed by five weeks in Google: no longer listed, but not cancelled
+      calendar.events.delete('ev-1');
+      calendar.elsewhere.set('ev-1', meeting('ev-1', 'Reunião', '2027-01-21T13:00:00Z'));
+      const result = await sync();
+      assert.equal(result.removed, 0);
+      assert.equal(result.updated, 1);
+      const [task] = await getDatabase().all<{ due_date: string; time: string; description: string }[]>(
+        'SELECT due_date, time, description FROM tasks WHERE user_id = ?',
+        [USER],
+      );
+      assert.equal(task.due_date, '2027-01-21');
+      assert.equal(task.time, '10:00');
+      assert.equal(task.description, 'Levar o relatório');
+
+      // Its link now points at the new day: nothing more to ask Google
+      calendar.calls = [];
+      await sync();
+      assert.ok(!calendar.calls.some((call) => call.startsWith('get:')));
+      assert.equal((await tasks()).length, 1);
+    });
+
+    it('keeps the task of a missing event when Google cannot say what happened to it', async () => {
+      calendar.add(meeting('ev-1', 'Reunião', '2026-12-17T13:00:00Z'));
+      await sync();
+
+      calendar.events.delete('ev-1');
+      calendar.failGet = Object.assign(new Error('Backend Error'), { code: 503 });
+      const result = await sync();
+      assert.equal(result.status, 'synced');
+      assert.equal(result.removed, 0);
+      assert.equal((await tasks()).length, 1);
+
+      // Google answers on the next run: the event is gone
+      calendar.failGet = null;
+      assert.equal((await sync()).removed, 1);
+    });
+
     it('does not bring back a task the user deleted in Jarvi', async () => {
       calendar.add(meeting('ev-1', 'Reunião', '2026-12-16T13:00:00Z'));
       await sync();
@@ -307,6 +361,46 @@ describe('Google Calendar sync', () => {
       assert.ok(!calendar.calls.includes('list'));
       // The completed mirror is not sent back to Google as a new event
       assert.deepEqual(calendar.writes(), []);
+    });
+  });
+
+  // A completed mirror and one the user deleted in Jarvi keep their links when
+  // the import is turned off or the calendar is disconnected.
+  const completeAndDeleteMirrors = async () => {
+    calendar.add(meeting('ev-open', 'Aberta', '2026-12-16T13:00:00Z'));
+    calendar.add(meeting('ev-done', 'Feita', '2026-12-16T14:00:00Z'));
+    calendar.add(meeting('ev-gone', 'Apagada', '2026-12-16T15:00:00Z'));
+    await sync();
+    await getDatabase().run("UPDATE tasks SET completed = 1 WHERE title = 'Feita'");
+    await getDatabase().run("DELETE FROM tasks WHERE title = 'Apagada'");
+  };
+
+  describe('turning things back on', () => {
+    it('brings back neither a completed task nor one deleted in Jarvi when the import is on again', async () => {
+      await completeAndDeleteMirrors();
+      await saveSettings(USER, { importEvents: false, exportTasks: true });
+      assert.equal(await removeImportedTasks(USER), 1);
+
+      await saveSettings(USER, { importEvents: true, exportTasks: true });
+      const result = await sync();
+      assert.equal(result.imported, 1);
+      assert.deepEqual((await tasks()).map((task) => task.title), ['Aberta', 'Feita']);
+    });
+
+    it('brings back neither of them after disconnecting and connecting the same account', async () => {
+      await addTask('t-1', 'Dentista', '2026-12-16', '09:00');
+      await completeAndDeleteMirrors();
+      assert.equal(await forgetCalendarData(USER, { keepImportHistory: true }), 1);
+      // Only the import history stays; the exports are forgotten
+      const kept = await listLinks(USER);
+      assert.deepEqual(kept.map((link) => link.event_id).sort(), ['ev-done', 'ev-gone']);
+      assert.ok(kept.find((link) => link.event_id === 'ev-gone')?.removed_at);
+
+      await saveConnection(USER, { accessToken: 'access', refreshToken: 'refresh' }, 'ana@example.com');
+      const result = await sync();
+      assert.equal(result.imported, 1);
+      assert.deepEqual((await tasks()).map((task) => task.title).sort(), ['Aberta', 'Dentista', 'Feita']);
+      assert.equal(calendar.events.size, 4);
     });
   });
 

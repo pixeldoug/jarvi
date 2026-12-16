@@ -353,7 +353,7 @@ export const googleCalendarDisconnect = async (req: Request, res: Response): Pro
 
     // Connection first: a sync that starts meanwhile finds nothing to do.
     await deleteConnection(userId);
-    const removedTasks = await forgetCalendarData(userId);
+    const removedTasks = await forgetCalendarData(userId, { keepImportHistory: true });
 
     // See revokeGrant: with Gmail connected, revoking would disconnect it too.
     if (tokens && !(await getGmailTokens(userId))) revokeGrant(tokens.refreshToken, 'disconnect');

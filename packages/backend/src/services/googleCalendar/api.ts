@@ -1,5 +1,5 @@
 /**
- * The four Google Calendar calls the sync makes, behind an interface so the
+ * The Google Calendar calls the sync makes, behind an interface so the
  * engine can be tested without Google (`__setCalendarApiFactoryForTesting`).
  * Everything runs on the user's primary calendar.
  */
@@ -20,6 +20,11 @@ export interface CalendarApi {
    * caller must not read "missing" as "deleted".
    */
   listEvents(range: { timeMin: string; timeMax: string }): Promise<{ events: CalendarEvent[]; complete: boolean }>;
+  /**
+   * One event, as Google has it now (a deleted one may come back as
+   * `cancelled`). Null when Google no longer has it at all.
+   */
+  getEvent(eventId: string): Promise<CalendarEvent | null>;
   /** 'exists' when the calendar already has an event with that id (even a deleted one). */
   insertEvent(event: CalendarEvent & { id: string }): Promise<'created' | 'exists'>;
   /** 'gone' when the event no longer exists, or is deleted (`cancelled`) and the patch doesn't revive it. */
@@ -119,6 +124,16 @@ const createGoogleCalendarApi = async (userId: string): Promise<CalendarApi> => 
         if (!pageToken) return { events, complete: true };
       }
       return { events, complete: false };
+    },
+
+    async getEvent(eventId) {
+      try {
+        const response = await calendar.events.get({ calendarId: CALENDAR_ID, eventId });
+        return response.data;
+      } catch (error) {
+        if (isGone(error)) return null;
+        throw error;
+      }
     },
 
     async insertEvent(event) {
