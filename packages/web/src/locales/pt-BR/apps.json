@@ -21,7 +21,7 @@
     },
     "google-calendar": {
       "name": "Google Calendar",
-      "description": "Compartilhe sua agenda do Google com a Jarvi."
+      "description": "Veja seus eventos como tarefas e leve tarefas com horário para a agenda."
     },
     "alexa": {
       "name": "Alexa",
@@ -89,6 +89,41 @@
       "disconnect": "Erro ao desconectar Gmail",
       "sync": "Erro ao sincronizar emails",
       "resync": "Erro ao re-sincronizar emails"
+    }
+  },
+  "googleCalendar": {
+    "title": "Google Calendar",
+    "subtitle": "Veja os eventos da sua agenda do Google como tarefas na Jarvi e leve suas tarefas com horário para a agenda.",
+    "connectWithGoogle": "Conectar com Google",
+    "redirectHelper": "Você será levado ao Google para autorizar. A Jarvi pede acesso para ver e editar os eventos da sua agenda, e só altera os eventos que ela mesma criar.",
+    "notAvailable": "A conexão com o Google Calendar ainda não está disponível.",
+    "needsReconnect": "O Google não aceita mais esta conexão. Conecte de novo para voltar a sincronizar.",
+    "reconnect": "Conectar de novo",
+    "syncNow": "Sincronizar agora",
+    "importTitle": "Eventos como tarefas",
+    "importDescription_one": "Seus eventos de hoje e de amanhã, e os convites que você aceitou, aparecem na sua lista de tarefas.",
+    "importDescription_other": "Seus eventos de hoje e dos próximos {{count}} dias, e os convites que você aceitou, aparecem na sua lista de tarefas.",
+    "exportTitle": "Tarefas na agenda",
+    "exportDescription": "Tarefas com data e horário viram eventos de 30 minutos na sua agenda do Google.",
+    "syncHelper": "A sincronização acontece sozinha a cada poucos minutos. Ao desligar os eventos ou desconectar, os eventos ainda não concluídos saem da sua lista; o que a Jarvi criou na sua agenda continua lá.",
+    "syncResult": "Sincronizado: {{tasks}} mudança(s) na sua lista e {{events}} na sua agenda.",
+    "syncUpToDate": "Tudo em dia. Nada mudou desde a última sincronização.",
+    "success": {
+      "connected": "Google Calendar conectado. Seus eventos chegam à lista em instantes.",
+      "disconnected": "Google Calendar desconectado."
+    },
+    "errors": {
+      "status": "Erro ao verificar a conexão com o Google Calendar",
+      "connect": "Erro ao conectar o Google Calendar",
+      "disconnect": "Erro ao desconectar o Google Calendar",
+      "sync": "Erro ao sincronizar com o Google Calendar",
+      "settings": "Não foi possível salvar. Tente de novo.",
+      "reasons": {
+        "accessDenied": "A conexão foi cancelada no Google.",
+        "missingPermission": "A Jarvi precisa da permissão para ver e editar os eventos da agenda. Conecte de novo e mantenha essa opção marcada.",
+        "expired": "A conexão expirou. Tente conectar de novo.",
+        "generic": "Não foi possível conectar o Google Calendar. Tente de novo."
+      }
     }
   },
   "ai": {

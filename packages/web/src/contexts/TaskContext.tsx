@@ -292,6 +292,15 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
     };
   }, [token, queryClient]);
 
+  // ── Google Calendar: catch up when the app opens ──────────────────────────
+  // The backend syncs on its own every few minutes; this only makes the first
+  // look at the list fresh. It answers right away for users without the
+  // integration, and a change reaches the list through `task:changed` above.
+  useEffect(() => {
+    if (!token) return;
+    apiClient.post('/api/google-calendar/sync', { auto: true }).catch(() => undefined);
+  }, [token]);
+
   // ── Mutations ─────────────────────────────────────────────────────────────
 
   const createMutation = useMutation({

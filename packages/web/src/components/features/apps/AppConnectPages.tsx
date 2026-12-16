@@ -1,6 +1,7 @@
 /**
  * App connection pages — the body of the app dialog opened from the Apps page.
- * WhatsApp and the AI assistants are available; the other apps stay disabled.
+ * WhatsApp, the AI assistants and Google Calendar (GoogleCalendarConnectPage)
+ * are available; the other apps stay disabled.
  *
  * Figma: https://figma.com/design/TM2wS5y3DkyW9bvfP7xzHK/JarviDS-App
  * Nodes: 40001302-3829 / 40001305-4219 / 40001305-4296 (WA flow)
@@ -81,7 +82,8 @@ export const APPS: AppDefinition[] = [
   { id: 'ai', icon: '', available: true },
   { id: 'gmail', icon: '/icons/apps/gmail.svg', available: false },
   { id: 'outlook-mail', icon: '/icons/apps/outlook.svg', available: false },
-  { id: 'google-calendar', icon: '/icons/apps/google-calendar.svg', available: false },
+  // Available once the backend has its Google OAuth settings (see AppsListView)
+  { id: 'google-calendar', icon: '/icons/apps/google-calendar.svg', available: true },
   { id: 'alexa', icon: '/icons/apps/alexa.svg', available: false },
   { id: 'siri', icon: '/icons/apps/siri.png', available: false },
 ];

@@ -10,7 +10,7 @@ import type { Task } from '../contexts/TaskContext';
 
 export type TaskStatusFilter = 'overdue' | 'recurring' | 'inbox' | 'completed';
 export type TaskPriorityFilter = 'high' | 'medium' | 'low' | 'none';
-export type TaskAppFilter = 'whatsapp' | 'gmail';
+export type TaskAppFilter = 'whatsapp' | 'gmail' | 'google-calendar';
 
 export interface TaskFilters {
   status: TaskStatusFilter[];
@@ -63,6 +63,7 @@ function facetValues(task: Task, facet: TaskFilterFacet, today: string): string[
       const values: TaskAppFilter[] = [];
       if (task.source === 'whatsapp' || task.original_whatsapp_content) values.push('whatsapp');
       if (task.source === 'gmail') values.push('gmail');
+      if (task.source === 'google_calendar') values.push('google-calendar');
       return values;
     }
     case 'category':

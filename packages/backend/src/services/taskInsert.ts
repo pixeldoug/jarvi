@@ -13,6 +13,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
 import { getIO, hasIO } from '../utils/ioManager';
 import { recordTaskCreated } from './taskTelemetry';
+import { requestCalendarExport } from './googleCalendar/sync';
 
 /** `tasks.source` (and the telemetry `source`) of the inserted row. */
 export type InsertedTaskSource = 'mcp' | 'notes';
@@ -53,6 +54,8 @@ export function emitTaskEvent(
   event: 'task:created' | 'task:changed',
   source: InsertedTaskSource,
 ): void {
+  // Google Calendar: tasks written by MCP or Notas reach the calendar too.
+  requestCalendarExport(userId);
   if (!hasIO()) return;
   getIO().to(`user:${userId}`).emit(event, { source });
 }

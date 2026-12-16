@@ -21,7 +21,7 @@
     },
     "google-calendar": {
       "name": "Google Calendar",
-      "description": "Share your Google Calendar with Jarvi."
+      "description": "See your events as tasks and send timed tasks to your calendar."
     },
     "alexa": {
       "name": "Alexa",
@@ -89,6 +89,41 @@
       "disconnect": "We couldn't disconnect Gmail",
       "sync": "We couldn't sync your emails",
       "resync": "We couldn't re-sync your emails"
+    }
+  },
+  "googleCalendar": {
+    "title": "Google Calendar",
+    "subtitle": "See your Google Calendar events as tasks in Jarvi, and send your timed tasks to your calendar.",
+    "connectWithGoogle": "Connect with Google",
+    "redirectHelper": "You'll be taken to Google to authorize. Jarvi asks for access to see and edit your calendar events, and only changes the events it creates itself.",
+    "notAvailable": "The Google Calendar connection isn't available yet.",
+    "needsReconnect": "Google no longer accepts this connection. Connect again to resume syncing.",
+    "reconnect": "Connect again",
+    "syncNow": "Sync now",
+    "importTitle": "Events as tasks",
+    "importDescription_one": "Your events for today and tomorrow, and the invitations you accepted, show up in your task list.",
+    "importDescription_other": "Your events for today and the next {{count}} days, and the invitations you accepted, show up in your task list.",
+    "exportTitle": "Tasks on your calendar",
+    "exportDescription": "Tasks with a date and a time become 30-minute events on your Google Calendar.",
+    "syncHelper": "Syncing happens on its own every few minutes. When you turn events off or disconnect, events you haven't completed leave your list; what Jarvi created on your calendar stays there.",
+    "syncResult": "Synced: {{tasks}} change(s) in your list and {{events}} on your calendar.",
+    "syncUpToDate": "All caught up. Nothing changed since the last sync.",
+    "success": {
+      "connected": "Google Calendar connected. Your events will reach your list in a moment.",
+      "disconnected": "Google Calendar disconnected."
+    },
+    "errors": {
+      "status": "Couldn't check the Google Calendar connection",
+      "connect": "Couldn't connect Google Calendar",
+      "disconnect": "Couldn't disconnect Google Calendar",
+      "sync": "Couldn't sync with Google Calendar",
+      "settings": "Couldn't save. Try again.",
+      "reasons": {
+        "accessDenied": "The connection was cancelled at Google.",
+        "missingPermission": "Jarvi needs permission to see and edit your calendar events. Connect again and keep that option checked.",
+        "expired": "The connection expired. Try connecting again.",
+        "generic": "Couldn't connect Google Calendar. Try again."
+      }
     }
   },
   "ai": {

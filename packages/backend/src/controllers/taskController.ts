@@ -13,6 +13,7 @@ import { RecurrenceType } from '../types/recurrence';
 import { recordTaskCreated } from '../services/taskTelemetry';
 import { sendError } from '../i18n/http';
 import { isProUser, proRequiredBody, releaseUsage } from '../services/planService';
+import { requestCalendarExport } from '../services/googleCalendar/sync';
 
 const VALID_RECURRENCE_TYPES: RecurrenceType[] = [
   'none',
@@ -203,6 +204,9 @@ export const createTask = async (
       isImportant: !!(newTask?.important ?? important),
       hasRecurrence: (newTask?.recurrence_type ?? sanitizedRecurrenceType) !== 'none',
     });
+
+    // Google Calendar: a task with a day and a time goes to the user's calendar.
+    requestCalendarExport(userId);
 
     res.status(201).json(newTask);
   } catch (error) {
@@ -482,6 +486,9 @@ export const updateTask = async (
       }
     }
 
+    // Google Calendar: the task's event follows its title, day and time.
+    requestCalendarExport(userId);
+
     res.json(updatedTask);
   } catch (error) {
     console.error('Error updating task:', error);
@@ -548,6 +555,8 @@ export const deleteTask = async (
 
     // Grátis: a task created this month gives its slot back.
     await releaseUsage(['task'], [id]);
+    // Google Calendar: the task's event goes with it.
+    requestCalendarExport(userId);
     res.status(204).send();
   } catch (error) {
     console.error('Error deleting task:', error);
@@ -643,6 +652,9 @@ export const toggleTaskCompletion = async (
     } else if (existingTask?.completed && !updatedTask?.completed) {
       await rescheduleRemindersForTask(id);
     }
+
+    // Google Calendar: the next occurrence of a recurring task gets its event.
+    if (nextOccurrence) requestCalendarExport(userId);
 
     res.json({ ...updatedTask, next_occurrence: nextOccurrence });
   } catch (error) {
@@ -774,6 +786,8 @@ export const setTasksCompletion = async (
         await rescheduleRemindersForTask(task.id);
       }
     }
+
+    if (nextOccurrences.length > 0) requestCalendarExport(userId);
 
     res.json({ tasks, next_occurrences: nextOccurrences });
   } catch (error) {

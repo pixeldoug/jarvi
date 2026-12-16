@@ -255,6 +255,19 @@ const errors = {
     syncFailed: "We couldn't sync Gmail.",
   },
 
+  googleCalendar: {
+    notConfigured: "The Google Calendar connection isn't available yet.",
+    connectFailed: "We couldn't connect Google Calendar.",
+    invalidHandoff: 'The Google Calendar connection expired. Try connecting again.',
+    accountMismatch: 'This Google Calendar connection was started from a different account.',
+    completeFailed: "We couldn't finish connecting Google Calendar.",
+    disconnectFailed: "We couldn't disconnect Google Calendar.",
+    notConnected: "Google Calendar isn't connected.",
+    needsReconnect: 'Google no longer accepts this connection. Connect Google Calendar again.',
+    syncFailed: "We couldn't sync with Google Calendar.",
+    invalidSettings: 'Say what to turn on or off in the Google Calendar connection.',
+  },
+
   subscription: {
     required: 'You need an active subscription to access this.',
     requiredAny: 'You need a subscription to access this.',
