@@ -358,7 +358,7 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
           </div>
         )}
 
-        {/* Left: Checkbox + Title */}
+        {/* Left: Checkbox + Date + Title */}
         <div className={styles.taskContent}>
           <TaskCheckbox
             checked={task.completed}
@@ -366,6 +366,8 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
             ariaLabel={task.completed ? t('checkbox.markIncomplete') : t('checkbox.markComplete')}
             celebrate
           />
+
+          {dateChip}
 
           <div className={styles.taskTitle}>
 
@@ -447,7 +449,7 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
           </div>
         </div>
 
-        {/* Right: Actions + App chip + Category + Date */}
+        {/* Right: Actions + App chip + Recurrence + Category */}
         <div className={styles.taskMeta}>
           {/* Remove (draft note steps only) - appears on hover */}
           {onRemove && (
@@ -544,8 +546,6 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
                 />
               </div>
             )}
-
-            {dateChip}
           </div>
 
           <CategoryPicker
