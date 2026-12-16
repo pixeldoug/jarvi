@@ -67,7 +67,7 @@ export function DeviceArt({ className = '' }: { className?: string }) {
   return (
     <div className={`${styles.frame} ${className}`} role="img" aria-label={t('ariaLabel')}>
       <div className={styles.art} aria-hidden="true">
-        <img src={`${I}/bg-green.svg`} alt="" className={styles.background} />
+        <img src={`${I}/bg-green.svg`} alt="" loading="lazy" className={styles.background} />
 
         {/* iPhone */}
         <div className={styles.phone}>
@@ -160,9 +160,9 @@ export function DeviceArt({ className = '' }: { className?: string }) {
 
         {/* Apple Watch */}
         <div className={styles.watch}>
-          <img src={`${I}/watch-band.png`} alt="" className={styles.band} />
+          <img src={`${I}/watch-band.png`} alt="" loading="lazy" className={styles.band} />
           <div className={styles.watchCase}>
-            <img src={`${I}/watch-body.svg`} alt="" className={styles.watchBody} />
+            <img src={`${I}/watch-body.svg`} alt="" loading="lazy" className={styles.watchBody} />
             {/* Black glass over the body: rim, glass, edge highlights. */}
             <span className={styles.glassRim} />
             <span className={styles.glass} />
@@ -182,7 +182,7 @@ export function DeviceArt({ className = '' }: { className?: string }) {
               className={`${styles.sideButton} ${styles.sideButtonLight}`}
             />
             <img src={`${I}/watch-crown-hole.svg`} alt="" className={styles.crownHole} />
-            <img src={`${I}/watch-crown.svg`} alt="" className={styles.crown} />
+            <img src={`${I}/watch-crown.svg`} alt="" loading="lazy" className={styles.crown} />
             <span className={styles.crownShade} />
             <img src={`${I}/watch-crown-base.svg`} alt="" className={styles.crownBase} />
           </div>

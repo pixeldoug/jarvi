@@ -32,6 +32,7 @@ export function AiModeSlideArt({ playing }: { playing: boolean }) {
         <img
           className={styles.screen}
           src={`${screens}/screen.webp`}
+          loading="lazy"
           alt=""
           width={3704}
           height={2160}

@@ -52,7 +52,7 @@ export function AppsSlideArt({ playing }: { playing: boolean }) {
 
         {/* The settings dialog behind the screen, as a faint picture. */}
         <div className={styles.dialog}>
-          <img src={`${screens}/settings-dialog.png`} alt="" width={879} height={1302} />
+          <img src={`${screens}/settings-dialog.png`} loading="lazy" alt="" width={879} height={1302} />
         </div>
 
         <div className={`${styles.sidebar} ${styles.shell}`}>

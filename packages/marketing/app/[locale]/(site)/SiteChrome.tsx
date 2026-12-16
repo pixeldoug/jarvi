@@ -210,9 +210,9 @@ export function CtaFooter({ signupHref, goAttributed }: LinksProps) {
   const t = useTranslations('v2');
   return (
     <section className={styles.cta} aria-labelledby="cta-title">
-      <img src="/assets/v2/cta-bg.jpg" alt="" className={styles.ctaImage} aria-hidden="true" />
+      <img src="/assets/v2/cta-bg.jpg" alt="" className={styles.ctaImage} loading="lazy" aria-hidden="true" />
       <div className={styles.ctaOverlay} aria-hidden="true" />
-      <img src="/assets/v2/cta-curve.svg" alt="" className={styles.ctaCurve} aria-hidden="true" />
+      <img src="/assets/v2/cta-curve.svg" alt="" className={styles.ctaCurve} loading="lazy" aria-hidden="true" />
       <div className={styles.ctaContent}>
         <h2 id="cta-title" className={styles.ctaTitle}>
           {t('cta.title')}

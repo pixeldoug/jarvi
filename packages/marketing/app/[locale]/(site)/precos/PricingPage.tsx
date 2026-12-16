@@ -123,7 +123,7 @@ export default function PricingPage({ initialLoginHref, initialSignupHref }: Pri
       <header className={styles.hero}>
         <div className={styles.heroBg} aria-hidden="true">
           <div className={styles.heroClip}>
-            <img src="/assets/v2/hero.jpg" alt="" className={styles.heroImage} />
+            <img src="/assets/v2/hero.jpg" alt="" fetchPriority="high" className={styles.heroImage} />
             <div className={styles.heroOverlay} />
           </div>
           <img src="/assets/v2/hero-curve.svg" alt="" className={styles.heroCurve} />
