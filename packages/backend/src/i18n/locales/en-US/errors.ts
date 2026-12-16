@@ -262,6 +262,7 @@ const errors = {
     loadPricesFailed: "We couldn't load prices.",
     invalidPlan: 'Plan must be "monthly" or "annual".',
     checkoutFailed: "We couldn't start checkout.",
+    alreadySubscribed: 'You already have a subscription. Manage your plan to update the payment.',
     paymentMethodRequired: 'A payment method is required.',
     createFailed: "We couldn't create your subscription.",
     cancelFailed: "We couldn't cancel your subscription.",

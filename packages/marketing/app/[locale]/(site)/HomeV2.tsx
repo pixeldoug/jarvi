@@ -117,7 +117,9 @@ export default function HomeV2({
   const prices = PRICES[currency];
   const money = (amount: number) => formatMoney(amount, currency, locale);
 
-  // Without a store link yet, the store button opens the web app sign-up.
+  // Without a store link (the iOS app is not on the App Store yet), the button
+  // says what it does: it opens the web app sign-up, not a download (QA,
+  // 2026-12-15). NEXT_PUBLIC_APP_STORE_URL turns it into the store button.
   const appStoreHref = APP_STORE_URL || signupHref;
 
   return (
@@ -271,8 +273,14 @@ export default function HomeV2({
               <p className={styles.leadInk}>{t('home.mobile.lead')}</p>
             </div>
             <a href={appStoreHref} className={`${styles.darkButton} ${styles.storeButton}`}>
-              <img src={`${A}/icon-apple.svg`} alt="" width={20} height={20} />
-              {t('home.mobile.appStore')}
+              {APP_STORE_URL ? (
+                <>
+                  <img src={`${A}/icon-apple.svg`} alt="" width={20} height={20} />
+                  {t('home.mobile.appStore')}
+                </>
+              ) : (
+                t('home.mobile.webApp')
+              )}
             </a>
           </div>
         </section>

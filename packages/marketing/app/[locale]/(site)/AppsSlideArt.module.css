@@ -449,7 +449,8 @@
 }
 
 .pillChatgpt {
-  top: 838px;
+  /* Second connected row now (Gmail and Calendar moved to "Disponíveis"). */
+  top: 459px;
 }
 
 /* Motion. Each track is its own animation, as in Figma, so opacity, position
@@ -815,7 +816,7 @@
 @keyframes appsPillChatgptFly {
   0%,
   42.86% {
-    translate: -1015px -11px;
+    translate: -1015px 91px;
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
   54.29% {

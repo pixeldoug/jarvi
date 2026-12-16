@@ -4,12 +4,18 @@ import {
   useEffect,
   useCallback,
   useRef,
+  useState,
   type ReactNode,
 } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../lib/apiClient';
-import { PLAN_EVENT, type UsageKind } from '../lib/plans';
+import { CHECKOUT_RETURN_PARAM, PLAN_EVENT, type UsageKind } from '../lib/plans';
 import { i18n } from '../i18n';
+import { toast } from '../components/ui/Sonner';
+
+/** How long to keep asking for the plan after a checkout (the webhook can lag). */
+const CHECKOUT_POLL_MS = 2000;
+const CHECKOUT_POLL_TRIES = 20;
 
 export type PlanType = 'monthly' | 'annual' | 'lifetime' | null;
 export type Plan = 'free' | 'pro';
@@ -17,7 +23,8 @@ export type Plan = 'free' | 'pro';
 export type PlanUsage = Record<UsageKind, { used: number; limit: number | null }>;
 
 interface SubscriptionStatus {
-  status: 'none' | 'trialing' | 'active' | 'past_due' | 'canceled';
+  /** `incomplete`: a checkout was finished and its payment is not confirmed yet (a boleto). */
+  status: 'none' | 'trialing' | 'active' | 'past_due' | 'canceled' | 'incomplete';
   trialEndsAt: string | null;
   currentPeriodEnd: string | null;
   isActive: boolean;
@@ -46,6 +53,8 @@ interface SubscriptionContextType {
   usageResetsAt: string | null;
   /** The 7-day trial ended and the user is on Grátis (shown once). */
   trialEnded: boolean;
+  /** Just back from a paid checkout, before the server shows the plan as Pro. */
+  awaitingCheckout: boolean;
 }
 
 const defaultSubscription: SubscriptionStatus = {
@@ -126,6 +135,58 @@ export function SubscriptionProvider({ children }: SubscriptionProviderProps) {
     };
   }, [queryClient]);
 
+  // Back from Stripe Checkout (`?checkout=success`). The webhook that turns
+  // the account Pro can land a moment after the redirect, so ask again for a
+  // while, and say so when it does. (A boleto is paid later: nothing to say.)
+  const checkoutReturnRead = useRef(false);
+  const [awaitingCheckout, setAwaitingCheckout] = useState(false);
+  useEffect(() => {
+    if (checkoutReturnRead.current) return;
+    checkoutReturnRead.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get(CHECKOUT_RETURN_PARAM);
+    if (result === null) return;
+    params.delete(CHECKOUT_RETURN_PARAM);
+    const rest = params.toString();
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash}`,
+    );
+    if (result === 'success' && hasToken) setAwaitingCheckout(true);
+  }, [hasToken]);
+
+  useEffect(() => {
+    if (!awaitingCheckout) return;
+    let tries = 0;
+    const timer = window.setInterval(() => {
+      // Logged out meanwhile: nothing to wait for, nothing to say.
+      if (!localStorage.getItem('jarvi_token')) {
+        setAwaitingCheckout(false);
+        return;
+      }
+      tries += 1;
+      if (tries > CHECKOUT_POLL_TRIES) {
+        setAwaitingCheckout(false);
+        // Not confirmed yet (a boleto, a slow confirmation): say what happens next.
+        toast.info(i18n.t('subscription:payments.checkoutPending'), { duration: 8000 });
+        return;
+      }
+      // Keep a request that is still on its way: a slow answer must not be
+      // thrown away by the next tick.
+      queryClient.invalidateQueries({ queryKey: ['subscription'] }, { cancelRefetch: false });
+    }, CHECKOUT_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [awaitingCheckout, queryClient]);
+
+  const paidPlanActive = !query.isPlaceholderData && subscription?.status === 'active';
+  useEffect(() => {
+    if (!awaitingCheckout || !paidPlanActive) return;
+    setAwaitingCheckout(false);
+    // Longer than the 2 s default: the user has just landed back on the page.
+    toast.success(i18n.t('subscription:payments.checkoutSuccess'), { duration: 6000 });
+  }, [awaitingCheckout, paidPlanActive]);
+
   const refreshSubscription = useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: ['subscription'] });
   }, [queryClient]);
@@ -151,7 +212,8 @@ export function SubscriptionProvider({ children }: SubscriptionProviderProps) {
       : null;
   // Every account starts with 7 days of Pro, so Grátis without a canceled
   // plan means the trial ended (the API reports it as 'none' or 'trialing').
-  const trialEnded = plan === 'free' && subscription?.status !== 'canceled' && subscription?.status !== 'past_due';
+  const trialEnded =
+    plan === 'free' && !['canceled', 'past_due', 'incomplete'].includes(subscription?.status ?? '');
 
   const value: SubscriptionContextType = {
     subscription: subscription ?? null,
@@ -167,6 +229,7 @@ export function SubscriptionProvider({ children }: SubscriptionProviderProps) {
     usage: subscription?.usage ?? null,
     usageResetsAt: subscription?.usageResetsAt ?? null,
     trialEnded,
+    awaitingCheckout,
   };
 
   return (

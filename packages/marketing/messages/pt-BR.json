@@ -162,7 +162,7 @@
         },
         "apps": {
           "title": "Tudo o que chega vira tarefa",
-          "description": "Um áudio no WhatsApp, um e-mail com prazo, uma conversa com o ChatGPT. Conecte seus apps e acompanhe tudo num lugar só."
+          "description": "Um áudio no WhatsApp, uma conversa com o ChatGPT ou com o Claude. Conecte seus apps e acompanhe tudo num lugar só."
         },
         "memory": {
           "title": "Memória que evolui com você",
@@ -220,7 +220,8 @@
       "mobile": {
         "title": "Sua Jarvi em <br></br>dispositivos móveis",
         "lead": "Capture o que importa, onde quer que você esteja. Tudo conectado, sempre em sincronia.",
-        "appStore": "Baixar na App Store"
+        "appStore": "Baixar na App Store",
+        "webApp": "Usar no navegador"
       },
       "plans": {
         "tag": "Preços",
@@ -371,7 +372,7 @@
         "placeholder": "Pergunte alguma coisa"
       },
       "apps": {
-        "userName": "Doug",
+        "userName": "Alex",
         "plan": "Plano Pro",
         "nav": {
           "tasks": "Tarefas",
@@ -380,10 +381,10 @@
           "search": "Buscar"
         },
         "chats": "Chats",
-        "chat1": "Pagamento da madeira do muro da Casita",
-        "chat2": "Follow-up sobre dar baixa na LLC",
-        "chat3": "Cobrar resposta da Sabesp",
-        "chat4": "Confirmar férias da Tati",
+        "chat1": "Orçamento da reforma da cozinha",
+        "chat2": "Pauta da reunião de segunda",
+        "chat3": "Renovar o seguro do carro",
+        "chat4": "Planejar as férias de julho",
         "lightMode": "Modo Claro",
         "title": "Apps",
         "connected": "Conectados",
@@ -395,12 +396,12 @@
         },
         "gmail": {
           "name": "Gmail",
-          "detail": "Conectado a alex.silva@jarvi.com",
+          "detail": "Em breve",
           "pill": "Um e-mail com prazo vira tarefa"
         },
         "calendar": {
           "name": "Google Calendário",
-          "detail": "Conectado a alex.silva@jarvi.com",
+          "detail": "Em breve",
           "pill": "Reuniões e tarefas no mesmo calendário"
         },
         "chatgpt": {
@@ -436,7 +437,7 @@
         "settingTitle": "Usar dados de apps conectados para melhorar a memória",
         "settingDescription": "Quando ativado, a Jarvi utiliza informações de apps conectados para entender melhor seu contexto e personalizar respostas.",
         "profileTitle": "Perfil Profissional",
-        "profileBody": "Douglas Henrique é Senior Product Designer, com cerca de nove anos de experiência, especializado em design com foco em IA, design systems e na integração entre design e desenvolvimento. Atualmente, seu foco está na criação de design systems escaláveis, no desenvolvimento de produtos com inteligência artificial e na busca por eficiência por meio da automação de workflows. Seu objetivo é expandir sua atuação para o mercado internacional, especialmente nos Estados Unidos, com remuneração acima de $100k, enquanto também constrói e desenvolve seus próprios produtos.",
+        "profileBody": "Alex Silva é gerente de projetos em uma empresa de tecnologia, com cerca de oito anos de experiência coordenando times e prazos. Hoje, seu foco está em organizar entregas de vários projetos ao mesmo tempo e em reduzir o tempo gasto com reuniões e tarefas repetitivas. Seu objetivo é ganhar mais tempo para planejar com calma, sem perder nenhum pedido que chega por mensagem ou e-mail.",
         "mindsetTitle": "Mentalidade & Forma de Trabalhar",
         "likes": "Gosta de:",
         "like1": "Iterações rápidas",
@@ -495,7 +496,7 @@
       },
       "devices": {
         "ariaLabel": "A lista de tarefas da Jarvi no iPhone e o botão de falar no Apple Watch",
-        "userName": "Douglas",
+        "userName": "Alex",
         "screenTitle": "Tarefas",
         "groups": {
           "overdue": "Vencidas",

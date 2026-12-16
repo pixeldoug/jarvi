@@ -14,6 +14,8 @@ interface ImportMetaEnv {
   readonly VITE_STRIPE_PAYMENT_LINK_URL_USD?: string;
   readonly VITE_STRIPE_PAYMENT_LINK_YEARLY_URL_USD?: string;
   readonly VITE_STRIPE_BILLING_PORTAL_URL?: string;
+  /** Marketing site (Terms / Privacy links); defaults to https://jarvi.life. */
+  readonly VITE_MARKETING_URL?: string;
 }
 
 interface ImportMeta {

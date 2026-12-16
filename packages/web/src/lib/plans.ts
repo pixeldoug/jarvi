@@ -21,6 +21,9 @@ export type UpgradeReason =
 /** Event the API client and the chat stream fire on a plan refusal. */
 export const PLAN_EVENT = 'jarvi:plan_required';
 
+/** `?checkout=success`: the query parameter Stripe Checkout returns to the app with. */
+export const CHECKOUT_RETURN_PARAM = 'checkout';
+
 /** When the API last refused a request for the plan (see planRefusedRecently). */
 let lastPlanRefusalAt = 0;
 

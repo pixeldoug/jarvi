@@ -268,6 +268,7 @@ const errors = {
     loadPricesFailed: 'Não foi possível carregar os preços.',
     invalidPlan: 'O plano deve ser "monthly" ou "annual".',
     checkoutFailed: 'Não foi possível abrir o pagamento.',
+    alreadySubscribed: 'Você já tem uma assinatura. Gerencie seu plano para atualizar o pagamento.',
     paymentMethodRequired: 'Informe uma forma de pagamento.',
     createFailed: 'Não foi possível criar a assinatura.',
     cancelFailed: 'Não foi possível cancelar a assinatura.',

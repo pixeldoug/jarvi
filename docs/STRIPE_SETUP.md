@@ -93,30 +93,36 @@ Moeda é decisão de mercado ([0005-i18n](decisions/0005-i18n.md)): quem tem `us
 - A troca para USD só liga quando `STRIPE_PRICE_ID_USD` existe. Sem ela, quem usa en-US continua pagando em reais. Se só o mensal em USD existir, o anual cai no preço em BRL; o app web não mostra moedas misturadas e cai nos valores fixos em reais, então crie os dois.
 - A moeda vem do idioma **guardado** do usuário (`users.locale`), não do header da requisição. O idioma da página do Stripe (Checkout e Portal) segue o idioma da tela (`pt-BR` ou `en`).
 - `detectPlanType` reconhece os ids nas duas moedas, então `/api/subscriptions/status` devolve o `planType` certo para assinaturas em dólar.
-- Os Payment Links escolhem a moeda pelo **país** de quem paga (preços com currency options). Para forçar a moeda da conta, o app pode usar `POST /api/subscriptions/checkout`, que cria a sessão do Checkout com `currency` explícita.
+- Os botões "Assinar" do app usam `POST /api/subscriptions/checkout`: o servidor cria a sessão do Checkout com o mesmo preço e a mesma moeda que `GET /api/subscriptions/prices` mostra. Os Payment Links ficam só de reserva; eles escolhem a moeda pelo **país** de quem paga (preços com currency options).
 - O preço mostrado na tela vem de `GET /api/subscriptions/prices` (valor e moeda reais do Stripe, cache de 10 minutos no servidor), nunca escrito no código.
 
 ### Frontend (`packages/web/.env`)
 
 ```env
 VITE_STRIPE_PUBLISHABLE_KEY=pk_test_sua_chave_aqui
-# Botões "Assinar" (tela Pagamentos e aviso de upgrade): o Payment Link abre em nova aba
-VITE_STRIPE_PAYMENT_LINK_URL=https://buy.stripe.com/4gMeVd0HIezdffQ3xMcEw0m          # mensal (real e dólar)
-VITE_STRIPE_PAYMENT_LINK_YEARLY_URL=https://buy.stripe.com/4gMfZheyybn14Bcd8mcEw0n   # anual (real e dólar)
+# Reserva dos botões "Assinar": só são abertos quando o servidor não consegue criar o checkout
+VITE_STRIPE_PAYMENT_LINK_URL=https://buy.stripe.com/4gMeVd0HIezdffQ3xMcEw0m          # mensal (reserva de quem paga em real)
+VITE_STRIPE_PAYMENT_LINK_YEARLY_URL=https://buy.stripe.com/4gMfZheyybn14Bcd8mcEw0n   # anual (reserva de quem paga em real)
 
-# Só se os preços em dólar forem separados (opcionais; sem elas, os links acima servem às duas moedas)
+# Reserva de quem paga em dólar: só links de um preço só em USD (opcionais)
 VITE_STRIPE_PAYMENT_LINK_URL_USD=https://buy.stripe.com/...
 VITE_STRIPE_PAYMENT_LINK_YEARLY_URL_USD=https://buy.stripe.com/...
 ```
+
+Um Payment Link escolhe a moeda pelo país de quem abre, não pela conta: o link mensal aberto do Brasil com a página em inglês cobra R$ 34,90 (QA, 15/12/2026). Por isso o app **não** usa os links em real como reserva de uma conta em dólar: sem as variáveis `_USD`, se o checkout do servidor falhar, o botão oferece "Tentar novamente" em vez de cobrar em reais quem viu US$. Só o checkout do servidor (`POST /api/subscriptions/checkout`, com `currency`) garante a moeda.
+
+Ordem de publicação: backend (Railway) primeiro, app web (Vercel) depois. O app aceita a resposta de um backend anterior, que não manda `returnOrigin` (o comprador volta para `APP_URL`), mas esse backend ainda não recusa um segundo checkout de quem já assina (`409 ALREADY_SUBSCRIBED`).
 
 O preço mostrado vem de `GET /api/subscriptions/prices`, na moeda da conta (dólar quando `STRIPE_PRICE_ID_USD` existe e a conta é en-US). Para ver um link na moeda de outro país: `?prefilled_email=teste%2Blocation_US%40example.com`.
 
 ### Ao mudar um preço
 
-O preço **mostrado** e o preço **cobrado** vêm de lugares diferentes: o app mostra o primeiro id de `STRIPE_PRICE_ID` / `STRIPE_PRICE_ID_ANNUAL` (servidor), e o botão "Assinar" abre o Payment Link de `VITE_STRIPE_PAYMENT_LINK_*` (app web). Um Payment Link vende sempre o mesmo preço. Se só um dos dois lados muda, o app mostra um valor e o Stripe cobra outro, sem erro nenhum (aconteceu em dezembro de 2026). Então, na ordem:
+O preço **mostrado** e o preço **cobrado** saem do mesmo lugar: o primeiro id de `STRIPE_PRICE_ID` / `STRIPE_PRICE_ID_ANNUAL` no servidor. O app mostra esse preço (`GET /api/subscriptions/prices`) e o botão "Assinar" pede ao servidor um checkout desse mesmo preço (`POST /api/subscriptions/checkout`). Trocar o id no Railway muda os dois juntos.
+
+Os Payment Links de `VITE_STRIPE_PAYMENT_LINK_*` (app web) são a **reserva**: o app só os abre quando o servidor não consegue criar o checkout, e registra `[plans] Server checkout unavailable` no console do navegador. Um Payment Link vende sempre o mesmo preço e nada confere se é o preço mostrado, então eles precisam acompanhar a troca. Em dezembro de 2026, quando os botões ainda abriam os links direto, o app mostrou R$ 34,90 e o Stripe cobrou R$ 24,90. Então, na ordem:
 
 1. Stripe: criar o preço novo (com real e dólar) e um Payment Link novo para cada plano.
-2. Railway: pôr o id novo **primeiro** em `STRIPE_PRICE_ID`, `STRIPE_PRICE_ID_ANNUAL` e nas variáveis `_USD`, mantendo os antigos depois da vírgula.
+2. Railway: pôr o id novo **primeiro** em `STRIPE_PRICE_ID`, `STRIPE_PRICE_ID_ANNUAL` e nas variáveis `_USD`, mantendo os antigos depois da vírgula. A partir daqui o app já mostra e cobra o preço novo.
 3. Vercel (app web): trocar `VITE_STRIPE_PAYMENT_LINK_URL` e `VITE_STRIPE_PAYMENT_LINK_YEARLY_URL` (e as variantes `_USD`, se existirem) e **fazer Redeploy** (variáveis `VITE_` entram no build).
 4. Código: `FALLBACK_PRICES` em `packages/web/src/components/features/subscription/usePlanOptions.ts` e `PRICES` em `packages/marketing/app/[locale]/(site)/precos/pricingData.ts` (`annualPerMonth`, `annualDiscount` e `dailyUnder` são digitados à mão: refazer a conta).
 5. Stripe: desativar os Payment Links antigos e conferir a descrição do produto (ela aparece no checkout de todos os planos).
@@ -216,16 +222,24 @@ stripe trigger customer.subscription.deleted
 7. Se sucesso: status = `active`
 8. Se falha: status = `past_due`, usuário notificado
 
-### Fluxo alternativo: Payment Link / Checkout
+### Fluxo atual: Checkout criado pelo servidor
 
-Quando o app abre um Payment Link do Stripe (por exemplo, no dialog de “Gerenciar Plano”):
+Quando o usuário clica em "Assinar" (tela Pagamentos ou aviso de upgrade):
 
-1. Usuário clica em “Fazer Upgrade” e é redirecionado para o Stripe (nova aba)
-2. Stripe cria um `checkout.session` (e, para assinaturas, um `customer` e `subscription`)
+1. O app pede `POST /api/subscriptions/checkout` e vai para o Stripe na mesma aba (se o servidor não conseguir, abre o Payment Link de reserva)
+2. Stripe cria um `checkout.session` (e, para assinaturas, uma `subscription`; o `customer` é o que o usuário já tinha, quando tinha)
 3. O backend recebe o webhook `checkout.session.completed`
-4. O backend procura o usuário pelo email do checkout e grava `stripe_customer_id` e `stripe_subscription_id`
+4. O backend identifica o usuário pelo `client_reference_id` assinado (ou, na falta dele, pelo email do checkout) e grava `stripe_customer_id` e `stripe_subscription_id`
 5. A partir daí, os outros webhooks (`invoice.*` e `customer.subscription.*`) mantêm `subscription_status` sincronizado
+6. O Stripe devolve o usuário para `/?checkout=success`; o app consulta o plano por alguns segundos e avisa quando o Pro está ativo
 ```
+
+Um usuário pode ter mais de uma assinatura no mesmo `customer` do Stripe: um cartão recusado ou um boleto não pago deixam uma assinatura `incomplete`, que expira sozinha. A linha do usuário guarda uma só (`stripe_subscription_id`), então os webhooks seguem esta regra (`packages/backend/src/services/subscriptionLinking.ts`):
+
+- `customer.subscription.created/updated`: a assinatura que já está na linha sempre sincroniza; outra só toma o lugar dela quando está `active` ou `trialing`.
+- `customer.subscription.deleted` e `invoice.payment_failed`: só valem para a assinatura que está na linha.
+
+Sem isso, a expiração de uma tentativa antiga devolveria ao Grátis quem está pagando.
 
 ## Status da Assinatura
 
@@ -305,11 +319,11 @@ Content-Type: application/json
 { "plan": "monthly", "successUrl": "https://app.jarvi.life/?checkout=success", "cancelUrl": "https://app.jarvi.life/?checkout=cancel" }
 ```
 
-Resposta: `{ "url": "https://checkout.stripe.com/...", "currency": "USD" }`. `successUrl` e `cancelUrl` só são aceitas quando apontam para `APP_URL`; senão o servidor usa `APP_URL/?checkout=success|cancel`. A sessão leva o mesmo `client_reference_id` assinado dos Payment Links, então o webhook `checkout.session.completed` liga a assinatura ao usuário do mesmo jeito.
+Resposta: `{ "url": "https://checkout.stripe.com/...", "currency": "USD", "returnOrigin": "https://app.jarvi.life" }`. `successUrl` e `cancelUrl` só são aceitas quando apontam para um dos nossos front ends (a mesma lista do CORS: `app.jarvi.life`, `FRONTEND_ORIGINS`, previews da Vercel) ou para `APP_URL`; senão o servidor usa `APP_URL/?checkout=success|cancel`. Em produção, sem um endereço nosso para a volta (e nunca `localhost`), o servidor recusa com `CHECKOUT_FAILED` em vez de cobrar e mandar o comprador para o lugar errado. O app web só usa `url` quando `returnOrigin` é o endereço dele; senão abre o Payment Link de reserva. Quem já tem uma assinatura ativa, em teste no Stripe ou com fatura em atraso (`past_due`) recebe `409 ALREADY_SUBSCRIBED` (o app leva ao portal de cobrança): um segundo checkout criaria uma segunda assinatura. Um boleto ainda não pago (`incomplete`) não bloqueia: a pessoa pode desistir dele e pagar com cartão; o app só avisa que há um pagamento aguardando confirmação. Na volta, o app lê `?checkout=success`, consulta o plano por alguns segundos (o webhook pode chegar depois do redirecionamento) e avisa quando o Pro está ativo. A sessão leva o mesmo `client_reference_id` assinado dos Payment Links, então o webhook `checkout.session.completed` liga a assinatura ao usuário do mesmo jeito.
 
 ### Portal de cobrança
 
-`POST /api/subscriptions/portal` abre o Portal no idioma da tela (`X-Jarvi-Locale`, `pt-BR` ou `en`).
+`POST /api/subscriptions/portal` abre o Portal no idioma da tela (`X-Jarvi-Locale`, `pt-BR` ou `en`). O corpo leva `{ "returnUrl": "https://app.jarvi.life/..." }`, aceito pela mesma regra do checkout (um dos nossos front ends ou `APP_URL`); sem um endereço nosso para a volta, responde `500 PORTAL_FAILED`.
 
 ## Troubleshooting
 

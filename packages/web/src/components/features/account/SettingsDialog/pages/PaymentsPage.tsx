@@ -5,42 +5,30 @@
  *
  * States:
  *  - Trial (Pro for 7 days) / Grátis / Canceled: plan name, this month's
- *    Grátis usage, annual + monthly cards with "Assinar" CTA
+ *    Grátis usage, annual + monthly cards with "Assinar" CTA (useCheckout)
  *  - Active: shows current plan name + "Gerenciar Plano" button (Stripe portal).
  *            Plan changes are handled entirely via the Stripe Billing Portal
  *            to avoid creating duplicate subscriptions.
+ *  - Past due: the same button, no cards: paying the open invoice in the
+ *            portal fixes it, a new checkout would add a second subscription.
  *
  * Figma: https://figma.com/design/TM2wS5y3DkyW9bvfP7xzHK/JarviDS-App
  * Node: 40001319-31767 (active/paid state)
  */
 
+import { useState } from 'react';
 import { Lightning } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../../../../contexts/AuthContext';
 import { useSubscription } from '../../../../../contexts/SubscriptionContext';
-import { Button, Chip, Divider } from '../../../../ui';
+import { Button, Chip, Divider, SkeletonText } from '../../../../ui';
+import { BillingTerms } from '../../../subscription/BillingTerms/BillingTerms';
 import styles from '../SettingsDialog.module.css';
-import { useCheckoutReference } from '../../../../../hooks/useCheckoutReference';
+import { useCheckout } from '../../../../../hooks/useCheckout';
 import { usePlanOptions } from '../../../subscription/usePlanOptions';
+import { billingPortalUrl } from '../../../../../lib/billingPortal';
 import type { UsageKind } from '../../../../../lib/plans';
 import { useFormat } from '../../../../../i18n';
-import type { Locale } from '@jarvi/shared';
-
-const BILLING_PORTAL_URL =
-  import.meta.env.VITE_STRIPE_BILLING_PORTAL_URL ||
-  'https://billing.stripe.com/p/login/4gw8xg46U6RdaRO288?locale=pt-br';
-
-/** Stripe portal in the UI language (pt-BR keeps the URL exactly as configured). */
-function billingPortalUrl(locale: Locale): string {
-  if (locale === 'pt-BR') return BILLING_PORTAL_URL;
-  try {
-    const url = new URL(BILLING_PORTAL_URL);
-    url.searchParams.set('locale', 'en');
-    return url.toString();
-  } catch {
-    return BILLING_PORTAL_URL;
-  }
-}
 
 const USAGE_ORDER: UsageKind[] = ['task', 'note', 'recording', 'conversation'];
 
@@ -56,23 +44,15 @@ export function PaymentsPage({ onClose: _onClose }: PaymentsPageProps) {
   const { t } = useTranslation('subscription');
   const { locale, formatDate } = useFormat();
   const { user } = useAuth();
-  const { subscription, hasActiveSubscription, plan, usage, usageResetsAt } = useSubscription();
+  const { subscription, hasActiveSubscription, plan, usage, usageResetsAt, error, refreshSubscription } =
+    useSubscription();
+  const [retrying, setRetrying] = useState(false);
   const isActive = hasActiveSubscription && subscription?.status === 'active';
-  const plans = usePlanOptions(Boolean(user?.id) && !isActive);
-
-  const {
-    reference: checkoutReference,
-    status: checkoutStatus,
-    retry: retryCheckoutReference,
-  } = useCheckoutReference(Boolean(user?.id));
-
-  const buildPaymentUrl = (baseUrl: string) => {
-    if (!baseUrl) return baseUrl;
-    const url = new URL(baseUrl);
-    if (checkoutReference) url.searchParams.set('client_reference_id', checkoutReference);
-    if (user?.email) url.searchParams.set('prefilled_email', user.email);
-    return url.toString();
-  };
+  const isPastDue = subscription?.status === 'past_due';
+  const canBuy = Boolean(user?.id) && !isActive && !isPastDue;
+  const plans = usePlanOptions(canBuy);
+  const checkout = useCheckout(canBuy);
+  const openPortal = () => window.open(billingPortalUrl(locale), '_blank', 'noopener,noreferrer');
   const formatBillingDate = (dateString: string | null | undefined) => {
     if (!dateString) return null;
     return formatDate(dateString, 'longDate') || null;
@@ -80,6 +60,48 @@ export function PaymentsPage({ onClose: _onClose }: PaymentsPageProps) {
 
   const planType = subscription?.planType ?? null;
   const planDisplayName = planType ? t(`plans.names.${planType}`) : null;
+
+  // ── Plan not known yet ─────────────────────────────────────────────────────
+  // `plan` is null until the server answers (right after login it still holds
+  // the pre-login placeholder). Showing "Grátis" meanwhile made a trial or a
+  // paid account look free for a moment (QA report, 2026-12-15).
+  // When the server could not answer, say so and offer a retry instead of
+  // loading forever.
+  if (plan === null && error) {
+    const retry = async () => {
+      setRetrying(true);
+      try {
+        await refreshSubscription();
+      } finally {
+        setRetrying(false);
+      }
+    };
+    return (
+      <div className={styles.section} role="alert">
+        <div>
+          <p className={styles.sectionLabel}>{t('payments.yourPlan')}</p>
+          <p className={styles.sectionDescription}>{t('payments.loadFailed')}</p>
+        </div>
+        <div>
+          <Button variant="secondary" size="small" loading={retrying} disabled={retrying} onClick={retry}>
+            {t('actions.retry', { ns: 'common' })}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (plan === null) {
+    return (
+      <div className={styles.section} aria-busy="true">
+        <div>
+          <p className={styles.sectionLabel}>{t('payments.yourPlan')}</p>
+          <SkeletonText variant="heading" lines={1} widths={['30%']} />
+        </div>
+        <SkeletonText lines={1} widths={['60%']} />
+      </div>
+    );
+  }
 
   // ── Active subscription ────────────────────────────────────────────────────
   if (isActive) {
@@ -101,11 +123,7 @@ export function PaymentsPage({ onClose: _onClose }: PaymentsPageProps) {
         )}
 
         <div>
-          <Button
-            variant="secondary"
-            size="small"
-            onClick={() => window.open(billingPortalUrl(locale), '_blank', 'noopener,noreferrer')}
-          >
+          <Button variant="secondary" size="small" onClick={openPortal}>
             {t('payments.managePlan')}
           </Button>
         </div>
@@ -113,7 +131,25 @@ export function PaymentsPage({ onClose: _onClose }: PaymentsPageProps) {
     );
   }
 
-  // ── Trial / None / Past Due / Canceled ─────────────────────────────────────
+  // ── Past due: the subscription exists, its payment is owed ────────────────
+  if (isPastDue) {
+    return (
+      <div className={styles.section}>
+        <div>
+          <p className={styles.sectionLabel}>{t('payments.yourPlan')}</p>
+          <p className={styles.planCurrentName}>{t('payments.status.pastDue')}</p>
+        </div>
+        <p className={styles.sectionDescription}>{t('payments.status.pastDueDescription')}</p>
+        <div>
+          <Button variant="primary" size="small" onClick={openPortal}>
+            {t('payments.managePlan')}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  // ── Trial / None / Canceled ────────────────────────────────────────────────
   const getPlanInfo = () => {
     if (plan === 'pro' && subscription?.status === 'trialing') {
       const trialEnd = formatBillingDate(subscription.trialEndsAt);
@@ -122,8 +158,9 @@ export function PaymentsPage({ onClose: _onClose }: PaymentsPageProps) {
         description: trialEnd ? t('payments.status.proTrialEnds', { date: trialEnd }) : null,
       };
     }
-    if (subscription?.status === 'past_due') {
-      return { name: t('payments.status.pastDue'), description: t('payments.status.pastDueDescription') };
+    // A finished checkout whose payment is not confirmed yet (a boleto).
+    if (subscription?.status === 'incomplete') {
+      return { name: t('payments.status.free'), description: t('payments.status.paymentPending') };
     }
     // Grátis: the month's limits come back on the 1st (UTC, so read it in UTC).
     const resets = usageResetsAt ? formatDate(usageResetsAt, { day: 'numeric', month: 'long', timeZone: 'UTC' }) : null;
@@ -206,19 +243,17 @@ export function PaymentsPage({ onClose: _onClose }: PaymentsPageProps) {
               icon={Lightning}
               iconPosition="left"
               fullWidth
-              // No Payment Link configured: nothing to open.
-              disabled={checkoutStatus === 'loading' || !plan.paymentUrl}
-              onClick={() =>
-                checkoutStatus === 'error'
-                  ? retryCheckoutReference()
-                  : window.open(buildPaymentUrl(plan.paymentUrl), '_blank', 'noopener,noreferrer')
-              }
+              loading={checkout.pending === plan.id}
+              disabled={checkout.pending !== null}
+              onClick={() => checkout.start(plan.id, plan.paymentUrl)}
             >
-              {checkoutStatus === 'error' ? t('actions.retry', { ns: 'common' }) : t('plans.subscribe')}
+              {checkout.failed === plan.id ? t('actions.retry', { ns: 'common' }) : t('plans.subscribe')}
             </Button>
           </div>
         ))}
       </div>
+
+      <BillingTerms />
     </>
   );
 }

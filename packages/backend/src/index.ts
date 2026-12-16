@@ -6,6 +6,11 @@ import morgan from 'morgan';
 import { authenticateToken } from './middleware/auth';
 import rateLimit, { ipKeyGenerator, type Options as RateLimitOptions } from 'express-rate-limit';
 import { localeMiddleware } from './middleware/locale';
+import {
+  allowedFrontendOrigins,
+  isAllowedFrontendOrigin,
+  productionFrontendOrigins,
+} from './config/frontendOrigins';
 import { sendError } from './i18n/http';
 import { LOCALE_HEADER } from './i18n/locale';
 import type { TranslationKey } from './i18n';
@@ -92,37 +97,18 @@ app.use(helmet({
   contentSecurityPolicy: false
 }));
 
-// CORS - configuração para desenvolvimento e produção
-const FIRST_PARTY_FRONTENDS = [
-  'https://app.jarvi.life',
-  'https://staging.jarvi.life',
-  'https://dev.jarvi.life',
-];
-const splitOrigins = (value?: string): string[] =>
-  (value || '')
-    .split(',')
-    .map((item) => item.trim().replace(/\/$/, ''))
-    .filter(Boolean);
-const configuredOrigins = [
-  ...splitOrigins(process.env.FRONTEND_ORIGINS),
-  ...splitOrigins(process.env.FRONTEND_URL),
-  ...splitOrigins(process.env.CORS_ORIGIN),
-];
-const devOrigins = ['http://localhost:3000', 'http://localhost:5173', 'http://localhost:4173'];
-const productionOrigins = [...new Set([...FIRST_PARTY_FRONTENDS, ...configuredOrigins])];
-
+// CORS - configuração para desenvolvimento e produção.
+// The origin lists live in config/frontendOrigins (checkout uses them too).
 console.log('🔧 CORS startup config:', {
   NODE_ENV: process.env.NODE_ENV,
   FRONTEND_ORIGINS: process.env.FRONTEND_ORIGINS,
-  productionOrigins,
+  productionOrigins: productionFrontendOrigins(),
 });
 
 app.use((req, res, next) => {
   const origin = req.headers.origin;
-  const allowedOrigins = process.env.NODE_ENV === 'production' ? productionOrigins : devOrigins;
-
-  const isVercelPreview = !!origin && /^https:\/\/[a-zA-Z0-9-]+-[a-zA-Z0-9]+-stridesdigitals-projects\.vercel\.app$/.test(origin);
-  const isAllowed = !!origin && (allowedOrigins.includes(origin) || isVercelPreview);
+  const allowedOrigins = allowedFrontendOrigins();
+  const isAllowed = isAllowedFrontendOrigin(origin);
 
   if (!isAllowed && origin) {
     console.warn(`[CORS] BLOCKED origin="${origin}" NODE_ENV="${process.env.NODE_ENV}" allowed=${JSON.stringify(allowedOrigins)}`);

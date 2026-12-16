@@ -11,6 +11,7 @@ import {
   parseAcceptLanguage,
   type Locale,
 } from './i18n/locale';
+import { localizedPath } from './i18n/localizedPath';
 import { routing } from './i18n/routing';
 
 /** URL-only routing: `/…` = pt-BR, `/en/…` = en-US (no cookie, no detection). */
@@ -65,9 +66,10 @@ function detectRootLocale(request: NextRequest): Locale {
 /**
  * Locale routing (ADR 0005, compliance.md):
  * - The URL decides the language of every page.
- * - `?lang=<locale>` is an explicit choice (the footer language switcher): it
- *   writes the `jarvi_locale` cookie and redirects to the same URL without the
- *   param. Nothing else writes the cookie.
+ * - `?lang=<locale>` is an explicit choice (the footer language switcher, a
+ *   shared link): it writes the `jarvi_locale` cookie and redirects to the
+ *   same page in that language, without the param (`/precos?lang=en-US` →
+ *   `/en/pricing`). Nothing else writes the cookie.
  * - Only `/` is detected (cookie, then Accept-Language) and may redirect to
  *   `/en`. Other pt-BR URLs always open in pt-BR.
  */
@@ -78,8 +80,11 @@ export default function proxy(request: NextRequest) {
   if (chosen !== null) {
     const url = nextUrl.clone();
     url.searchParams.delete(LOCALE_QUERY_PARAM);
-    const response = NextResponse.redirect(url, 307);
     const locale = matchLocale(chosen);
+    // The same page in the chosen language (`/precos?lang=en-US` → `/en/pricing`).
+    const target = locale ? localizedPath(nextUrl.pathname, locale) : null;
+    if (target) url.pathname = target;
+    const response = NextResponse.redirect(url, 307);
     if (locale) setLocaleCookie(request, response, locale);
     return response;
   }

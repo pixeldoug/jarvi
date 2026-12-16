@@ -17,18 +17,26 @@
     "yourPlan": "Seu Plano",
     "nextBilling": "Sua próxima cobrança acontecerá em {{date}}.",
     "managePlan": "Gerenciar Plano",
+    "loadFailed": "Não foi possível carregar seu plano.",
     "upgradeTitle": "Mude para o plano Pro",
     "status": {
       "free": "Grátis",
       "trialEnds": "Seu período de teste gratuito termina em {{date}}.",
       "pastDue": "Pagamento pendente",
       "pastDueDescription": "Atualize seu método de pagamento.",
+      "paymentPending": "Há um pagamento aguardando confirmação. O Pro é ativado assim que ele for confirmado.",
       "canceled": "Cancelado",
       "canceledDescription": "Seu plano foi cancelado.",
       "proTrial": "Pro (teste grátis)",
       "proTrialEnds": "Seu teste do Pro termina em {{date}}. Depois, você continua no Grátis."
     },
-    "limitsReset": "Os limites do mês voltam em {{date}}."
+    "limitsReset": "Os limites do mês voltam em {{date}}.",
+    "checkoutSuccess": "Pagamento confirmado. Seu plano Pro está ativo.",
+    "checkoutPending": "Pagamento em processamento. O Pro é ativado assim que for confirmado; um boleto pode levar até 3 dias úteis."
+  },
+  "billingTerms": {
+    "renewal": "A assinatura renova automaticamente a cada mês ou ano, conforme o plano, até você cancelar. Você pode cancelar em Pagamentos > Gerenciar Plano.",
+    "legal": "Ao assinar, você concorda com os <terms>Termos de Uso</terms> e a <privacy>Política de Privacidade</privacy>."
   },
   "paymentForm": {
     "trialIntro": "Você está no período gratuito.",
