@@ -153,8 +153,20 @@ export async function saveSettings(
   );
 }
 
-export async function markSynced(userId: string, error: string | null): Promise<void> {
+/**
+ * Records how a run went. Only a full run (import and export) moves
+ * `last_synced_at`, the time the throttles compare against: an export-only
+ * run right after a task write must not make the next full sync look recent.
+ */
+export async function markSynced(userId: string, error: string | null, fullRun = true): Promise<void> {
   const now = nowIso();
+  if (!fullRun) {
+    await exec(
+      'UPDATE google_calendar_connections SET last_sync_error = $1, updated_at = $2 WHERE user_id = $3',
+      [error, now, userId],
+    );
+    return;
+  }
   await exec(
     `UPDATE google_calendar_connections
      SET last_synced_at = $1, last_sync_error = $2, updated_at = $3

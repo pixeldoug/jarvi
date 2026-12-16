@@ -496,6 +496,23 @@ describe('Google Calendar sync', () => {
       assert.equal((await syncUserCalendar(USER, { now: later, minIntervalMs: 120_000 })).status, 'synced');
     });
 
+    it('an export right after a task write does not hold back the next full sync', async () => {
+      await sync();
+      const last = (await getConnection(USER))?.lastSyncedAt as string;
+      const later = new Date(new Date(last).getTime() + 180_000);
+
+      // A task written now: the export-only run must not look like a full sync
+      await addTask('t-1', 'Dentista', '2026-12-16', '09:00');
+      const exportOnly = await syncUserCalendar(USER, { now: later, scope: 'export' });
+      assert.equal(exportOnly.exported, 1);
+      assert.equal((await getConnection(USER))?.lastSyncedAt, last);
+
+      calendar.add(meeting('ev-new', 'Reunião nova', '2026-12-16T13:00:00Z'));
+      const opening = await syncUserCalendar(USER, { now: later, minIntervalMs: 120_000 });
+      assert.equal(opening.status, 'synced');
+      assert.equal(opening.imported, 1);
+    });
+
     it('on disconnect removes the mirrored open tasks and leaves the rest in place', async () => {
       await addTask('t-1', 'Dentista', '2026-12-16', '09:00');
       calendar.add(meeting('ev-open', 'Aberta', '2026-12-16T13:00:00Z'));

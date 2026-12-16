@@ -370,6 +370,7 @@ async function runUserSync(userId: string, options: CalendarSyncOptions): Promis
   }
 
   const result = emptyResult('synced');
+  const fullRun = options.scope !== 'export';
   let failures = 0;
   try {
     const [timezone, locale, api, links] = await Promise.all([
@@ -396,14 +397,14 @@ async function runUserSync(userId: string, options: CalendarSyncOptions): Promis
       ({ failures } = await exportTasks(ctx, t(locale, 'notifications.googleCalendar.eventDescription')));
     }
 
-    await markSynced(userId, failures > 0 ? 'partial' : null);
+    await markSynced(userId, failures > 0 ? 'partial' : null, fullRun);
   } catch (error) {
     result.status = 'failed';
     if (isAuthRevoked(error)) {
       result.status = 'needs_reconnect';
       await markNeedsReconnect(userId);
     } else {
-      await markSynced(userId, isRateLimited(error) ? 'rate_limited' : 'sync_failed');
+      await markSynced(userId, isRateLimited(error) ? 'rate_limited' : 'sync_failed', fullRun);
     }
     console.error(`[googleCalendar] sync failed for user ${userId}:`, {
       error: error instanceof Error ? error.message : String(error),

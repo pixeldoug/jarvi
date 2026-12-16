@@ -22,7 +22,7 @@ export interface CalendarApi {
   listEvents(range: { timeMin: string; timeMax: string }): Promise<{ events: CalendarEvent[]; complete: boolean }>;
   /** 'exists' when the calendar already has an event with that id (even a deleted one). */
   insertEvent(event: CalendarEvent & { id: string }): Promise<'created' | 'exists'>;
-  /** 'gone' when the event no longer exists. */
+  /** 'gone' when the event no longer exists, or is deleted (`cancelled`) and the patch doesn't revive it. */
   patchEvent(eventId: string, changes: CalendarEvent): Promise<'updated' | 'gone'>;
   /** Deleting an event that is already gone is not an error. */
   deleteEvent(eventId: string): Promise<void>;
@@ -133,7 +133,10 @@ const createGoogleCalendarApi = async (userId: string): Promise<CalendarApi> => 
 
     async patchEvent(eventId, changes) {
       try {
-        await calendar.events.patch({ calendarId: CALENDAR_ID, eventId, requestBody: changes });
+        const response = await calendar.events.patch({ calendarId: CALENDAR_ID, eventId, requestBody: changes });
+        // Google keeps a deleted event for a while, as `cancelled`, and a patch
+        // still succeeds: it stays deleted unless the patch itself confirms it.
+        if (response.data.status === 'cancelled' && changes.status !== 'confirmed') return 'gone';
         return 'updated';
       } catch (error) {
         if (isGone(error)) return 'gone';
