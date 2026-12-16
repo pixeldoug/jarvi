@@ -270,7 +270,7 @@ export function TaskDetailsSidebar({
     if (!isOpen) return;
 
     const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.isComposing) {
         // The versions dialog is on top: Escape closes it, not the task.
         if (showVersions) return;
         if (isEditingTitle) {
@@ -329,6 +329,29 @@ export function TaskDetailsSidebar({
       setTitle(prevTitle);
       setTitleDraft(prevTitle);
       setIsEditingTitle(true);
+    }
+  };
+
+  const handleTitleBlur = () => {
+    if (skipTitleBlurSaveRef.current) {
+      skipTitleBlurSaveRef.current = false;
+      return;
+    }
+    void handleTitleSave();
+  };
+
+  const handleTitleKeyDown = (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    if (e.key === 'Escape') {
+      // Keep Escape away from the panel and sheet while the IME handles it.
+      e.stopPropagation();
+      if (isComposing(e)) return;
+      e.preventDefault();
+      skipTitleBlurSaveRef.current = true;
+      handleTitleCancel();
+      e.currentTarget.blur();
+    } else if (e.key === 'Enter' && !isComposing(e)) {
+      e.preventDefault();
+      e.currentTarget.blur();
     }
   };
 
@@ -877,27 +900,8 @@ export function TaskDetailsSidebar({
               aria-label={t('sidebar.titleLabel')}
               onFocus={() => setIsEditingTitle(true)}
               onChange={(e) => setTitleDraft(e.target.value.replace(/[\r\n]+/g, ' '))}
-              onBlur={() => {
-                if (skipTitleBlurSaveRef.current) {
-                  skipTitleBlurSaveRef.current = false;
-                  return;
-                }
-                void handleTitleSave();
-              }}
-              onKeyDown={(e) => {
-                if (isComposing(e)) return;
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  e.currentTarget.blur();
-                }
-                if (e.key === 'Escape') {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  skipTitleBlurSaveRef.current = true;
-                  handleTitleCancel();
-                  e.currentTarget.blur();
-                }
-              }}
+              onBlur={handleTitleBlur}
+              onKeyDown={handleTitleKeyDown}
             />
           </div>
 
@@ -968,26 +972,8 @@ export function TaskDetailsSidebar({
               className={styles.titleInput}
               value={titleDraft}
               onChange={(e) => setTitleDraft(e.target.value)}
-              onBlur={() => {
-                if (skipTitleBlurSaveRef.current) {
-                  skipTitleBlurSaveRef.current = false;
-                  return;
-                }
-                void handleTitleSave();
-              }}
-              onKeyDown={(e) => {
-                if (isComposing(e)) return;
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  void handleTitleSave();
-                }
-                if (e.key === 'Escape') {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  skipTitleBlurSaveRef.current = true;
-                  handleTitleCancel();
-                }
-              }}
+              onBlur={handleTitleBlur}
+              onKeyDown={handleTitleKeyDown}
               aria-label={t('sidebar.titleLabel')}
             />
           ) : (

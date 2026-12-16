@@ -23,6 +23,9 @@ async function mockApp(route) {
   // Local builds can include an /api prefix in VITE_API_URL.
   const path = url.pathname.replace(/^\/api\/api\//, '/api/');
   if (path.startsWith('/api/')) {
+    if (path === '/api/tasks/1' && request.method() === 'PUT') {
+      return route.fulfill({ json: { ...tasks[1], title: request.postDataJSON().title } });
+    }
     const data = {
       '/api/auth/profile': user,
       '/api/subscriptions/status': { status: 'active', isActive: true, plan: 'pro' },
@@ -62,6 +65,14 @@ async function checkComposer(field, maxHeight) {
   assert.equal(await field.evaluate(el => el.clientHeight), line);
 }
 
+async function checkTitleComposition(field) {
+  await field.fill('Rascunho');
+  await confirmComposition(field);
+  await field.dispatchEvent('keydown', { key: 'Escape', isComposing: true });
+  assert.equal(await field.inputValue(), 'Rascunho');
+  assert.ok(await field.evaluate(el => el === document.activeElement));
+}
+
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 try {
   for (const fallback of [false, true]) {
@@ -71,6 +82,12 @@ try {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', mockApp);
+    // Socket.IO tries WebSocket before HTTP polling. Keep both transports local.
+    let interceptedSockets = 0;
+    await page.routeWebSocket('**/*', socket => {
+      interceptedSockets++;
+      return socket.close();
+    });
     await page.addInitScript(forceFallback => {
       localStorage.setItem('jarvi_token', 'local-test');
       if (forceFallback) {
@@ -85,7 +102,7 @@ try {
     // A long list must not be cropped by the old 10,000px cap.
     await visit('/tasks');
     await page.getByText(tasks.at(-1).title, { exact: true }).first().waitFor();
-    const toggle = page.locator('button[aria-expanded][aria-controls]').first();
+    const toggle = page.getByRole('button', { name: /^(Recolher|Expandir) Hoje$/ });
     const sectionState = () => toggle.evaluate(button => {
       const el = document.getElementById(button.getAttribute('aria-controls'));
       return { height: el.clientHeight, inert: el.inert, focused: el.contains(document.activeElement) };
@@ -109,6 +126,39 @@ try {
     await checkComposer(bar.locator('textarea'), 240);
     await title.press('Escape');
     await title.waitFor({ state: 'detached' });
+
+    // Composing Escape keeps the draft. Plain Escape cancels without saving.
+    const savedTitles = [];
+    page.on('request', request => {
+      if (request.method() === 'PUT' && request.url().endsWith('/api/tasks/1')) {
+        savedTitles.push(request.postDataJSON().title);
+      }
+    });
+    await page.getByText(tasks[1].title, { exact: true }).first().click();
+    const taskTitle = page.getByRole('textbox', { name: 'Título da tarefa' });
+    const editTitle = page.getByRole('button', { name: 'Editar título da tarefa' });
+    await editTitle.click();
+    await checkTitleComposition(taskTitle);
+    await taskTitle.press('Escape');
+    assert.equal(await editTitle.innerText(), tasks[1].title);
+    assert.deepEqual(savedTitles, []);
+    await editTitle.click();
+    await taskTitle.fill('Título lateral');
+    const entered = page.waitForResponse('**/api/tasks/1');
+    await taskTitle.press('Enter');
+    await entered;
+    assert.deepEqual(savedTitles, ['Título lateral']);
+
+    await page.getByRole('button', { name: 'Abrir em página inteira' }).click();
+    await taskTitle.fill('Cancelar');
+    await taskTitle.press('Escape');
+    assert.equal(await taskTitle.inputValue(), 'Título lateral');
+    await checkTitleComposition(taskTitle);
+    await taskTitle.fill('Título final');
+    const saved = page.waitForResponse('**/api/tasks/1');
+    await taskTitle.blur();
+    await saved;
+    assert.deepEqual(savedTitles, ['Título lateral', 'Título final']);
 
     await visit('/chats');
     assert.ok(await bar.evaluate(el => el.inert));
@@ -135,6 +185,7 @@ try {
     }, wide);
     await heading.press('Enter');
     assert.ok(await heading.evaluate(el => el !== document.activeElement));
+    assert.ok(interceptedSockets > 0, 'Expected to intercept Socket.IO connections');
     assert.deepEqual(errors, []);
     await page.close();
     console.log('check:interactions OK', fallback ? 'fallback' : 'native');
