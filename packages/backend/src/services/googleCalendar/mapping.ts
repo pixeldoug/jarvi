@@ -42,7 +42,11 @@ export const cleanEventTitle = (summary: unknown): string => {
 export const dateOnly = (value: string | Date | null | undefined): string | null => {
   if (value == null || value === '') return null;
   if (value instanceof Date) {
-    return Number.isNaN(value.getTime()) ? null : value.toISOString().slice(0, 10);
+    if (Number.isNaN(value.getTime())) return null;
+    // node-postgres reads a TIMESTAMP (no zone) as that wall clock in the
+    // server's zone: the local fields are the stored day, whatever TZ is.
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
   }
   const match = String(value).trim().match(/^(\d{4}-\d{2}-\d{2})/);
   return match ? match[1] : null;
@@ -182,8 +186,9 @@ export const toExportableTask = (row: TaskScheduleRow): ExportableTask | null =>
   return { id: row.id, title, dueDate, time };
 };
 
-export const exportFingerprint = (task: ExportableTask): string =>
-  JSON.stringify([task.title, task.dueDate, task.time]);
+/** What the event copies from the task, and the timezone its time is written in. */
+export const exportFingerprint = (task: ExportableTask, timezone: string): string =>
+  JSON.stringify([task.title, task.dueDate, task.time, timezone]);
 
 /**
  * The event id of a task: always the same, so creating it twice (a retry

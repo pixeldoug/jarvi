@@ -141,15 +141,28 @@ export async function saveRefreshedTokens(userId: string, tokens: CalendarTokens
   );
 }
 
+/** Writes only the switches given, so two tabs changing different ones don't undo each other. */
 export async function saveSettings(
   userId: string,
-  settings: { importEvents: boolean; exportTasks: boolean },
+  settings: { importEvents?: boolean; exportTasks?: boolean },
 ): Promise<void> {
+  const columns: string[] = [];
+  const values: unknown[] = [];
+  if (typeof settings.importEvents === 'boolean') {
+    values.push(settings.importEvents);
+    columns.push(`import_events = $${values.length}`);
+  }
+  if (typeof settings.exportTasks === 'boolean') {
+    values.push(settings.exportTasks);
+    columns.push(`export_tasks = $${values.length}`);
+  }
+  if (columns.length === 0) return;
+  values.push(nowIso(), userId);
   await exec(
     `UPDATE google_calendar_connections
-     SET import_events = $1, export_tasks = $2, updated_at = $3
-     WHERE user_id = $4`,
-    [settings.importEvents, settings.exportTasks, nowIso(), userId],
+     SET ${columns.join(', ')}, updated_at = $${values.length - 1}
+     WHERE user_id = $${values.length}`,
+    values,
   );
 }
 
@@ -158,8 +171,13 @@ export async function saveSettings(
  * `last_synced_at`, the time the throttles compare against: an export-only
  * run right after a task write must not make the next full sync look recent.
  */
-export async function markSynced(userId: string, error: string | null, fullRun = true): Promise<void> {
-  const now = nowIso();
+export async function markSynced(
+  userId: string,
+  error: string | null,
+  fullRun = true,
+  at: Date = new Date(),
+): Promise<void> {
+  const now = at.toISOString();
   if (!fullRun) {
     await exec(
       'UPDATE google_calendar_connections SET last_sync_error = $1, updated_at = $2 WHERE user_id = $3',
@@ -380,8 +398,13 @@ export async function updateImportedTask(
   );
 }
 
-export async function deleteTask(userId: string, taskId: string): Promise<void> {
-  await exec('DELETE FROM tasks WHERE id = $1 AND user_id = $2', [taskId, userId]);
+/** Deletes the task only if it is still open (the user may have completed it meanwhile). */
+export async function deleteOpenTask(userId: string, taskId: string): Promise<boolean> {
+  const deleted = await exec(
+    'DELETE FROM tasks WHERE id = $1 AND user_id = $2 AND (completed IS NULL OR completed = FALSE)',
+    [taskId, userId],
+  );
+  return deleted > 0;
 }
 
 /**

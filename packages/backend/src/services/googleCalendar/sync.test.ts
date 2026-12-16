@@ -27,6 +27,8 @@ class FakeCalendar implements CalendarApi {
   elsewhere = new Map<string, CalendarEvent>();
   /** Makes `getEvent` fail (Google not answering about one event). */
   failGet: unknown = null;
+  /** Runs while `getEvent` waits for Google (something the user does meanwhile). */
+  onGet: (() => Promise<void>) | null = null;
   calls: string[] = [];
   complete = true;
   failWith: unknown = null;
@@ -48,6 +50,7 @@ class FakeCalendar implements CalendarApi {
   async getEvent(eventId: string) {
     this.step(`get:${eventId}`);
     if (this.failGet) throw this.failGet;
+    if (this.onGet) await this.onGet();
     const event = this.events.get(eventId) ?? this.elsewhere.get(eventId);
     if (event) return event;
     return this.deleted.has(eventId) ? { id: eventId, status: 'cancelled' } : null;
@@ -264,7 +267,49 @@ describe('Google Calendar sync', () => {
       const result = await sync();
       assert.equal(result.removed, 2);
       assert.deepEqual((await tasks()).map((task) => task.title), ['Feita']);
-      assert.deepEqual(await listLinks(USER), []);
+      // The completed task keeps its link, settled
+      const links = await listLinks(USER);
+      assert.deepEqual(links.map((link) => link.event_id), ['ev-done']);
+      assert.ok(links[0].removed_at);
+
+      // Both events restored in Google: the open one comes back, the completed one isn't duplicated
+      calendar.add(meeting('ev-open', 'Aberta', '2026-12-16T13:00:00Z'));
+      calendar.add(meeting('ev-done', 'Feita', '2026-12-16T14:00:00Z'));
+      assert.equal((await sync()).imported, 1);
+      assert.deepEqual((await tasks()).map((task) => task.title), ['Aberta', 'Feita']);
+    });
+
+    it('does not delete a task the user completes while Google is being asked about its event', async () => {
+      calendar.add(meeting('ev-1', 'Reunião', '2026-12-16T13:00:00Z'));
+      await sync();
+      calendar.userDeletes('ev-1');
+      calendar.onGet = async () => {
+        await getDatabase().run("UPDATE tasks SET completed = 1 WHERE title = 'Reunião'");
+      };
+
+      const result = await sync();
+      assert.equal(result.removed, 0);
+      const [task] = await tasks();
+      assert.equal(task.completed, 1);
+      assert.ok((await listLinks(USER))[0].removed_at);
+    });
+
+    it('moves the reminders of an imported task when Google moves its event', async () => {
+      calendar.add(meeting('ev-1', 'Reunião', '2026-12-16T13:00:00Z'));
+      await sync();
+      const [task] = await tasks();
+      const now = new Date().toISOString();
+      await getDatabase().run(
+        `INSERT INTO task_reminders (id, task_id, user_id, channel, schedule_type, config, timezone, trigger_at, status, created_at, updated_at)
+         VALUES ('r-1', ?, ?, 'whatsapp', 'relative', ?, 'America/Sao_Paulo', '2026-12-16T12:45:00.000Z', 'scheduled', ?, ?)`,
+        [task.id, USER, JSON.stringify({ offset: { amount: 15, unit: 'minutes', direction: 'before' } }), now, now],
+      );
+
+      // 10:00 -> 14:00 in São Paulo: the "15 minutes before" reminder follows
+      calendar.add(meeting('ev-1', 'Reunião', '2026-12-16T17:00:00Z'));
+      assert.equal((await sync()).updated, 1);
+      const reminder = await getDatabase().get<{ trigger_at: string }>("SELECT trigger_at FROM task_reminders WHERE id = 'r-1'");
+      assert.equal(new Date(reminder!.trigger_at).toISOString(), '2026-12-16T16:45:00.000Z');
     });
 
     it('never reads a truncated listing as "deleted"', async () => {
@@ -593,7 +638,8 @@ describe('Google Calendar sync', () => {
     it('an export right after a task write does not hold back the next full sync', async () => {
       await sync();
       const last = (await getConnection(USER))?.lastSyncedAt as string;
-      const later = new Date(new Date(last).getTime() + 180_000);
+      assert.equal(last, NOW.toISOString());
+      const later = new Date(NOW.getTime() + 180_000);
 
       // A task written now: the export-only run must not look like a full sync
       await addTask('t-1', 'Dentista', '2026-12-16', '09:00');
@@ -605,6 +651,38 @@ describe('Google Calendar sync', () => {
       const opening = await syncUserCalendar(USER, { now: later, minIntervalMs: 120_000 });
       assert.equal(opening.status, 'synced');
       assert.equal(opening.imported, 1);
+    });
+
+    it('moves the events when the user changes timezone', async () => {
+      await addTask('t-1', 'Dentista', '2026-12-16', '09:00');
+      await sync();
+      await getDatabase().run("UPDATE users SET timezone = 'America/New_York' WHERE id = ?", [USER]);
+      try {
+        const result = await sync();
+        assert.equal(result.exportUpdated, 1);
+        assert.equal(calendar.events.get(exportEventId('t-1'))?.start?.timeZone, 'America/New_York');
+      } finally {
+        await getDatabase().run('UPDATE users SET timezone = NULL WHERE id = ?', [USER]);
+      }
+    });
+
+    it('saves only the switch that changed', async () => {
+      await saveSettings(USER, { exportTasks: false });
+      await saveSettings(USER, { importEvents: false });
+      const connection = await getConnection(USER);
+      assert.equal(connection?.importEvents, false);
+      assert.equal(connection?.exportTasks, false);
+      await saveSettings(USER, { importEvents: true });
+      assert.equal((await getConnection(USER))?.exportTasks, false);
+    });
+
+    it('reports a database failure as a failed run instead of throwing', async () => {
+      await getDatabase().run('ALTER TABLE google_calendar_connections RENAME TO gcc_unavailable');
+      try {
+        assert.equal((await sync()).status, 'failed');
+      } finally {
+        await getDatabase().run('ALTER TABLE gcc_unavailable RENAME TO google_calendar_connections');
+      }
     });
 
     it('on disconnect removes the mirrored open tasks and leaves the rest in place', async () => {

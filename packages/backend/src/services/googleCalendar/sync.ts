@@ -30,7 +30,7 @@ import cron from 'node-cron';
 import { getUserLocale, t } from '../../i18n';
 import { getIO, hasIO } from '../../utils/ioManager';
 import { getDateTimeForTimezone } from '../agent/core/time';
-import { getUserTimezone, localWallClockToUtcIso } from '../reminderService';
+import { getUserTimezone, localWallClockToUtcIso, rescheduleRemindersForTask } from '../reminderService';
 import { getCalendarApi, isAuthRevoked, isRateLimited, type CalendarApi } from './api';
 import type { CalendarEvent } from './mapping';
 import {
@@ -54,7 +54,7 @@ import {
   deleteLink,
   deleteLinks,
   deleteOpenImportedTasks,
-  deleteTask,
+  deleteOpenTask,
   getConnection,
   GOOGLE_CALENDAR_TASK_SOURCE,
   insertImportedTask,
@@ -150,6 +150,17 @@ async function lookUpEvent(ctx: SyncContext, eventId: string): Promise<CalendarE
   }
 }
 
+/** Reminders set relative to the task's time move with it (best effort). */
+async function followNewSchedule(taskId: string): Promise<void> {
+  try {
+    await rescheduleRemindersForTask(taskId);
+  } catch (error) {
+    console.error('[googleCalendar] could not reschedule reminders:', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
 interface SyncContext {
   userId: string;
   api: CalendarApi;
@@ -220,6 +231,7 @@ async function importEvents(ctx: SyncContext, untitledTitle: string): Promise<vo
 
     if (link.fingerprint !== fingerprint) {
       await updateImportedTask(userId, link.task_id, fields);
+      await followNewSchedule(link.task_id);
       await updateLink(userId, link.id, { fingerprint, eventDate: fields.dueDate });
       result.updated++;
     }
@@ -232,6 +244,8 @@ async function importEvents(ctx: SyncContext, untitledTitle: string): Promise<vo
     if (link.direction !== 'import' || present.has(link.event_id)) continue;
     // Outside the window we just listed: unknown, not gone.
     if (!link.event_date || link.event_date < today || link.event_date > lastDay) continue;
+    // Already settled (task deleted by the user, or kept after its event went).
+    if (link.removed_at) continue;
 
     // Missing from the listing: cancelled, declined, or moved to a day outside
     // the window. Only Google can tell which.
@@ -242,19 +256,25 @@ async function importEvents(ctx: SyncContext, untitledTitle: string): Promise<vo
     if (moved) {
       // Still on the calendar, on another day: the task follows it.
       const fingerprint = importFingerprint(moved);
-      if (task && !link.removed_at && link.fingerprint !== fingerprint) {
+      if (task && link.fingerprint !== fingerprint) {
         await updateImportedTask(userId, task.id, moved);
+        await followNewSchedule(task.id);
         result.updated++;
       }
       await updateLink(userId, link.id, { fingerprint, eventDate: moved.dueDate });
       continue;
     }
 
-    if (task && !link.removed_at && !task.completed) {
-      await deleteTask(userId, task.id);
+    // Cancelled, deleted or declined: an open task goes with it, and so does
+    // the link, so a restored event comes back as a task.
+    if (task && !task.completed && (await deleteOpenTask(userId, task.id))) {
       result.removed++;
+      await deleteLink(userId, link.id);
+      continue;
     }
-    await deleteLink(userId, link.id);
+    // A completed task stays as history, and a deleted one stays deleted: the
+    // link is kept, so restoring the event brings back neither.
+    await tombstoneLink(userId, link.id);
   }
 
   await deleteImportLinksBefore(userId, addDaysToDate(today, -LINK_RETENTION_DAYS));
@@ -307,7 +327,7 @@ async function exportTasks(ctx: SyncContext, eventDescription: string): Promise<
   for (const { task, completed } of exportable.values()) {
     if (writes >= MAX_EXPORT_WRITES_PER_RUN) break;
     const link = linkByTask.get(task.id);
-    const fingerprint = exportFingerprint(task);
+    const fingerprint = exportFingerprint(task, timezone);
 
     if (!link) {
       // Nothing to put on a calendar for what is done or already past.
@@ -432,14 +452,17 @@ async function runUserSync(userId: string, options: CalendarSyncOptions): Promis
       ({ failures } = await exportTasks(ctx, t(locale, 'notifications.googleCalendar.eventDescription')));
     }
 
-    await markSynced(userId, failures > 0 ? 'partial' : null, fullRun);
+    await markSynced(userId, failures > 0 ? 'partial' : null, fullRun, now);
   } catch (error) {
     result.status = 'failed';
+    // Recording the outcome is best effort: the run already failed.
     if (isAuthRevoked(error)) {
       result.status = 'needs_reconnect';
-      await markNeedsReconnect(userId);
+      await markNeedsReconnect(userId).catch(() => undefined);
     } else {
-      await markSynced(userId, isRateLimited(error) ? 'rate_limited' : 'sync_failed', fullRun);
+      await markSynced(userId, isRateLimited(error) ? 'rate_limited' : 'sync_failed', fullRun, now).catch(
+        () => undefined,
+      );
     }
     console.error(`[googleCalendar] sync failed for user ${userId}:`, {
       error: error instanceof Error ? error.message : String(error),
@@ -454,7 +477,17 @@ async function runUserSync(userId: string, options: CalendarSyncOptions): Promis
 export const syncUserCalendar = (
   userId: string,
   options: CalendarSyncOptions = {},
-): Promise<CalendarSyncResult> => inUserQueue(userId, () => runUserSync(userId, options));
+): Promise<CalendarSyncResult> =>
+  inUserQueue(userId, () =>
+    runUserSync(userId, options).catch((error) => {
+      // e.g. the database failing before the run starts: one user's failure
+      // must not stop the sweep or reach a timer as a rejection.
+      console.error(`[googleCalendar] sync could not run for user ${userId}:`, {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return emptyResult('failed');
+    }),
+  );
 
 // ---------------------------------------------------------------------------
 // Turning things off

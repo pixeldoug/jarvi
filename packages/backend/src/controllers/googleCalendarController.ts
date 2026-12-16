@@ -145,9 +145,10 @@ export const googleCalendarCallback = async (req: Request, res: Response): Promi
   const { state, error: oauthError } = req.query as Record<string, unknown>;
   const code = typeof req.query.code === 'string' ? req.query.code : undefined;
 
-  if (oauthError) {
-    // Google's own short codes ("access_denied"); anything else is not echoed.
-    const reason = /^[a-z_]{1,40}$/.test(String(oauthError)) ? String(oauthError) : 'oauth_error';
+  if (oauthError !== undefined && oauthError !== '') {
+    // Google's own short codes ("access_denied"); anything else (objects
+    // included) is not read, let alone echoed.
+    const reason = typeof oauthError === 'string' && /^[a-z_]{1,40}$/.test(oauthError) ? oauthError : 'oauth_error';
     res.redirect(frontendAppUrl({ gcal: 'error', reason }));
     return;
   }
@@ -267,7 +268,10 @@ export const googleCalendarSettings = async (req: Request, res: Response): Promi
       importEvents: typeof importEvents === 'boolean' ? importEvents : connection.importEvents,
       exportTasks: typeof exportTasks === 'boolean' ? exportTasks : connection.exportTasks,
     };
-    await saveSettings(userId, next);
+    await saveSettings(userId, {
+      importEvents: typeof importEvents === 'boolean' ? importEvents : undefined,
+      exportTasks: typeof exportTasks === 'boolean' ? exportTasks : undefined,
+    });
 
     // Import off: the mirrored tasks leave the list. Anything turned on: catch up now.
     if (connection.importEvents && !next.importEvents) await removeImportedTasks(userId);

@@ -21,7 +21,8 @@ describe('dates', () => {
   it('reads the day from what each driver returns', () => {
     assert.equal(dateOnly('2026-12-16'), '2026-12-16');
     assert.equal(dateOnly('2026-12-16T00:00:00.000Z'), '2026-12-16');
-    assert.equal(dateOnly(new Date('2026-12-16T00:00:00.000Z')), '2026-12-16');
+    // node-postgres hands a TIMESTAMP over as local midnight of the stored day
+    assert.equal(dateOnly(new Date(2026, 11, 16)), '2026-12-16');
     assert.equal(dateOnly(null), null);
     assert.equal(dateOnly('amanhã'), null);
   });
@@ -136,7 +137,7 @@ describe('task -> Google event', () => {
       time: '09:00',
     });
     assert.deepEqual(
-      toExportableTask({ id: 't', title: 'Dentista', due_date: new Date('2026-12-16T00:00:00Z'), time: '09:00' })
+      toExportableTask({ id: 't', title: 'Dentista', due_date: new Date(2026, 11, 16), time: '09:00' })
         ?.dueDate,
       '2026-12-16',
     );
@@ -171,7 +172,9 @@ describe('task -> Google event', () => {
 
   it('fingerprints what the event copies from the task', () => {
     const task = { id: 't', title: 'A', dueDate: '2026-12-16', time: '10:00' };
-    assert.equal(exportFingerprint(task), exportFingerprint({ ...task, id: 'other' }));
-    assert.notEqual(exportFingerprint(task), exportFingerprint({ ...task, title: 'B' }));
+    assert.equal(exportFingerprint(task, SP), exportFingerprint({ ...task, id: 'other' }, SP));
+    assert.notEqual(exportFingerprint(task, SP), exportFingerprint({ ...task, title: 'B' }, SP));
+    // Changing the user's timezone moves the event too
+    assert.notEqual(exportFingerprint(task, SP), exportFingerprint(task, 'America/New_York'));
   });
 });
