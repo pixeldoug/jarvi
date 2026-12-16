@@ -92,7 +92,7 @@ jarvi/
 
 ### Prerequisites
 
-- Node.js >= 18
+- Node.js 24.22.1 (see `.nvmrc`)
 - npm >= 9
 - Redis (for WhatsApp queue, optional in dev)
 - Google Cloud project (OAuth)
@@ -138,6 +138,8 @@ Required services: Google OAuth, a database (SQLite for dev / PostgreSQL for pro
 | `npm run build`           | Build all packages                          |
 | `npm run build:web`       | Build web for deployment                    |
 | `npm run build:marketing` | Build marketing site                        |
+| `npm run audit:web`       | Scan web and marketing for legacy patterns  |
+| `npm run web:guidance`    | Search and read browser platform guides     |
 | `npm run storybook`       | Launch Storybook                            |
 | `npm run db:migrate`      | Run database migrations                     |
 | `npm run db:seed`         | Seed database                               |
@@ -147,6 +149,22 @@ Required services: Google OAuth, a database (SQLite for dev / PostgreSQL for pro
 | `npm run clean`           | Remove all build artifacts and node_modules |
 | `npm run docker:up`       | Start services via Docker Compose           |
 
+### Modern Web Guidance
+
+[Modern Web Guidance](https://github.com/GoogleChrome/modern-web-guidance) runs locally after `npm ci` from the root. The CLI is a pinned development dependency, with telemetry disabled in `.mwgrc`.
+
+```bash
+npm run web:guidance -- search "autosize textarea"
+npm run web:guidance -- retrieve form-fields-automatically-fit-contents
+npm run audit:web
+npm run --silent audit:web -- --json
+```
+
+The scan is advisory. Check each suggestion against browser support and the [web](packages/web/compliance.md) or [marketing](packages/marketing/compliance.md) UI contract. To refresh the guides, update the pinned package and lockfile together with `npm install -D -E modern-web-guidance@latest`.
+
+### Web interaction checks
+
+Run `npm run build:web` and then `npm run check:interactions -w @jarvi/web`. The check uses the production build with mocked API responses. It covers keyboard input, collapsible lists, and text field resizing with and without native CSS support. Install the browser once with `npx playwright install chromium` or set `CHROMIUM_PATH` to a local Chromium executable.
 
 ## Database
 
