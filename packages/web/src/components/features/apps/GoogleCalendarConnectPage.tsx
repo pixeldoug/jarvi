@@ -1,0 +1,387 @@
+/**
+ * Google Calendar connection page — the body of the app dialog.
+ *
+ * Connect with Google (OAuth redirect, like Gmail), then two switches: events
+ * as tasks in the list, and tasks with a day and a time as events on the
+ * calendar. The backend does the syncing (services/googleCalendar/sync.ts).
+ */
+
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { CalendarCheck, CalendarPlus } from '@phosphor-icons/react';
+import { Button, ConnectionChip, ListCard, ListCardGroup, Switch } from '../../ui';
+import { useAuth } from '../../../contexts/AuthContext';
+import { consumeUrlSecret } from '../../../lib/urlSecrets';
+import { API_URL, parseApiPayload } from './AppConnectPages';
+import styles from './AppConnectPages.module.css';
+
+// ============================================================================
+// OAUTH RETURN
+// ============================================================================
+
+// Returning from Google, the callback hands back a sealed handoff (main.tsx
+// moved it out of the URL before analytics loaded). Redeem it with this user's
+// token; the backend rejects one issued to a different account. Shared
+// promise: StrictMode runs effects twice.
+let calendarConfirmation: Promise<void> | null = null;
+/**
+ * The backend's own sentence for a refused /complete. Kept here, not in the
+ * URL: what the page shows must not be something a crafted link can write.
+ */
+let calendarConfirmationError: string | null = null;
+
+const completeCalendarConnectFromUrl = (token: string): Promise<void> => {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('gcal') !== 'confirm') return calendarConfirmation ?? Promise.resolve();
+
+  const url = new URL(window.location.href);
+  url.searchParams.delete('gcal');
+  window.history.replaceState({}, '', url.toString());
+  const handoff = consumeUrlSecret('handoff');
+
+  calendarConfirmation = (async () => {
+    try {
+      if (!handoff) throw new Error('missing_handoff');
+      const res = await fetch(`${API_URL}/api/google-calendar/complete`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ handoff }),
+      });
+      const data = await parseApiPayload(res);
+      url.searchParams.set('gcal', res.ok ? 'connected' : 'error');
+      if (!res.ok) {
+        calendarConfirmationError = typeof data.error === 'string' ? data.error : null;
+        url.searchParams.set('reason', 'unknown');
+      }
+    } catch (err) {
+      url.searchParams.set('gcal', 'error');
+      url.searchParams.set('reason', err instanceof Error && err.message === 'missing_handoff' ? 'missing_handoff' : 'network');
+    }
+    window.history.replaceState({}, '', url.toString());
+  })();
+  return calendarConfirmation;
+};
+
+/** Reasons the backend callback sends as codes; anything else in the URL gets the generic message. */
+const REASON_KEYS = {
+  access_denied: 'googleCalendar.errors.reasons.accessDenied',
+  missing_permission: 'googleCalendar.errors.reasons.missingPermission',
+  invalid_state: 'googleCalendar.errors.reasons.expired',
+  missing_handoff: 'googleCalendar.errors.reasons.expired',
+  no_refresh_token: 'googleCalendar.errors.reasons.generic',
+  token_exchange_failed: 'googleCalendar.errors.reasons.generic',
+  oauth_error: 'googleCalendar.errors.reasons.generic',
+  network: 'googleCalendar.errors.reasons.generic',
+  unknown: 'googleCalendar.errors.reasons.generic',
+} as const;
+
+const isKnownReason = (reason: string): reason is keyof typeof REASON_KEYS => reason in REASON_KEYS;
+
+// ============================================================================
+// TYPES
+// ============================================================================
+
+interface CalendarStatus {
+  /** False until the backend has its Google OAuth settings */
+  configured: boolean;
+  connected: boolean;
+  email: string | null;
+  importEvents: boolean;
+  exportTasks: boolean;
+  needsReconnect: boolean;
+  importDays: number;
+}
+
+const INITIAL_STATUS: CalendarStatus = {
+  configured: true,
+  connected: false,
+  email: null,
+  importEvents: true,
+  exportTasks: true,
+  needsReconnect: false,
+  importDays: 14,
+};
+
+const readStatus = (data: Record<string, unknown>): CalendarStatus => ({
+  configured: data.configured !== false,
+  connected: Boolean(data.connected),
+  email: typeof data.email === 'string' ? data.email : null,
+  importEvents: data.importEvents !== false,
+  exportTasks: data.exportTasks !== false,
+  needsReconnect: Boolean(data.needsReconnect),
+  importDays: typeof data.importDays === 'number' ? data.importDays : INITIAL_STATUS.importDays,
+});
+
+type CalendarSetting = 'importEvents' | 'exportTasks';
+
+// ============================================================================
+// COMPONENT
+// ============================================================================
+
+export function GoogleCalendarConnectPage() {
+  const { t } = useTranslation(['apps', 'common']);
+  const { token } = useAuth();
+
+  const [status, setStatus] = useState<CalendarStatus>(INITIAL_STATUS);
+  const [statusLoading, setStatusLoading] = useState(true);
+  const [connectLoading, setConnectLoading] = useState(false);
+  const [disconnectLoading, setDisconnectLoading] = useState(false);
+  const [syncLoading, setSyncLoading] = useState(false);
+  const [savingSetting, setSavingSetting] = useState<CalendarSetting | null>(null);
+  const [error, setError] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
+
+  const clearFeedback = () => {
+    setError('');
+    setSuccessMsg('');
+  };
+
+  const authHeaders = { Authorization: `Bearer ${token}` };
+
+  // Check the connection on mount and when returning from the OAuth redirect
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+
+    const checkStatus = async () => {
+      setStatusLoading(true);
+      try {
+        await completeCalendarConnectFromUrl(token);
+
+        const res = await fetch(`${API_URL}/api/google-calendar/status`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await parseApiPayload(res);
+        if (cancelled) return;
+        if (!res.ok) throw new Error('status');
+        setStatus(readStatus(data));
+
+        // Query params left by the OAuth return
+        const params = new URLSearchParams(window.location.search);
+        const outcome = params.get('gcal');
+        if (outcome === 'connected' || outcome === 'error') {
+          if (outcome === 'connected') {
+            setSuccessMsg(t('googleCalendar.success.connected'));
+          } else {
+            const reason = params.get('reason') ?? 'unknown';
+            const serverMessage = calendarConfirmationError;
+            calendarConfirmationError = null;
+            setError(serverMessage ?? t(REASON_KEYS[isKnownReason(reason) ? reason : 'unknown']));
+          }
+          const url = new URL(window.location.href);
+          url.searchParams.delete('gcal');
+          url.searchParams.delete('reason');
+          window.history.replaceState({}, '', url.toString());
+        }
+      } catch {
+        if (!cancelled) setError(t('googleCalendar.errors.status'));
+      } finally {
+        if (!cancelled) setStatusLoading(false);
+      }
+    };
+
+    void checkStatus();
+    return () => {
+      cancelled = true;
+    };
+    // `t` is read when a message is set, not a reason to re-check the status.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
+
+  const handleConnect = async () => {
+    clearFeedback();
+    setConnectLoading(true);
+    try {
+      const res = await fetch(`${API_URL}/api/google-calendar/connect`, { headers: authHeaders });
+      const data = await parseApiPayload(res);
+      if (!res.ok) throw new Error(String(data.error || t('googleCalendar.errors.connect')));
+      const url = typeof data.url === 'string' ? data.url : '';
+      if (url) window.location.href = url;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('googleCalendar.errors.connect'));
+    } finally {
+      setConnectLoading(false);
+    }
+  };
+
+  const handleDisconnect = async () => {
+    clearFeedback();
+    setDisconnectLoading(true);
+    try {
+      const res = await fetch(`${API_URL}/api/google-calendar/disconnect`, {
+        method: 'DELETE',
+        headers: authHeaders,
+      });
+      const data = await parseApiPayload(res);
+      if (!res.ok) throw new Error(String(data.error || t('googleCalendar.errors.disconnect')));
+      setStatus((current) => ({ ...INITIAL_STATUS, configured: current.configured, importDays: current.importDays }));
+      setSuccessMsg(t('googleCalendar.success.disconnected'));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('googleCalendar.errors.disconnect'));
+    } finally {
+      setDisconnectLoading(false);
+    }
+  };
+
+  const handleSyncNow = async () => {
+    clearFeedback();
+    setSyncLoading(true);
+    try {
+      const res = await fetch(`${API_URL}/api/google-calendar/sync`, {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const data = await parseApiPayload(res);
+      if (!res.ok) {
+        if (data.code === 'GOOGLE_CALENDAR_RECONNECT') setStatus((current) => ({ ...current, needsReconnect: true }));
+        throw new Error(String(data.error || t('googleCalendar.errors.sync')));
+      }
+      const count = (...keys: string[]) =>
+        keys.reduce((sum, key) => sum + (typeof data[key] === 'number' ? (data[key] as number) : 0), 0);
+      const tasks = count('imported', 'updated', 'removed');
+      const events = count('exported', 'exportUpdated', 'exportRemoved');
+      setSuccessMsg(
+        tasks + events > 0
+          ? t('googleCalendar.syncResult', { tasks, events })
+          : t('googleCalendar.syncUpToDate'),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('googleCalendar.errors.sync'));
+    } finally {
+      setSyncLoading(false);
+    }
+  };
+
+  const handleToggle = async (setting: CalendarSetting, value: boolean) => {
+    clearFeedback();
+    setSavingSetting(setting);
+    const previous = status;
+    setStatus((current) => ({ ...current, [setting]: value }));
+    try {
+      const res = await fetch(`${API_URL}/api/google-calendar/settings`, {
+        method: 'PATCH',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [setting]: value }),
+      });
+      const data = await parseApiPayload(res);
+      if (!res.ok) throw new Error(String(data.error || t('googleCalendar.errors.settings')));
+    } catch (err) {
+      setStatus(previous);
+      setError(err instanceof Error ? err.message : t('googleCalendar.errors.settings'));
+    } finally {
+      setSavingSetting(null);
+    }
+  };
+
+  const busy = disconnectLoading || syncLoading || connectLoading;
+  const connected = status.connected && !status.needsReconnect;
+
+  return (
+    <div className={styles.subPageWrapper}>
+      {/* App identity header */}
+      <div className={styles.subPageAppHeader}>
+        <div className={styles.iconContainer}>
+          <img
+            src="/icons/apps/google-calendar.svg"
+            alt={t('googleCalendar.title')}
+            className={styles.appIcon}
+            draggable={false}
+          />
+        </div>
+        <h1 className={styles.subPageAppName}>{t('googleCalendar.title')}</h1>
+      </div>
+
+      <p className={styles.pageSubtitle}>{t('googleCalendar.subtitle')}</p>
+
+      {/* Feedback */}
+      {statusLoading && <p className={styles.pageSubtitle}>{t('common:status.loading')}</p>}
+      {error && <p className={styles.feedbackError}>{error}</p>}
+      {successMsg && <p className={styles.feedbackSuccess}>{successMsg}</p>}
+
+      {/* ── NOT AVAILABLE ON THIS SERVER ──────────────────────────── */}
+      {!statusLoading && !status.configured && !status.connected && (
+        <p className={styles.helperText}>{t('googleCalendar.notAvailable')}</p>
+      )}
+
+      {/* ── NOT CONNECTED ─────────────────────────────────────────── */}
+      {!statusLoading && status.configured && !status.connected && (
+        <div className={styles.formSection}>
+          <Button variant="primary" loading={connectLoading} disabled={connectLoading} onClick={handleConnect}>
+            {t('googleCalendar.connectWithGoogle')}
+          </Button>
+          <p className={styles.helperText}>{t('googleCalendar.redirectHelper')}</p>
+        </div>
+      )}
+
+      {/* ── GOOGLE NO LONGER ACCEPTS THE CONNECTION ───────────────── */}
+      {!statusLoading && status.connected && status.needsReconnect && (
+        <div className={styles.formSection}>
+          <p className={styles.note}>{t('googleCalendar.needsReconnect')}</p>
+          <div className={styles.actionsRow}>
+            <Button variant="primary" loading={connectLoading} disabled={busy} onClick={handleConnect}>
+              {t('googleCalendar.reconnect')}
+            </Button>
+            <Button variant="secondary" loading={disconnectLoading} disabled={busy} onClick={handleDisconnect}>
+              {t('common:actions.disconnect')}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* ── CONNECTED ─────────────────────────────────────────────── */}
+      {!statusLoading && connected && (
+        <div className={styles.formSection}>
+          <div className={styles.connectedRow}>
+            <ConnectionChip />
+            {status.email && (
+              <p className={`${styles.connectedPhone} ${styles.connectedAccount}`}>{status.email}</p>
+            )}
+          </div>
+
+          <ListCardGroup>
+            <ListCard
+              as="li"
+              icon={<CalendarCheck size={20} weight="regular" />}
+              title={t('googleCalendar.importTitle')}
+              description={t('googleCalendar.importDescription', { count: status.importDays })}
+              action={
+                <Switch
+                  checked={status.importEvents}
+                  disabled={savingSetting !== null || busy}
+                  onChange={(value) => void handleToggle('importEvents', value)}
+                  aria-label={t('googleCalendar.importTitle')}
+                />
+              }
+            />
+            <ListCard
+              as="li"
+              icon={<CalendarPlus size={20} weight="regular" />}
+              title={t('googleCalendar.exportTitle')}
+              description={t('googleCalendar.exportDescription')}
+              action={
+                <Switch
+                  checked={status.exportTasks}
+                  disabled={savingSetting !== null || busy}
+                  onChange={(value) => void handleToggle('exportTasks', value)}
+                  aria-label={t('googleCalendar.exportTitle')}
+                />
+              }
+            />
+          </ListCardGroup>
+
+          <div className={styles.actionsRow}>
+            <Button variant="secondary" loading={syncLoading} disabled={busy} onClick={handleSyncNow}>
+              {t('googleCalendar.syncNow')}
+            </Button>
+            <Button variant="secondary" loading={disconnectLoading} disabled={busy} onClick={handleDisconnect}>
+              {t('common:actions.disconnect')}
+            </Button>
+          </div>
+
+          <p className={styles.helperText}>{t('googleCalendar.syncHelper')}</p>
+        </div>
+      )}
+    </div>
+  );
+}

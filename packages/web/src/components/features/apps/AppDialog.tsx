@@ -8,6 +8,7 @@ import { MOBILE_BREAKPOINT } from '../../layout/MainLayout/MainLayout';
 import { useMediaQuery } from '../../../hooks/useMediaQuery';
 import { AiConnectPage } from './AiConnectPage';
 import { GmailConnectPage, WhatsAppConnectPage, type AppId } from './AppConnectPages';
+import { GoogleCalendarConnectPage } from './GoogleCalendarConnectPage';
 import styles from './AppDialog.module.css';
 
 export interface AppDialogProps {
@@ -21,12 +22,13 @@ function AppConnectPage({ appId }: { appId: AppId }) {
     case 'whatsapp': return <WhatsAppConnectPage />;
     case 'ai':       return <AiConnectPage />;
     case 'gmail':    return <GmailConnectPage />;
+    case 'google-calendar': return <GoogleCalendarConnectPage />;
     default:         return null;
   }
 }
 
 /** Apps with a connection page (the rest are still "Em breve") */
-export const APPS_WITH_DIALOG = new Set<AppId>(['whatsapp', 'ai', 'gmail']);
+export const APPS_WITH_DIALOG = new Set<AppId>(['whatsapp', 'ai', 'gmail', 'google-calendar']);
 
 export function AppDialog({ appId, onClose }: AppDialogProps) {
   const isMobile = useMediaQuery(MOBILE_BREAKPOINT);

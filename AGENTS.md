@@ -46,6 +46,10 @@ Plans (Grátis / Pro, see `packages/backend/src/services/planService.ts`):
 - `JARVI_FORCE_PLAN=free|pro` – outside production, forces every account onto one plan to test limits and Pro-only features. The 7-day trial counts as Pro; monthly Grátis usage lives in `plan_usage`.
 - `STRIPE_PRICE_ID` / `STRIPE_PRICE_ID_ANNUAL` – may list several price ids separated by commas (old and new prices). Prices with both BRL and USD (Stripe currency options) are one id.
 
+Google Calendar (see `packages/backend/src/services/googleCalendar/`):
+- The app stays "Em breve" and the sync scheduler stays off until `GOOGLE_CLIENT_ID_OAUTH`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_CALENDAR_REDIRECT_URI` (`…/api/google-calendar/callback`, registered on the OAuth client) are set. The Google Cloud project also needs the Calendar API enabled and the `calendar.events` scope on the consent screen.
+- Optional: `GOOGLE_CALENDAR_TOKEN_KEY` (encrypts stored tokens; falls back to `JWT_SECRET`, so changing either one makes users reconnect), `GOOGLE_CALENDAR_IMPORT_DAYS` (1–60, default 14), `GOOGLE_CALENDAR_SYNC_CRON` (default every 10 minutes).
+
 Web requires a `.env` at `packages/web/.env` with:
 - `VITE_API_URL=http://localhost:3001/api`
 

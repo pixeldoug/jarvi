@@ -197,3 +197,18 @@
 .connectedActions {
   margin-left: auto;
 }
+
+/* Long account names (an e-mail) give way before the row grows */
+.connectedAccount {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Buttons under the content; they wrap on a narrow dialog or sheet */
+.actionsRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sizes-2);
+}

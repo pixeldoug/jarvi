@@ -68,6 +68,12 @@ const notifications = {
   gmail: {
     noSubject: '(sem assunto)',
   },
+  googleCalendar: {
+    /** Title of the task of a Google event that has none. */
+    untitledEvent: '(sem título)',
+    /** Description of the event Jarvi writes for a task. */
+    eventDescription: 'Tarefa criada na Jarvi.',
+  },
 };
 
 export default notifications;

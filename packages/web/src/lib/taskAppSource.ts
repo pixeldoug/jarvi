@@ -3,6 +3,7 @@ import type { IconProps } from '@phosphor-icons/react';
 import { NoteIcon } from '../components/ui/icons';
 import whatsappIcon from '../assets/icons/whatsapp.svg';
 import gmailIcon from '../assets/icons/gmail.svg';
+import googleCalendarIcon from '../assets/icons/google-calendar.svg';
 import { Task } from '../contexts/TaskContext';
 import { i18n } from '../i18n';
 
@@ -28,6 +29,10 @@ export function getTaskAppSource(task: Task): TaskAppSource | null {
   }
   if (task.source === 'gmail') {
     return { name: 'Gmail', icon: gmailIcon };
+  }
+  // A Google Calendar event shown as a task
+  if (task.source === 'google_calendar') {
+    return { name: 'Google Calendar', icon: googleCalendarIcon };
   }
   if (task.source === 'whatsapp' || task.original_whatsapp_content) {
     return { name: 'Whatsapp', icon: whatsappIcon };

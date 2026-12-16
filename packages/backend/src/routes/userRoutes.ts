@@ -23,6 +23,7 @@ import { isProUser } from '../services/planService';
 import { isLocale } from '../i18n/locale';
 import { saveUserLocale } from '../i18n/userLocale';
 import { sendError } from '../i18n/http';
+import { revokeGoogleCalendarAccess } from '../controllers/googleCalendarController';
 import { t, type TranslationKey, type TranslationVars } from '../i18n';
 
 // Helper to generate secure token
@@ -1504,6 +1505,9 @@ router.delete('/me', authenticateToken, async (req: Request, res: Response) => {
       console.error('Delete account: failed to cancel Stripe subscription (continuing):', stripeErr);
     }
 
+    // 2. Withdraw the Google Calendar access (best-effort, before its tokens are deleted).
+    await revokeGoogleCalendarAccess(userId);
+
     if (isPostgreSQL()) {
       const pool = getPool();
       const client = await pool.connect();
@@ -1568,6 +1572,10 @@ router.delete('/me', authenticateToken, async (req: Request, res: Response) => {
         // Delete Gmail processed emails
         await client.query('DELETE FROM gmail_processed_emails WHERE user_id = $1', [userId]);
 
+        // Delete the Google Calendar connection and its event <-> task links
+        await client.query('DELETE FROM google_calendar_links WHERE user_id = $1', [userId]);
+        await client.query('DELETE FROM google_calendar_connections WHERE user_id = $1', [userId]);
+
         // Delete daily summary delivery log
         await client.query('DELETE FROM daily_summary_deliveries WHERE user_id = $1', [userId]);
         await client.query('DELETE FROM weekly_planning_deliveries WHERE user_id = $1', [userId]);
@@ -1618,6 +1626,8 @@ router.delete('/me', authenticateToken, async (req: Request, res: Response) => {
       await db.run('DELETE FROM lists WHERE user_id = ?', [userId]);
       await db.run('DELETE FROM user_memory_profiles WHERE user_id = ?', [userId]);
       await db.run('DELETE FROM gmail_processed_emails WHERE user_id = ?', [userId]);
+      await db.run('DELETE FROM google_calendar_links WHERE user_id = ?', [userId]);
+      await db.run('DELETE FROM google_calendar_connections WHERE user_id = ?', [userId]);
       await db.run('DELETE FROM daily_summary_deliveries WHERE user_id = ?', [userId]);
       await db.run('DELETE FROM weekly_planning_deliveries WHERE user_id = ?', [userId]);
       await db.run('DELETE FROM agent_month_usage WHERE user_id = ?', [userId]);

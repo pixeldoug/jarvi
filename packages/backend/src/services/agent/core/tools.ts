@@ -60,6 +60,7 @@ import { reconcileDueDate } from './dateExpressions';
 import { fetchOnboardingJourneyTasks, markOnboardingJourneyComplete } from './onboardingJourney';
 import { parseDailySummaryTime, updateDailySummarySettings } from '../../dailySummaryService';
 import { updateWeeklyPlanningSettings } from '../../weeklyPlanningService';
+import { requestCalendarExport } from '../../googleCalendar/sync';
 import {
   decideNextQuestion,
   dueDateQuestion,
@@ -768,6 +769,9 @@ async function executeCreateTaskAsActive(
   }
 
   const savedReminders = await applyRemindersToTask(taskId, ctx.userId, reminders, 'create');
+
+  // Google Calendar: a task created in the chat or on WhatsApp reaches the calendar soon.
+  requestCalendarExport(ctx.userId);
 
   if (source === 'whatsapp' && hasIO()) {
     getIO().to(`user:${ctx.userId}`).emit('task:created', { id: taskId, source });

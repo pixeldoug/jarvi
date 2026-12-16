@@ -37,6 +37,7 @@ import {
 } from '../../../../lib/taskFilters';
 import whatsappIcon from '../../../../assets/icons/whatsapp.svg';
 import gmailIcon from '../../../../assets/icons/gmail.svg';
+import googleCalendarIcon from '../../../../assets/icons/google-calendar.svg';
 import styles from './FilterMenu.module.css';
 
 // ============================================================================
@@ -110,6 +111,7 @@ const PRIORITY_OPTIONS: StaticFilterOption[] = [
 const APP_OPTIONS: StaticFilterOption[] = [
   { value: 'whatsapp', label: 'WhatsApp', icon: <img src={whatsappIcon} alt="" /> },
   { value: 'gmail', label: 'Gmail', icon: <img src={gmailIcon} alt="" /> },
+  { value: 'google-calendar', label: 'Google Calendar', icon: <img src={googleCalendarIcon} alt="" /> },
 ];
 
 /** Shown when a facet built from the tasks has no option */

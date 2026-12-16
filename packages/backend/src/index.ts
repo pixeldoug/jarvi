@@ -28,6 +28,7 @@ import voiceRoutes from './routes/voiceRoutes';
 import pendingTaskRoutes from './routes/pendingTaskRoutes';
 import aiRoutes from './routes/aiRoutes';
 import gmailRoutes from './routes/gmailRoutes';
+import googleCalendarRoutes from './routes/googleCalendarRoutes';
 import mcpRoutes from './routes/mcpRoutes';
 import { CollaborationService } from './services/collaborationService';
 import { initializeWhatsappWorker } from './queues/whatsappQueue';
@@ -37,6 +38,7 @@ import { startReminderScheduler } from './services/reminderService';
 import { startDailySummaryScheduler } from './services/dailySummaryService';
 import { startWeeklyPlanningScheduler } from './services/weeklyPlanningService';
 import { startOnboardingRescueScheduler } from './services/onboardingRescueService';
+import { startGoogleCalendarSyncScheduler } from './services/googleCalendar/sync';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { shutdownPostHog } from './services/posthogService';
 
@@ -197,6 +199,7 @@ app.use('/api/pending-tasks', pendingTaskRoutes);
 // Authenticate first so aiLimiter can key on the user instead of the IP.
 app.use('/api/ai', authenticateToken, aiLimiter, aiRoutes);
 app.use('/api/gmail', gmailRoutes);
+app.use('/api/google-calendar', googleCalendarRoutes);
 // Before noteShareRoutes: its router.use(authenticateToken) would otherwise
 // catch MCP's public /api/oauth/* paths (client lookup, deny).
 app.use(mcpRoutes);
@@ -220,6 +223,7 @@ initializeDatabase()
     startDailySummaryScheduler();
     startWeeklyPlanningScheduler();
     startOnboardingRescueScheduler();
+    startGoogleCalendarSyncScheduler();
 
     server.listen(PORT, () => {
       console.log(`🚀 Server running on port ${PORT}`);

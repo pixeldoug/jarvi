@@ -261,6 +261,19 @@ const errors = {
     syncFailed: 'Não foi possível sincronizar o Gmail.',
   },
 
+  googleCalendar: {
+    notConfigured: 'A conexão com o Google Calendar ainda não está disponível.',
+    connectFailed: 'Não foi possível conectar o Google Calendar.',
+    invalidHandoff: 'A conexão com o Google Calendar expirou. Tente conectar de novo.',
+    accountMismatch: 'Esta conexão com o Google Calendar foi iniciada em outra conta.',
+    completeFailed: 'Não foi possível concluir a conexão com o Google Calendar.',
+    disconnectFailed: 'Não foi possível desconectar o Google Calendar.',
+    notConnected: 'O Google Calendar não está conectado.',
+    needsReconnect: 'O Google não aceita mais esta conexão. Conecte o Google Calendar de novo.',
+    syncFailed: 'Não foi possível sincronizar com o Google Calendar.',
+    invalidSettings: 'Informe o que ligar ou desligar na conexão com o Google Calendar.',
+  },
+
   subscription: {
     required: 'É preciso uma assinatura ativa para acessar isso.',
     requiredAny: 'É preciso uma assinatura para acessar isso.',

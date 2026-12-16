@@ -51,6 +51,10 @@ const notifications = {
   gmail: {
     noSubject: '(no subject)',
   },
+  googleCalendar: {
+    untitledEvent: '(no title)',
+    eventDescription: 'Task created in Jarvi.',
+  },
 } satisfies CatalogShape<typeof ptBR>;
 
 export default notifications;

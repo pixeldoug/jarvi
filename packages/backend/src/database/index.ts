@@ -543,6 +543,44 @@ const createTables = async (): Promise<void> => {
       revoked_at TEXT
     );`,
     `CREATE INDEX IF NOT EXISTS idx_mcp_credentials_user ON mcp_credentials (user_id);`,
+
+    // Google Calendar: one connection per user (tokens encrypted at rest, see
+    // services/googleCalendar/oauth.ts) and one link per event <-> task pair.
+    // `direction` says who owns the pair: 'import' (a Google event shown as a
+    // task) or 'export' (a timed task written to the calendar).
+    `CREATE TABLE IF NOT EXISTS google_calendar_connections (
+      user_id TEXT PRIMARY KEY,
+      access_token TEXT NOT NULL,
+      refresh_token TEXT NOT NULL,
+      google_email TEXT,
+      import_events ${booleanType} DEFAULT TRUE,
+      export_tasks ${booleanType} DEFAULT TRUE,
+      -- Google refused the refresh token (access revoked): the user must connect again
+      needs_reconnect ${booleanType} DEFAULT FALSE,
+      last_synced_at TEXT,
+      last_sync_error TEXT,
+      connected_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );`,
+    `CREATE TABLE IF NOT EXISTS google_calendar_links (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      task_id TEXT NOT NULL,
+      event_id TEXT NOT NULL,
+      direction TEXT NOT NULL,
+      -- What was last copied across (the event for imports, the task for exports)
+      fingerprint TEXT,
+      -- Imports: the event's day (YYYY-MM-DD), to tell "cancelled" from "outside the window"
+      event_date TEXT,
+      -- Set when one side was deleted by the user: the pair is never recreated
+      removed_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE (user_id, event_id),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );`,
+    `CREATE INDEX IF NOT EXISTS idx_google_calendar_links_task ON google_calendar_links (task_id);`,
   ];
   
   if (isPostgres) {

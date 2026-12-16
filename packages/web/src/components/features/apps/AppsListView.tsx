@@ -39,7 +39,16 @@ export function AppIcon({ app }: { app: AppDefinition }) {
 export function isAppConnected(appId: AppId, connections: AppConnections): boolean {
   if (appId === 'whatsapp') return connections.whatsappLinked;
   if (appId === 'ai') return connections.aiLinked;
+  if (appId === 'google-calendar') return connections.googleCalendarLinked;
   return false;
+}
+
+/** Google Calendar needs the backend's Google OAuth settings; until then it is "Em breve". */
+export function isAppAvailable(app: AppDefinition, connections: AppConnections): boolean {
+  if (app.id === 'google-calendar') {
+    return app.available && (connections.googleCalendarConfigured || connections.googleCalendarLinked);
+  }
+  return app.available;
 }
 
 /** "…" on a connected app whose description already says it is connected */
@@ -110,13 +119,18 @@ export function AppsListView({ connections, isLoading, onOpenApp: openApp }: App
   const notConnected = APPS.filter((app) => !isAppConnected(app.id, connections));
 
   /** The description when it states the connection ("Conectado em …") */
-  const connectionDescription = (app: AppDefinition): string | null =>
-    app.id === 'whatsapp' && connections.whatsappLinked && connections.whatsappPhone
-      ? t('list.connectedTo', { phone: formatWhatsAppPhone(connections.whatsappPhone) })
-      : null;
+  const connectionDescription = (app: AppDefinition): string | null => {
+    if (app.id === 'whatsapp' && connections.whatsappLinked && connections.whatsappPhone) {
+      return t('list.connectedTo', { phone: formatWhatsAppPhone(connections.whatsappPhone) });
+    }
+    if (app.id === 'google-calendar' && connections.googleCalendarLinked && connections.googleCalendarEmail) {
+      return t('list.connectedTo', { phone: connections.googleCalendarEmail });
+    }
+    return null;
+  };
 
   const renderAction = (app: AppDefinition, isConnected: boolean) => {
-    if (!app.available) return <span className={styles.comingSoon}>{t('common:status.comingSoon')}</span>;
+    if (!isAppAvailable(app, connections)) return <span className={styles.comingSoon}>{t('common:status.comingSoon')}</span>;
     if (!isConnected) {
       return (
         <Button
@@ -146,7 +160,7 @@ export function AppsListView({ connections, isLoading, onOpenApp: openApp }: App
             title={appName(app.id)}
             description={connectionDescription(app) ?? appDescription(app.id)}
             // Same row hover / click as a note; apps not available yet stay static
-            onClick={app.available ? () => onOpenApp(app.id) : undefined}
+            onClick={isAppAvailable(app, connections) ? () => onOpenApp(app.id) : undefined}
             action={renderAction(app, isConnected)}
           />
         ))}

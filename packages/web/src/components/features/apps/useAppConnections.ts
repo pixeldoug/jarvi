@@ -1,6 +1,6 @@
 /**
  * useAppConnections — which apps are connected, for the Apps page.
- * WhatsApp is seeded from the auth user, then both statuses are fetched.
+ * WhatsApp is seeded from the auth user, then every status is fetched.
  * `reload` re-reads them (e.g. after the app dialog closes).
  */
 
@@ -12,6 +12,10 @@ export interface AppConnections {
   whatsappLinked: boolean;
   whatsappPhone: string;
   aiLinked: boolean;
+  /** False until the backend has its Google OAuth settings: the app stays "Em breve" */
+  googleCalendarConfigured: boolean;
+  googleCalendarLinked: boolean;
+  googleCalendarEmail: string;
 }
 
 export function useAppConnections() {
@@ -20,6 +24,9 @@ export function useAppConnections() {
     whatsappLinked: Boolean(user?.whatsappVerified),
     whatsappPhone: user?.whatsappPhone || '',
     aiLinked: false,
+    googleCalendarConfigured: false,
+    googleCalendarLinked: false,
+    googleCalendarEmail: '',
   }));
   const [isLoading, setIsLoading] = useState(true);
 
@@ -55,7 +62,23 @@ export function useAppConnections() {
       }
     };
 
-    await Promise.all([loadWhatsapp(), loadAi()]);
+    const loadGoogleCalendar = async () => {
+      try {
+        const res = await fetch(`${API_URL}/api/google-calendar/status`, { headers });
+        const data = await parseApiPayload(res);
+        if (!res.ok) return;
+        setConnections((prev) => ({
+          ...prev,
+          googleCalendarConfigured: Boolean(data.configured),
+          googleCalendarLinked: Boolean(data.connected),
+          googleCalendarEmail: typeof data.email === 'string' ? data.email : '',
+        }));
+      } catch {
+        // Keep it "Em breve" if the status request fails.
+      }
+    };
+
+    await Promise.all([loadWhatsapp(), loadAi(), loadGoogleCalendar()]);
     setIsLoading(false);
   }, [token]);
 
