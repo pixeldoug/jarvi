@@ -47,7 +47,7 @@ const TOOL_TEXT_EN: Partial<Record<ToolName, ToolTextOverlay>> = {
     params: {
       title: 'Task title (short and descriptive).',
       description:
-        'Description or extra details in Markdown. Second person ("you"), never "the user". Use absolute dates (MM/DD/YYYY), never "today"/"tomorrow"/"yesterday" — the text is reread days later.',
+        'Direct description in Markdown: `- ` bullets with short, whole sentences (one idea per bullet, 8 to 20 words) holding the concrete data (names, amounts, dates, contacts, links, codes), the decisions, what is left to do and the context that gives them meaning. Not a paragraph and not loose words; no repeating the title/due date/time and no narration padding ("you said that"). Omit the field when there is nothing beyond the title. Second person ("you"), never "the user". Use absolute dates (MM/DD/YYYY), never "today"/"tomorrow"/"yesterday" — the text is reread days later.',
       priority: 'Priority',
       due_date:
         'Due date in YYYY-MM-DD format. Convert relative deadlines such as "tomorrow", "within 7 days", "in 7 days" using the current calendar.',
@@ -63,7 +63,7 @@ const TOOL_TEXT_EN: Partial<Record<ToolName, ToolTextOverlay>> = {
     params: {
       task_id: 'ID of the task to update',
       description:
-        'Full updated description in structured Markdown (## headings, - lists, - [ ] checklists). Second person ("you"), never "the user". Rewrite the whole document coherently: keep the facts in Context/Updates, but rethink Next steps so it lists only actions still pending. Task attachments are kept automatically by the system. Use absolute dates (MM/DD/YYYY), never "today"/"tomorrow"/"yesterday". Use null to clear only when there are no attachments.',
+        'Full updated description in structured Markdown (## headings, - lists, - [ ] checklists). Second person ("you"), never "the user". Rewrite the whole document coherently: keep the facts in Context/Updates, but rethink Next steps so it lists only actions still pending. New lines are short, whole sentences: one idea per bullet, 8 to 20 words, with the context they need, no narration padding ("you said that") and no repeating what is already written. Task attachments are kept automatically by the system. Use absolute dates (MM/DD/YYYY), never "today"/"tomorrow"/"yesterday". Use null to clear only when there are no attachments.',
       priority: 'Priority, or null to clear',
       due_date: 'Due date in YYYY-MM-DD format, or null to remove the date',
       time:

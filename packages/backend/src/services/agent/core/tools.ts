@@ -94,7 +94,7 @@ const ALL_TOOLS: Record<ToolName, ChatCompletionTool> = {
           description: {
             type: 'string',
             description:
-              'Descrição ou detalhes adicionais em Markdown. Segunda pessoa ("você"), nunca "o usuário". Use datas absolutas (DD/MM/AAAA), nunca "hoje"/"amanhã"/"ontem" — o texto é relido dias depois.',
+              'Descrição em Markdown, direta: tópicos `- ` com frases curtas e completas (uma ideia por tópico, 8 a 20 palavras) com os dados concretos (nomes, valores, datas, contatos, links, códigos), as decisões, o que falta fazer e o contexto que dá sentido a eles. Nem parágrafo, nem palavras soltas; sem repetir título/prazo/horário e sem rodeio de narração ("você informou que"). Omita o campo se não houver dado além do título. Segunda pessoa ("você"), nunca "o usuário". Use datas absolutas (DD/MM/AAAA), nunca "hoje"/"amanhã"/"ontem" — o texto é relido dias depois.',
           },
           priority: {
             type: 'string',
@@ -132,7 +132,7 @@ const ALL_TOOLS: Record<ToolName, ChatCompletionTool> = {
           description: {
             anyOf: [{ type: 'string' }, { type: 'null' }],
             description:
-              'Descrição completa atualizada em Markdown estruturado (## títulos, - listas, - [ ] checklists). Segunda pessoa ("você"), nunca "o usuário". Envie o documento inteiro: TODAS as linhas que já existem em Contexto, nas seções de atualização e em Histórico copiadas exatamente como estão (sem resumir, juntar ou apagar), mais as linhas novas; só Próximos passos é reavaliada para refletir as ações ainda pendentes. O que sumir do texto sem o usuário ter pedido é devolvido pelo sistema para "## Histórico". Anexos da tarefa são preservados automaticamente pelo sistema. Use datas absolutas (DD/MM/AAAA), nunca "hoje"/"amanhã"/"ontem". Use null para limpar apenas quando o usuário pedir e não houver anexos.',
+              'Descrição completa atualizada em Markdown estruturado (## títulos, - listas, - [ ] checklists). Segunda pessoa ("você"), nunca "o usuário". Envie o documento inteiro: TODAS as linhas que já existem em Contexto, nas seções de atualização e em Histórico copiadas exatamente como estão (sem resumir, juntar ou apagar), mais as linhas novas — estas em frases curtas e completas: uma ideia por tópico, 8 a 20 palavras, com o contexto necessário, sem rodeio de narração ("você informou que") e sem repetir o que já está escrito; só Próximos passos é reavaliada para refletir as ações ainda pendentes. O que sumir do texto sem o usuário ter pedido é devolvido pelo sistema para "## Histórico". Anexos da tarefa são preservados automaticamente pelo sistema. Use datas absolutas (DD/MM/AAAA), nunca "hoje"/"amanhã"/"ontem". Use null para limpar apenas quando o usuário pedir e não houver anexos.',
           },
           user_asked_to_remove: {
             type: 'boolean',

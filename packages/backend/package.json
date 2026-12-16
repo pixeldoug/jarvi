@@ -23,6 +23,7 @@
     "eval:chat-history": "npx ts-node --require dotenv/config -P tsconfig.eval.json evals/chat-history.deterministic.ts",
     "eval:description-history": "npx ts-node --require dotenv/config -P tsconfig.eval.json evals/description-history.deterministic.ts",
     "eval:description-history:live": "npx ts-node --require dotenv/config -P tsconfig.eval.json evals/description-history.live.ts",
+    "eval:description-concise:live": "npx ts-node --require dotenv/config -P tsconfig.eval.json evals/description-concise.live.ts",
     "eval:task-description-versions": "npx ts-node --require dotenv/config -P tsconfig.eval.json evals/task-description-versions.deterministic.ts",
     "eval:chat-titles:live": "npx ts-node --require dotenv/config -P tsconfig.eval.json evals/chat-titles.live.ts"
   },
