@@ -9,8 +9,8 @@
  *  - something calls `openUpgrade()`.
  *
  * Closable: on Grátis the app keeps working, so this never blocks it.
- * Prices in the account's billing currency (usePlanOptions), checkout by
- * Stripe Payment Link.
+ * Prices in the account's billing currency (usePlanOptions), checkout
+ * created by the server for that same price (useCheckout).
  */
 
 import { useCallback, useEffect, useState } from 'react';
@@ -18,10 +18,11 @@ import { Lightning } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { useSubscription } from '../../../../contexts/SubscriptionContext';
-import { useCheckoutReference } from '../../../../hooks/useCheckoutReference';
+import { useCheckout } from '../../../../hooks/useCheckout';
 import { useFormat } from '../../../../i18n';
 import { PLAN_EVENT, type UpgradeReason } from '../../../../lib/plans';
 import { usePlanOptions } from '../usePlanOptions';
+import { BillingTerms } from '../BillingTerms/BillingTerms';
 import { Button, Chip, Dialog } from '../../../ui';
 import styles from './UpgradeDialog.module.css';
 
@@ -32,18 +33,14 @@ const modalOpen = () => Boolean(document.querySelector('[role="dialog"][aria-mod
 
 export function UpgradeDialog() {
   const { user } = useAuth();
-  const { isPro, trialEnded } = useSubscription();
+  const { isPro, trialEnded, awaitingCheckout } = useSubscription();
   const [reason, setReason] = useState<UpgradeReason | null>(null);
   // Waits here while another dialog is open, then shows.
   const [pending, setPending] = useState<UpgradeReason | null>(null);
   const { t } = useTranslation('subscription');
   const { formatDate } = useFormat();
 
-  const {
-    reference,
-    status: checkoutStatus,
-    retry,
-  } = useCheckoutReference(Boolean(user?.id) && reason !== null);
+  const checkout = useCheckout(Boolean(user?.id) && reason !== null);
 
   // Limits and Pro features reported by the API.
   useEffect(() => {
@@ -56,15 +53,16 @@ export function UpgradeDialog() {
   }, []);
 
   // The trial just ended: say so once (the app keeps working on Grátis).
+  // Not right after paying, while the plan still reads Grátis for a moment.
   useEffect(() => {
-    if (!user?.id || !trialEnded) return;
+    if (!user?.id || !trialEnded || awaitingCheckout) return;
     try {
       if (localStorage.getItem(trialEndedKey(user.id))) return;
     } catch {
       return;
     }
     setPending((current) => current ?? { type: 'trial_ended' });
-  }, [user?.id, trialEnded]);
+  }, [user?.id, trialEnded, awaitingCheckout]);
 
   // `?plano=pro` (the WhatsApp channel's link for Grátis users).
   useEffect(() => {
@@ -107,21 +105,12 @@ export function UpgradeDialog() {
     return () => window.clearInterval(timer);
   }, [pending, reason, user?.id]);
 
-  // Became Pro (paid in another tab): nothing left to ask.
+  // Became Pro (paid, here or in another tab): nothing left to ask.
   useEffect(() => {
     if (isPro && reason?.type !== 'trial_ended') setReason(null);
   }, [isPro, reason?.type]);
 
   const close = useCallback(() => setReason(null), []);
-
-  // The Payment Link, signed for this user (the webhook trusts only that).
-  const signedUrl = (base: string) => {
-    if (!base) return base;
-    const url = new URL(base);
-    if (reference) url.searchParams.set('client_reference_id', reference);
-    if (user?.email) url.searchParams.set('prefilled_email', user.email);
-    return url.toString();
-  };
 
   const upgradeCopy = (why: UpgradeReason): { title: string; description: string } => {
     switch (why.type) {
@@ -181,20 +170,17 @@ export function UpgradeDialog() {
                 icon={Lightning}
                 iconPosition="left"
                 fullWidth
-                // No Payment Link configured: nothing to open.
-                disabled={checkoutStatus === 'loading' || !plan.paymentUrl}
-                onClick={() =>
-                  checkoutStatus === 'error'
-                    ? retry()
-                    : window.open(signedUrl(plan.paymentUrl), '_blank', 'noopener,noreferrer')
-                }
+                loading={checkout.pending === plan.id}
+                disabled={checkout.pending !== null}
+                onClick={() => checkout.start(plan.id, plan.paymentUrl)}
               >
-                {checkoutStatus === 'error' ? t('actions.retry', { ns: 'common' }) : t('plans.subscribePro')}
+                {checkout.failed === plan.id ? t('actions.retry', { ns: 'common' }) : t('plans.subscribePro')}
               </Button>
             </div>
           ))}
         </div>
 
+        <BillingTerms />
       </div>
     </Dialog>
   );

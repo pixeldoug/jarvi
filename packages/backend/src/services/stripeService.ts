@@ -177,7 +177,7 @@ export async function getPublicPrices(
  * signed reference the Payment Links use, so checkout.session.completed links
  * it to the user exactly like a Payment Link purchase.
  */
-export async function createCheckoutSession(params: {
+export interface CheckoutSessionInput {
   userId: string;
   plan: Exclude<BillingPlan, 'lifetime'>;
   clientReferenceId: string;
@@ -186,35 +186,56 @@ export async function createCheckoutSession(params: {
   uiLocale: string | null | undefined;
   successUrl: string;
   cancelUrl: string;
-}): Promise<{ url: string; currency: BillingCurrency }> {
+}
+
+/**
+ * The Stripe Checkout parameters for a user: the same price id and currency
+ * `GET /prices` shows them (resolvePriceId on the stored users.locale).
+ * Pure, so the price/currency rule can be tested without Stripe.
+ */
+export function buildCheckoutSessionParams(
+  params: CheckoutSessionInput,
+  user: Pick<UserWithStripeInfo, 'locale' | 'stripe_customer_id'> | null,
+): { sessionParams: Stripe.Checkout.SessionCreateParams; currency: BillingCurrency } {
+  const { priceId, currency } = resolvePriceId(params.plan, user?.locale);
+  if (!priceId) {
+    throw new Error(`No Stripe price configured for plan "${params.plan}"`);
+  }
+  return {
+    currency,
+    sessionParams: {
+      mode: 'subscription',
+      line_items: [{ price: priceId, quantity: 1 }],
+      // Explicit, so a multi-currency price bills in the user's currency
+      // whatever country Stripe sees. A Payment Link can't do this: it picks
+      // the currency from the buyer's location (a US$ card shown in Brazil
+      // was charged in R$).
+      currency: currency.toLowerCase(),
+      client_reference_id: params.clientReferenceId,
+      locale: stripeLocaleFor(params.uiLocale),
+      success_url: params.successUrl,
+      cancel_url: params.cancelUrl,
+      ...(user?.stripe_customer_id
+        ? { customer: user.stripe_customer_id }
+        : params.customerEmail
+          ? { customer_email: params.customerEmail }
+          : {}),
+      subscription_data: { metadata: { userId: params.userId } },
+      metadata: { userId: params.userId },
+    },
+  };
+}
+
+export async function createCheckoutSession(
+  params: CheckoutSessionInput,
+): Promise<{ url: string; currency: BillingCurrency }> {
   if (!stripe) {
     throw new Error('Stripe is not configured');
   }
 
   const user = await getUserById(params.userId);
-  const { priceId, currency } = resolvePriceId(params.plan, user?.locale);
-  if (!priceId) {
-    throw new Error(`No Stripe price configured for plan "${params.plan}"`);
-  }
-
-  const session = await stripe.checkout.sessions.create({
-    mode: 'subscription',
-    line_items: [{ price: priceId, quantity: 1 }],
-    // Explicit, so a multi-currency price bills in the user's currency
-    // whatever country Stripe sees.
-    currency: currency.toLowerCase(),
-    client_reference_id: params.clientReferenceId,
-    locale: stripeLocaleFor(params.uiLocale),
-    success_url: params.successUrl,
-    cancel_url: params.cancelUrl,
-    ...(user?.stripe_customer_id
-      ? { customer: user.stripe_customer_id }
-      : params.customerEmail
-        ? { customer_email: params.customerEmail }
-        : {}),
-    subscription_data: { metadata: { userId: params.userId } },
-    metadata: { userId: params.userId },
-  });
+  const { sessionParams, currency } = buildCheckoutSessionParams(params, user);
+  const session = await stripe.checkout.sessions.create(sessionParams);
 
   if (!session.url) {
     throw new Error('Stripe did not return a checkout URL');

@@ -9,10 +9,11 @@
  * returns no usable prices, the cards fall back to today's BRL values
  * (R$ 34,90/mês, R$ 298,80/ano) so the paywall never shows empty.
  *
- * The Payment Links: `VITE_STRIPE_PAYMENT_LINK_URL` /
- * `VITE_STRIPE_PAYMENT_LINK_YEARLY_URL`. Their prices carry BRL and USD
- * (Stripe currency options), so the same links serve both; `_USD` variants
- * override them when the dollar prices are separate.
+ * The buttons open a checkout the server creates for that same price
+ * (`useCheckout`). The Payment Links (`VITE_STRIPE_PAYMENT_LINK_URL` /
+ * `VITE_STRIPE_PAYMENT_LINK_YEARLY_URL`, `_USD` variants when the dollar
+ * prices are separate) are only its reserve, and nothing checks that they
+ * sell the price shown here: keep them current (docs/STRIPE_SETUP.md).
  */
 
 import { useMemo } from 'react';
@@ -52,17 +53,15 @@ const PAYMENT_LINKS: Record<string, Record<UpsellPlanId, string>> = {
     monthly: import.meta.env.VITE_STRIPE_PAYMENT_LINK_URL || '',
     annual: import.meta.env.VITE_STRIPE_PAYMENT_LINK_YEARLY_URL || '',
   },
+  // No fallback to the BRL links: a Payment Link picks its currency from the
+  // buyer's location, so a US$ card opened from Brazil was charged in R$
+  // (QA, 2026-12-15). Without a dollar-only link, a failed server checkout
+  // offers a retry instead.
   USD: {
-    monthly: import.meta.env.VITE_STRIPE_PAYMENT_LINK_URL_USD || import.meta.env.VITE_STRIPE_PAYMENT_LINK_URL || '',
-    annual:
-      import.meta.env.VITE_STRIPE_PAYMENT_LINK_YEARLY_URL_USD || import.meta.env.VITE_STRIPE_PAYMENT_LINK_YEARLY_URL || '',
+    monthly: import.meta.env.VITE_STRIPE_PAYMENT_LINK_URL_USD || '',
+    annual: import.meta.env.VITE_STRIPE_PAYMENT_LINK_YEARLY_URL_USD || '',
   },
 };
-
-function hasPaymentLinks(currency: string): boolean {
-  const links = PAYMENT_LINKS[currency];
-  return Boolean(links?.monthly && links?.annual);
-}
 
 const reportedFallbacks = new Set<string>();
 
@@ -94,10 +93,6 @@ function resolvePrices(data: PricesResponse | undefined): ResolvedPrices {
   if (annual.currency.toUpperCase() !== currency || monthly.amount <= 0 || annual.amount <= 0) {
     return fallbackAfterAnswer('monthly and annual prices do not match', data);
   }
-  // BRL links are the historical default; any other currency needs its own.
-  if (currency !== 'BRL' && !hasPaymentLinks(currency)) {
-    return fallbackAfterAnswer(`no Payment Links for ${currency}`, data);
-  }
   return { currency, monthly: monthly.amount, annual: annual.amount };
 }
 
@@ -108,7 +103,7 @@ export interface PlanOption {
   price: string;
   suffix: string | null;
   description: string;
-  /** Stripe Payment Link for this plan in the displayed currency ('' when not configured). */
+  /** Reserve Payment Link for this plan in the displayed currency ('' when not configured). */
   paymentUrl: string;
 }
 

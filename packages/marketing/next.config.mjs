@@ -23,6 +23,9 @@ const nextConfig = {
       { source: '/v2/precos', destination: '/precos', permanent: true },
       { source: '/en/v2', destination: '/en', permanent: true },
       { source: '/en/v2/pricing', destination: '/en/pricing', permanent: true },
+      // The FAQ lives on the pricing page; /faq was a 404 (QA, 2026-12-15).
+      { source: '/faq', destination: '/precos#faq', permanent: false },
+      { source: '/en/faq', destination: '/en/pricing#faq', permanent: false },
     ];
   },
   async rewrites() {

@@ -10,6 +10,11 @@ import {
 } from '../services/stripeService';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
 import { verifyCheckoutReference } from '../services/checkoutReference';
+import {
+  invoiceSubscriptionId,
+  isLinkedSubscription,
+  subscriptionEventApplies,
+} from '../services/subscriptionLinking';
 
 /**
  * Record a Stripe webhook `event.id` so we don't double-apply side-effects when
@@ -84,6 +89,17 @@ class WebhookRetryableError extends Error {
     super(message);
     this.name = 'WebhookRetryableError';
   }
+}
+
+/**
+ * How long after an event a missing user link can still be the
+ * checkout.session.completed race (seconds to minutes in practice). Past
+ * that, retries can't help. Exported for tests.
+ */
+export const LINKING_RACE_WINDOW_SECONDS = 2 * 60 * 60;
+
+export function isLinkingRaceStillPossible(eventCreatedSeconds: number, nowMs = Date.now()): boolean {
+  return nowMs / 1000 - eventCreatedSeconds < LINKING_RACE_WINDOW_SECONDS;
 }
 
 const router = Router();
@@ -187,6 +203,19 @@ router.post('/stripe', async (req: Request, res: Response) => {
 
     res.json({ received: true });
   } catch (error) {
+    if (error instanceof WebhookRetryableError && !isLinkingRaceStillPossible(event.created)) {
+      // Hours after the event, no linking event is on its way: this customer
+      // has no Jarvi account (deleted, or bought without one). Retrying for
+      // 3 days changes nothing and floods the logs, so acknowledge it, keep
+      // the marker, and leave a line someone can act on in Stripe.
+      console.error(
+        `🚫 Stripe ${event.type} (id=${event.id}) for a customer no Jarvi account is linked to, ` +
+          `${Math.round((Date.now() / 1000 - event.created) / 3600)} h old: not retried. ${error.message}`
+      );
+      res.json({ received: true, unlinked: true });
+      return;
+    }
+
     // On failure, drop the idempotency marker so Stripe's retry will actually re-run.
     await forgetWebhookEvent(event.id);
 
@@ -341,6 +370,16 @@ async function handleSubscriptionUpserted(
     );
   }
 
+  // An attempt that was not paid (declined card, boleto left unpaid) must not
+  // replace the subscription the user has, nor end the app trial.
+  const linkedSubscriptionId = (await getUserById(user.id))?.stripe_subscription_id;
+  if (!subscriptionEventApplies(linkedSubscriptionId, subscription)) {
+    console.log(
+      `↪️ Subscription ${subscription.id} (status=${subscription.status}) is not the one linked to ${user.email}: ignored`
+    );
+    return;
+  }
+
   const trialEndsAt = subscription.trial_end
     ? new Date(subscription.trial_end * 1000)
     : undefined;
@@ -430,6 +469,13 @@ async function handlePaymentFailed(invoice: Stripe.Invoice): Promise<void> {
     return;
   }
 
+  // A failed payment of another attempt says nothing about the subscription the user has.
+  const linkedSubscriptionId = (await getUserById(user.id))?.stripe_subscription_id;
+  if (!isLinkedSubscription(linkedSubscriptionId, invoiceSubscriptionId(invoice))) {
+    console.log(`↪️ invoice.payment_failed for another subscription of ${user.email}: ignored`);
+    return;
+  }
+
   console.log(`❌ Payment failed for user ${user.email}`);
 
   // Update subscription status to past_due
@@ -455,6 +501,13 @@ async function handleSubscriptionDeleted(subscription: Stripe.Subscription): Pro
   if (!user) {
     // User was likely deleted before this event arrived — nothing to do.
     console.log(`ℹ️ customer.subscription.deleted for ${customerId}: user not found (already deleted?), skipping.`);
+    return;
+  }
+
+  // Only the subscription the row holds: an older one ending must not cancel a live one.
+  const linkedSubscriptionId = (await getUserById(user.id))?.stripe_subscription_id;
+  if (linkedSubscriptionId && !isLinkedSubscription(linkedSubscriptionId, subscription.id)) {
+    console.log(`↪️ customer.subscription.deleted for another subscription of ${user.email}: ignored`);
     return;
   }
 

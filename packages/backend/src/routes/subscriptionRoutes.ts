@@ -8,8 +8,10 @@ import {
   createPortalSession,
   createCheckoutSession,
   getPublicPrices,
+  getUserById,
 } from '../services/stripeService';
 import { createCheckoutReference } from '../services/checkoutReference';
+import { hasLiveSubscription, resolveReturnUrl } from '../services/checkoutReturn';
 import { FREE_LIMITS, USAGE_KINDS, getUsage, getUserPlan, usageResetsAt } from '../services/planService';
 import { getUserLocale } from '../i18n/userLocale';
 import { isPlaceholderWhatsappEmail } from '../controllers/authController';
@@ -55,35 +57,14 @@ router.get('/prices', authenticateToken, async (req: Request, res: Response) => 
   }
 });
 
-const appOrigin = (): string => {
-  try {
-    return new URL(process.env.APP_URL || 'http://localhost:3000').origin;
-  } catch {
-    return 'http://localhost:3000';
-  }
-};
-
-/** A client-sent redirect URL, only when it points back to the app. */
-const safeAppUrl = (value: unknown, fallbackPath: string): string => {
-  const origin = appOrigin();
-  if (typeof value === 'string') {
-    try {
-      const url = new URL(value, origin);
-      const isLocalDev =
-        process.env.NODE_ENV !== 'production' && ['localhost', '127.0.0.1'].includes(url.hostname);
-      if (url.origin === origin || isLocalDev) return url.toString();
-    } catch {
-      // fall through to the default
-    }
-  }
-  return new URL(fallbackPath, origin).toString();
-};
-
 /**
  * POST /api/subscriptions/checkout  { plan: 'monthly'|'annual', successUrl?, cancelUrl? }
- * Stripe Checkout in the user's billing currency (USD for en-US when
- * configured) and language. Returns { url, currency }. Alternative to the
- * static Payment Links, which are fixed to one currency.
+ * Stripe Checkout for the price `GET /prices` shows this user: same price id,
+ * same currency (USD for en-US when configured), in their language. This is
+ * what the app's Subscribe buttons open, so the price shown and the price
+ * charged can't differ. Returns { url, currency, returnOrigin }: the web uses
+ * `url` only when `returnOrigin` is its own address.
+ * 409 ALREADY_SUBSCRIBED when the user has a subscription running or owed.
  */
 router.post('/checkout', authenticateToken, async (req: Request, res: Response) => {
   const user = req.user;
@@ -97,16 +78,29 @@ router.post('/checkout', authenticateToken, async (req: Request, res: Response) 
     return;
   }
   try {
+    // A second checkout would start a second subscription, billed in parallel.
+    if (hasLiveSubscription(await getUserById(user.id))) {
+      sendError(res, req, 409, 'ALREADY_SUBSCRIBED', 'errors.subscription.alreadySubscribed');
+      return;
+    }
+    const successUrl = resolveReturnUrl(req.body?.successUrl, '/?checkout=success');
+    const cancelUrl = resolveReturnUrl(req.body?.cancelUrl, '/?checkout=cancel');
+    if (!successUrl || !cancelUrl) {
+      // Nowhere of ours to send the buyer back to: don't take the payment.
+      console.error('[checkout] No return address: the request named none of our front ends and APP_URL is not set');
+      sendError(res, req, 500, 'CHECKOUT_FAILED', 'errors.subscription.checkoutFailed');
+      return;
+    }
     const result = await createCheckoutSession({
       userId: user.id,
       plan,
       clientReferenceId: createCheckoutReference(user.id),
       customerEmail: user.email && !isPlaceholderWhatsappEmail(user.email) ? user.email : undefined,
       uiLocale: req.locale,
-      successUrl: safeAppUrl(req.body?.successUrl, '/?checkout=success'),
-      cancelUrl: safeAppUrl(req.body?.cancelUrl, '/?checkout=cancel'),
+      successUrl,
+      cancelUrl,
     });
-    res.json(result);
+    res.json({ ...result, returnOrigin: new URL(successUrl).origin });
   } catch (error) {
     console.error('Create checkout session error:', error);
     sendError(res, req, 500, 'CHECKOUT_FAILED', 'errors.subscription.checkoutFailed', undefined, {
@@ -278,7 +272,13 @@ router.post('/portal', authenticateToken, async (req: Request, res: Response) =>
       return;
     }
 
-    const returnUrl = (req.body.returnUrl as string) || process.env.APP_URL || 'http://localhost:3000';
+    // Back to one of our own front ends, as in checkout.
+    const returnUrl = resolveReturnUrl(req.body?.returnUrl, '/');
+    if (!returnUrl) {
+      console.error('[portal] No return address: the request named none of our front ends and APP_URL is not set');
+      sendError(res, req, 500, 'PORTAL_FAILED', 'errors.subscription.portalFailed');
+      return;
+    }
     const { url } = await createPortalSession(user.id, returnUrl, req.locale);
 
     res.json({ url });

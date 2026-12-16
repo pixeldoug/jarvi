@@ -17,18 +17,26 @@
     "yourPlan": "Your Plan",
     "nextBilling": "Your next charge is on {{date}}.",
     "managePlan": "Manage Plan",
+    "loadFailed": "We couldn't load your plan.",
     "upgradeTitle": "Switch to the Pro plan",
     "status": {
       "free": "Free",
       "trialEnds": "Your free trial ends on {{date}}.",
       "pastDue": "Payment past due",
       "pastDueDescription": "Update your payment method.",
+      "paymentPending": "A payment is awaiting confirmation. Pro turns on as soon as it is confirmed.",
       "canceled": "Canceled",
       "canceledDescription": "Your plan was canceled.",
       "proTrial": "Pro (free trial)",
       "proTrialEnds": "Your Pro trial ends on {{date}}. After that, you stay on Free."
     },
-    "limitsReset": "This month's limits reset on {{date}}."
+    "limitsReset": "This month's limits reset on {{date}}.",
+    "checkoutSuccess": "Payment confirmed. Your Pro plan is active.",
+    "checkoutPending": "Payment is being processed. Pro turns on as soon as it is confirmed; a boleto can take up to 3 business days."
+  },
+  "billingTerms": {
+    "renewal": "Your subscription renews automatically every month or year, depending on the plan, until you cancel. You can cancel in Billing > Manage Plan.",
+    "legal": "By subscribing, you agree to the <terms>Terms of Use</terms> and the <privacy>Privacy Policy</privacy>."
   },
   "paymentForm": {
     "trialIntro": "You're on your free trial.",

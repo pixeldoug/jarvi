@@ -13,18 +13,26 @@ const navIconSize = { tasks: 24.569, notes: 19.962, apps: 24.569, search: 24.569
 
 const chats = ['chat1', 'chat2', 'chat3', 'chat4'] as const;
 
-/** Connected apps, in the order their pills fly out. */
+/**
+ * Connected apps, in the order their pills fly out. Only what the app really
+ * connects today: Gmail and Google Calendar show "Em breve" in the app's Apps
+ * page, so here they sit under "Disponíveis" as coming soon, with no pill
+ * (QA, 2026-12-15). Move them back (and their pills, Figma 391:20047) once
+ * the app ships them.
+ */
 const connected = [
   { id: 'whatsapp', icon: 'whatsapp', width: 44.052, height: 44.052 },
+  { id: 'chatgpt', icon: 'chatgpt', width: 41.844, height: 41.844 },
+] as const;
+
+/** Coming soon in the app: listed without a pill and without the pulse. */
+const comingSoon = [
   { id: 'gmail', icon: 'gmail', width: 42.825, height: 32.632 },
   { id: 'calendar', icon: 'google-calendar', width: 41.957, height: 41.954 },
-  { id: 'chatgpt', icon: 'chatgpt', width: 41.844, height: 41.844 },
 ] as const;
 
 const pills = [
   { id: 'whatsapp', icon: 'pill-microphone', width: 30.094, height: 43.169 },
-  { id: 'gmail', icon: 'pill-envelope', width: 37.96, height: 29.2 },
-  { id: 'calendar', icon: 'pill-calendar', width: 35.04, height: 37.96 },
   { id: 'chatgpt', icon: 'pill-chatgpt', width: 41.844, height: 41.844 },
 ] as const;
 
@@ -152,6 +160,21 @@ export function AppsSlideArt({ playing }: { playing: boolean }) {
             <div className={styles.section}>
               <p className={styles.sectionTitle}>{t('available')}</p>
               <div className={styles.appList}>
+                {comingSoon.map((app) => (
+                  <div key={app.id} className={styles.app}>
+                    <div className={styles.appMain}>
+                      <span className={styles.tileClip}>
+                        <span className={styles.tile}>
+                          <Icon name={app.icon} width={app.width} height={app.height} />
+                        </span>
+                      </span>
+                      <div className={styles.appText}>
+                        <span className={styles.appName}>{t(`${app.id}.name`)}</span>
+                        <span className={styles.appDetail}>{t(`${app.id}.detail`)}</span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
                 <div className={styles.app}>
                   <div className={styles.appMain}>
                     <span className={styles.tileClip}>

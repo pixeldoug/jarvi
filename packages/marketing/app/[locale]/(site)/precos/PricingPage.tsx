@@ -314,7 +314,7 @@ export default function PricingPage({ initialLoginHref, initialSignupHref }: Pri
           </div>
         </section>
 
-        <section className={styles.faq} aria-labelledby="faq-title">
+        <section id="faq" className={styles.faq} aria-labelledby="faq-title">
           <h2 id="faq-title" className={styles.sectionTitle}>
             {t('pricing.faqTitle')}
           </h2>
