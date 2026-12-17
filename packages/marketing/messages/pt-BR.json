@@ -391,7 +391,7 @@
         "available": "Disponíveis",
         "whatsapp": {
           "name": "Whatsapp",
-          "detail": "Conectado ao número +55 11 99999-0123",
+          "detail": "Conectado ao número +55 11 90000-0000",
           "pill": "Um áudio no WhatsApp vira tarefa"
         },
         "gmail": {
@@ -406,7 +406,7 @@
         },
         "chatgpt": {
           "name": "ChatGPT",
-          "detail": "Conectado a alex.silva@jarvi.com",
+          "detail": "Conectado a alex.silva@example.com",
           "pill": "Uma conversa com ChatGPT vira tarefa"
         },
         "claude": {

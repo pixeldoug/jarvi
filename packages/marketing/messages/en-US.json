@@ -391,7 +391,7 @@
         "available": "Available",
         "whatsapp": {
           "name": "WhatsApp",
-          "detail": "Connected to +55 11 99999-0123",
+          "detail": "Connected to +1 (555) 010-0123",
           "pill": "A voice note on WhatsApp becomes a task"
         },
         "gmail": {
@@ -406,7 +406,7 @@
         },
         "chatgpt": {
           "name": "ChatGPT",
-          "detail": "Connected to alex.silva@jarvi.com",
+          "detail": "Connected to alex.silva@example.com",
           "pill": "A chat with ChatGPT becomes a task"
         },
         "claude": {
