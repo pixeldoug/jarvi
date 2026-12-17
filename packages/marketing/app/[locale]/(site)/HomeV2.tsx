@@ -28,7 +28,7 @@ import { ThemeSlideArt } from './ThemeSlideArt';
 import { APP_URL } from '../../lib/appLinks';
 import { CtaFooter, SiteNav, pageClassName, useAttributedLinks } from './SiteChrome';
 import { APP_STORE_URL } from '../../lib/storeLinks';
-import { PRICES, currencyForLocale, formatMoney } from './precos/pricingData';
+import { PRICES, annualPerMonth, currencyForLocale, formatMoney } from './precos/pricingData';
 
 const A = '/assets/v2';
 
@@ -328,7 +328,7 @@ export default function HomeV2({
                 {/* The per-month figure is the yearly plan's: say what is charged. */}
                 <span className={styles.planPrice}>
                   <span className={styles.planValueRow}>
-                    <span className={styles.planValue}>{money(prices.annualPerMonth)}</span>
+                    <span className={styles.planValue}>{money(annualPerMonth(prices))}</span>
                     <span className={styles.planPeriod}>{t('plans.perMonth')}</span>
                   </span>
                   <span className={styles.planNote}>

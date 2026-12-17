@@ -13,6 +13,8 @@ import {
   FREE_FEATURES,
   PRO_FEATURES,
   PRICES,
+  annualPerMonth,
+  annualSaving,
   currencyForLocale,
   formatMoney,
   type Billing,
@@ -103,10 +105,11 @@ export default function PricingPage({ initialLoginHref, initialSignupHref }: Pri
   const [currency, setCurrency] = useState<Currency>(() => currencyForLocale(locale));
   const prices = PRICES[currency];
   const money = (amount: number) => formatMoney(amount, currency, locale);
+  const saving = annualSaving(prices, locale);
   const pro =
     billing === 'annual'
       ? {
-          perMonth: money(prices.annualPerMonth),
+          perMonth: money(annualPerMonth(prices)),
           note: t('pricing.billedYearly', { amount: money(prices.annual) }),
         }
       : { perMonth: money(prices.monthly), note: t('pricing.billedMonthly') };
@@ -151,7 +154,7 @@ export default function PricingPage({ initialLoginHref, initialSignupHref }: Pri
               onClick={() => setBilling('annual')}
             >
               {t('pricing.annual')}
-              <span className={styles.billingSaving}>{prices.annualDiscount}</span>
+              {saving && <span className={styles.billingSaving}>{saving}</span>}
             </button>
             <button
               type="button"

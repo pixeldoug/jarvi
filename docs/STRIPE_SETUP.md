@@ -124,7 +124,7 @@ Os Payment Links de `VITE_STRIPE_PAYMENT_LINK_*` (app web) são a **reserva**: o
 1. Stripe: criar o preço novo (com real e dólar) e um Payment Link novo para cada plano.
 2. Railway: pôr o id novo **primeiro** em `STRIPE_PRICE_ID`, `STRIPE_PRICE_ID_ANNUAL` e nas variáveis `_USD`, mantendo os antigos depois da vírgula. A partir daqui o app já mostra e cobra o preço novo.
 3. Vercel (app web): trocar `VITE_STRIPE_PAYMENT_LINK_URL` e `VITE_STRIPE_PAYMENT_LINK_YEARLY_URL` (e as variantes `_USD`, se existirem) e **fazer Redeploy** (variáveis `VITE_` entram no build).
-4. Código: `FALLBACK_PRICES` em `packages/web/src/components/features/subscription/usePlanOptions.ts` e `PRICES` em `packages/marketing/app/[locale]/(site)/precos/pricingData.ts` (`annualPerMonth`, `annualDiscount` e `dailyUnder` são digitados à mão: refazer a conta).
+4. Código: `FALLBACK_PRICES` em `packages/web/src/components/features/subscription/usePlanOptions.ts` e `PRICES` em `packages/marketing/app/[locale]/(site)/precos/pricingData.ts`. O preço anual por mês e o desconto do anual ("−29%") saem da conta mensal × 12 contra anual, com a mesma regra no site e no app (`annualSavingsPercent`); só `dailyUnder` ("menos de R$ 1 por dia") é digitado à mão: refazer a conta.
 5. Stripe: desativar os Payment Links antigos e conferir a descrição do produto (ela aparece no checkout de todos os planos).
 6. Conferir com uma conta Grátis: o valor em Configurações → Pagamentos e o valor na página do Stripe ao clicar em "Assinar".
 

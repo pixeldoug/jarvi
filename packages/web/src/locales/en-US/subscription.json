@@ -8,7 +8,7 @@
     "proFallback": "Pro",
     "perMonth": "/mo",
     "monthlyDescription": "Billed every month.",
-    "annualSave": "Save {{percent}}%",
+    "annualSave": "−{{percent}}",
     "annualEquivalent": "Billed {{price}} per year.",
     "subscribe": "Subscribe",
     "subscribePro": "Subscribe to Pro"
