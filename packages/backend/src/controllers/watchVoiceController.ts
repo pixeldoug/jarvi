@@ -159,6 +159,7 @@ export const createTaskFromVoice = async (req: Request, res: Response): Promise<
   try {
     const task = await insertTask(taskId, userId, result.task);
     recordTaskCreated({
+      userId,
       email: req.user?.email ?? '',
       source: 'watch',
       taskId,

@@ -55,12 +55,18 @@ export const onboardingApi = {
     api.post<{ devCode?: string; message?: string }>('/api/onboarding/whatsapp/request', { phone }),
   verifyWhatsAppCode: (phone: string, code: string, context: 'login' | 'onboarding') =>
     api.post<AuthSession>('/api/onboarding/whatsapp/verify', { phone, code, context }),
-  recordStep: (step: string) => api.post<unknown>('/api/onboarding/step', { step }),
+  recordStep: (step: string, action: 'started' | 'completed' | 'skipped' = 'completed') =>
+    api.post<unknown>('/api/onboarding/step', {
+      step,
+      action,
+      actionId: `step-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    }),
   complete: (payload: OnboardingCompletePayload) =>
     api.post<OnboardingCompleteResponse>('/api/onboarding/complete', payload),
 };
 
 export interface OnboardingCompletePayload {
+  skippedSteps: string[];
   name: string;
   trackingMethods: string[];
   painPoints: string[];

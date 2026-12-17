@@ -46,20 +46,19 @@ Login: `/login` é email + senha (e Google); `/login/whatsapp` é o login por Wh
 Quem está logado **sem** onboarding concluído é mandado para `/criar-conta`.  
 Quem **já concluiu** e ainda tem o seed do chat (ou já consumiu nesta sessão) e abre `/criar-conta` vai para a home.
 
-**Entrevista (não tem voltar):**
+**Entrevista**
 
-| Etapa | Pergunta | Obrigatório? |
-|-------|----------|--------------|
-| WhatsApp | Número + código | Só se a conta ainda não tem WhatsApp / não veio de e-mail ou Google |
-| Nome | “Como você prefere ser chamado?” | Sim — vazio ou “Você” não vale |
-| Hábitos | chips (inclui “Outros”) | Sim — pelo menos 1; “Outros” exige texto |
-| Dores | checklist (inclui “Outros”) | Sim — pelo menos 1; “Outros” exige texto |
-| Jarvi ideal | textarea | Não |
-| Primeiras tarefas | composer + “Precisa de ideias?” | Sim — pelo menos 1 título |
+Após a autenticação, as cinco etapas oferecem **Pular** abaixo da ação principal. Pular descarta a resposta da etapa atual e mantém as anteriores. Na web, a entrevista avança sem botão de voltar.
 
-O composer está em modo ideia: **sem data/hora na UI**. O backend grava os títulos como vieram (máx. 16; capitaliza o título). Extração por IA só roda se a lista estruturada vier vazia.
+| Etapa | Ao usar a ação principal | Ao pular |
+| --- | --- | --- |
+| Nome | Informe um nome diferente de “Você”. | Preserva o nome da conta. |
+| Hábitos | Escolha ao menos uma opção. “Outros” exige texto. | Ignora a seleção e o texto de “Outros”. |
+| Dores | Escolha ao menos uma opção. “Outros” exige texto. | Ignora a seleção e o texto de “Outros”. |
+| Jarvi ideal | Aceita uma resposta em branco. | Descarta o texto digitado. |
+| Primeiras tarefas | “Criar minhas tarefas” inclui a linha atual mesmo sem Enter. É preciso ao menos um título. | Conclui sem criar tarefas. |
 
-Depois: **Preparando tudo para você…** → home com chat aberto (boas-vindas + card da tarefa + pergunta/choices) e seção **Sem data** aberta.
+Enter abre uma nova linha. Teste também “Precisa de ideias?” e títulos repetidos. O limite da API é de 16 tarefas. Com tarefas, a home abre o chat com as boas-vindas e a seção **Sem data**. Sem tarefas, a home abre sem o chat de onboarding. Pular tudo não deve criar um perfil de memória nem alterar o nome.
 
 ---
 

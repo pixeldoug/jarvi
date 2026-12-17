@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -15,11 +15,12 @@ import {
   PAIN_POINT_OPTIONS,
   PLACEHOLDER_NAME,
   TRACKING_METHOD_OPTIONS,
-  buildMemorySeed,
+  completionPayload,
   buildOnboardingChat,
   createDraftTask,
-  serializeDraftTasks,
+  skipAnswer,
   stepError,
+  type InterviewStep,
   type OnboardingAnswers,
 } from '@/features/onboarding/onboarding';
 import { OptionList } from '@/features/onboarding/option-list';
@@ -41,7 +42,7 @@ export default function OnboardingScreen() {
   const initialName = user.preferred_name || user.name;
   const [stepIndex, setStepIndex] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [submitting, setSubmitting] = useState<'tasks' | 'empty' | null>(null);
   const [answers, setAnswers] = useState<OnboardingAnswers>({
     name: initialName && initialName !== PLACEHOLDER_NAME && !initialName.includes('@') ? initialName : '',
     trackingMethods: [],
@@ -51,6 +52,14 @@ export default function OnboardingScreen() {
     idealOutcomeText: '',
     tasks: [createDraftTask()],
   });
+
+  const [skippedSteps, setSkippedSteps] = useState<InterviewStep[]>([]);
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    void onboardingApi.recordStep('name', 'started').catch(() => undefined);
+  }, []);
 
   const step = INTERVIEW_STEPS[stepIndex]!;
   const isLast = stepIndex === INTERVIEW_STEPS.length - 1;
@@ -65,48 +74,45 @@ export default function OnboardingScreen() {
     set({ [field]: next, ...(next.includes('other') ? {} : { [otherField]: '' }) });
   };
 
-  const complete = async () => {
-    setSubmitting(true);
-    const tasks = answers.tasks.filter((task) => task.title.trim());
+  const complete = async (finalAnswers: OnboardingAnswers, finalSkips: InterviewStep[]) => {
+    const payload = completionPayload(finalAnswers, finalSkips);
+    setSubmitting(payload.firstTasks.length ? 'tasks' : 'empty');
     try {
-      const response = await onboardingApi.complete({
-        name: answers.name.trim(),
-        trackingMethods: answers.trackingMethods,
-        painPoints: answers.painPoints,
-        trackingMethodsOther: answers.trackingMethodsOther.trim(),
-        painPointsOther: answers.painPointsOther.trim(),
-        idealOutcomeText: answers.idealOutcomeText.trim(),
-        firstTasksText: serializeDraftTasks(tasks),
-        firstTasks: tasks.map((task) => ({ title: task.title.trim(), dueDate: task.dueDate, time: task.time })),
-        memorySeedText: buildMemorySeed(answers),
-      });
-      const firstName = answers.name.trim().split(/\s+/)[0] || response.firstName?.trim() || undefined;
+      const response = await onboardingApi.complete(payload);
+      const firstName = payload.name.split(/\s+/)[0] || response.firstName?.trim() || undefined;
       setPendingChatSeed(buildOnboardingChat(response, firstName));
       await queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
       // Flips the root guard to the signed-in stack.
       updateUser({
         onboardingCompletedAt: response.onboardingCompletedAt ?? new Date().toISOString(),
-        name: answers.name.trim(),
-        preferred_name: answers.name.trim(),
+        ...(payload.name && { name: payload.name, preferred_name: payload.name }),
       });
     } catch (err) {
       setError(errorMessage(err, t('errors.completeFailed')));
-      setSubmitting(false);
+      setSubmitting(null);
     }
   };
 
-  const next = () => {
-    const invalid = stepError(step, answers);
+  const next = (skip = false) => {
+    if (submitting) return;
+    const invalid = skip ? null : stepError(step, answers);
     if (invalid) {
       setError(invalid);
       return;
     }
+    setError(null);
+    const patch = skip ? skipAnswer(step) : {};
+    // Back can change the outcome. An empty optional answer is not a skip.
+    const skips = skippedSteps.filter((previous) => INTERVIEW_STEPS.indexOf(previous) < stepIndex);
+    if (skip) skips.push(step);
     if (isLast) {
-      void complete();
+      void complete({ ...answers, ...patch }, skips);
       return;
     }
     // `first_tasks` is recorded by /onboarding/complete.
-    void onboardingApi.recordStep(step).catch(() => undefined);
+    if (skip) set(patch);
+    setSkippedSteps(skips);
+    void onboardingApi.recordStep(step, skip ? 'skipped' : 'completed').catch(() => undefined);
     setStepIndex((index) => index + 1);
   };
 
@@ -117,9 +123,11 @@ export default function OnboardingScreen() {
         <Text variant="heading-sm" align="center">
           {t('preparing.title')}
         </Text>
-        <Text variant="body-md" color="contentSecondary" align="center">
-          {t('preparing.body')}
-        </Text>
+        {submitting === 'tasks' ? (
+          <Text variant="body-md" color="contentSecondary" align="center">
+            {t('preparing.body')}
+          </Text>
+        ) : null}
       </Screen>
     );
   }
@@ -137,7 +145,8 @@ export default function OnboardingScreen() {
               </Text>
             </View>
           ) : null}
-          <Button label={isLast ? t('interview.createTasks') : t('common:actions.continue')} onPress={next} loading={submitting} />
+          <Button label={isLast ? t('interview.createTasks') : t('common:actions.continue')} onPress={() => next()} />
+          <Button label={t('interview.skip')} variant="ghost" onPress={() => next(true)} />
           {stepIndex > 0 ? (
             <Button label={t('common:actions.back')} variant="ghost" onPress={() => setStepIndex((index) => index - 1)} />
           ) : (
@@ -166,7 +175,7 @@ export default function OnboardingScreen() {
           autoCapitalize="words"
           textContentType="givenName"
           returnKeyType="next"
-          onSubmitEditing={next}
+          onSubmitEditing={() => next()}
           accessibilityLabel={t('interview.nameLabel')}
         />
       ) : null}

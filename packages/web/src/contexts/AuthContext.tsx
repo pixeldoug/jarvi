@@ -3,6 +3,7 @@ import { usePostHog } from 'posthog-js/react';
 import { trackRegistrationCompleted } from '../lib/openaiPixel';
 import { shouldEmitProductAnalytics, shouldTrackProductUser } from '../lib/productAnalytics';
 import { getFbCookies } from '../lib/metaPixel';
+import { clearOnboardingChatSeed } from '../lib/onboardingChatSeed';
 import { readOpenAiAdsContext } from '../lib/attribution';
 import { isLocale } from '@jarvi/shared';
 import { applyLocale, getCurrentLocale, i18n } from '../i18n';
@@ -112,6 +113,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       setToken(existingToken);
       fetchUserProfile(existingToken);
     } else {
+      clearOnboardingChatSeed();
       setIsLoading(false);
     }
   }, []);
@@ -130,7 +132,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         setUser(userData);
 
         if (posthog && shouldTrackProductUser(userData.email)) {
-          posthog.identify(userData.email, {
+          posthog.identify(userData.id, {
             email: userData.email,
             name: userData.name,
             user_id: userData.id,
@@ -140,6 +142,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       } else {
         // Token is invalid, remove it
         localStorage.removeItem('jarvi_token');
+        clearOnboardingChatSeed();
         setToken(null);
       }
     } catch (error) {
@@ -180,7 +183,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       localStorage.setItem('jarvi_token', data.token);
 
       if (posthog && shouldTrackProductUser(data.user.email)) {
-        posthog.identify(data.user.email, {
+        posthog.identify(data.user.id, {
           email: data.user.email,
           name: data.user.name,
           user_id: data.user.id,
@@ -206,15 +209,12 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       const fb = getFbCookies();
       const openai = readOpenAiAdsContext();
       // Language for a new account (docs/decisions/0005-i18n.md).
-      const body: Record<string, unknown> = { idToken, locale: getCurrentLocale() };
+      const body: Record<string, unknown> = { idToken, locale: getCurrentLocale(), ...openai };
       if (onboarding) body.onboarding = onboarding;
       const fbc = meta?.fbc || fb.fbc;
       const fbp = meta?.fbp || fb.fbp;
       if (fbc) body.fbc = fbc;
       if (fbp) body.fbp = fbp;
-      if (openai.oppref) body.oppref = openai.oppref;
-      if (openai.obref) body.obref = openai.obref;
-      if (openai.eventSourceUrl) body.eventSourceUrl = openai.eventSourceUrl;
       const response = await fetch(`${API_BASE_URL}/api/auth/google`, {
         method: 'POST',
         headers: {
@@ -234,7 +234,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       localStorage.setItem('jarvi_token', data.token);
 
       if (posthog && shouldTrackProductUser(data.user.email)) {
-        posthog.identify(data.user.email, {
+        posthog.identify(data.user.id, {
           email: data.user.email,
           name: data.user.name,
           user_id: data.user.id,
@@ -280,9 +280,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
           fbc: meta?.fbc || fb.fbc,
           fbp: meta?.fbp || fb.fbp,
           eventId: meta?.eventId,
+          ...openai,
           eventSourceUrl: meta?.eventSourceUrl || openai.eventSourceUrl,
-          oppref: openai.oppref,
-          obref: openai.obref,
         }),
       });
 
@@ -317,9 +316,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const acceptSession = (nextToken: string, nextUser: User) => {
     persistSession(nextToken, nextUser);
     if (!posthog || !shouldTrackProductUser(nextUser.email)) return;
-    const distinctId = nextUser.authProvider === 'whatsapp' ? nextUser.id : nextUser.email;
-    if (!distinctId) return;
-    posthog.identify(distinctId, {
+    posthog.identify(nextUser.id, {
       email: nextUser.email || undefined,
       name: nextUser.name,
       user_id: nextUser.id,
@@ -338,6 +335,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     setUser(null);
     setToken(null);
     localStorage.removeItem('jarvi_token');
+    clearOnboardingChatSeed();
     window.location.href = '/login';
   };
 

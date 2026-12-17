@@ -125,7 +125,7 @@ const getOpenAIClient = (): OpenAI => {
 
 /** Identity and trace attribution for the PostHog AI observability events. */
 export interface AiTelemetryOptions {
-  /** PostHog distinct_id convention across the backend. */
+  /** Used for evaluation exclusions. Authenticated traces use userId. */
   email?: string;
   userId?: string;
   /** Groups several calls of the same flow into a single trace. */
@@ -170,7 +170,7 @@ const buildPosthogParams = (
     },
   };
 
-  if (identity?.email) params.posthogDistinctId = identity.email;
+  if (identity?.userId) params.posthogDistinctId = identity.userId;
   return params;
 };
 

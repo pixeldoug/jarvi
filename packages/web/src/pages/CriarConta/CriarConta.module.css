@@ -188,12 +188,14 @@
   overflow: hidden;
 }
 
-.formSubmit {
+.interviewActions {
+  display: flex;
+  flex-direction: column;
   flex-shrink: 0;
+  gap: var(--sizes-1);
 }
 
-/* The email sign-up is taller than the other steps: on a short window it
-   scrolls inside the panel instead of being cut off. */
+/* Long interview steps and the sign-up form scroll above the pinned actions. */
 .stepContentScroll {
   overflow-y: auto;
 }
@@ -464,10 +466,12 @@
 }
 
 .firstTasksFields {
+  min-height: min-content;
   gap: var(--sizes-6);
 }
 
 .composerShell {
+  min-height: 80px;
   flex: 0 1 auto;
   width: 100%;
   min-width: 0;
@@ -1101,6 +1105,10 @@
 
   .questionBlock h1 {
     font-size: var(--typography-heading-md-font-size);
+  }
+
+  .optionsScrollFrame {
+    flex: none;
   }
 
   .optionsScrollArea,

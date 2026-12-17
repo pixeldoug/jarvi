@@ -1,8 +1,8 @@
 import type { ChatChoiceField, ChatMessageData, ToolCallData } from '../hooks/useChatStream';
 import { i18n } from '../i18n';
 
-export const ONBOARDING_CHAT_STORAGE_KEY = 'jarvi_onboarding_chat';
-export const ONBOARDING_CHAT_CONSUMED_KEY = 'jarvi_onboarding_chat_consumed';
+const ONBOARDING_CHAT_STORAGE_KEY = 'jarvi_onboarding_chat';
+const ONBOARDING_CHAT_CONSUMED_KEY = 'jarvi_onboarding_chat_consumed';
 
 export interface OnboardingCreatedTask {
   id: string;
@@ -28,11 +28,17 @@ function toChoiceField(value: unknown): ChatChoiceField | undefined {
 }
 
 export interface OnboardingChatSeed {
+  userId: string;
   userText: string;
   followUpMessage: string;
   followUp?: OnboardingFollowUpSeed;
   createdTasks: OnboardingCreatedTask[];
   firstName?: string;
+}
+
+export function clearOnboardingChatSeed(): void {
+  sessionStorage.removeItem(ONBOARDING_CHAT_STORAGE_KEY);
+  sessionStorage.removeItem(ONBOARDING_CHAT_CONSUMED_KEY);
 }
 
 export function storeOnboardingChatSeed(seed: OnboardingChatSeed): void {
@@ -51,37 +57,40 @@ function isFollowUpSeed(value: unknown): value is OnboardingFollowUpSeed {
   );
 }
 
-function isValidSeed(value: unknown): value is OnboardingChatSeed {
+function isValidSeed(value: unknown, userId: string): value is OnboardingChatSeed {
   if (!value || typeof value !== 'object') return false;
   const seed = value as OnboardingChatSeed;
+  if (!userId || seed.userId !== userId || !Array.isArray(seed.createdTasks)) return false;
   const hasFollowUpText =
     typeof seed.followUpMessage === 'string' && seed.followUpMessage.trim().length > 0;
   return hasFollowUpText || isFollowUpSeed(seed.followUp);
 }
 
-export function consumeOnboardingChatSeed(locationState?: unknown): OnboardingChatSeed | null {
-  if (sessionStorage.getItem(ONBOARDING_CHAT_CONSUMED_KEY) === '1') return null;
-
+function readStoredSeed(userId: string): OnboardingChatSeed | null {
   const raw = sessionStorage.getItem(ONBOARDING_CHAT_STORAGE_KEY);
-  if (raw) {
-    sessionStorage.removeItem(ONBOARDING_CHAT_STORAGE_KEY);
-    try {
-      const parsed = JSON.parse(raw) as OnboardingChatSeed;
-      if (isValidSeed(parsed)) {
-        sessionStorage.setItem(ONBOARDING_CHAT_CONSUMED_KEY, '1');
-        return parsed;
-      }
-    } catch {
-      // Ignore malformed storage and fall through to navigation state.
-    }
+  if (!raw) return null;
+  try {
+    const seed: unknown = JSON.parse(raw);
+    if (isValidSeed(seed, userId)) return seed;
+  } catch {
+    // Drop corrupt, legacy or other-account data. Rebuild from the authenticated API.
   }
-
-  const fromNav = (locationState as { onboardingChat?: OnboardingChatSeed } | null)?.onboardingChat;
-  if (isValidSeed(fromNav)) {
-    sessionStorage.setItem(ONBOARDING_CHAT_CONSUMED_KEY, '1');
-    return fromNav;
-  }
+  sessionStorage.removeItem(ONBOARDING_CHAT_STORAGE_KEY);
   return null;
+}
+
+export function hasOnboardingChatSeedOrConsumed(userId: string): boolean {
+  return !!readStoredSeed(userId) || sessionStorage.getItem(ONBOARDING_CHAT_CONSUMED_KEY) === userId;
+}
+
+export function consumeOnboardingChatSeed(userId: string, locationState?: unknown): OnboardingChatSeed | null {
+  if (sessionStorage.getItem(ONBOARDING_CHAT_CONSUMED_KEY) === userId) return null;
+  const fromNav = (locationState as { onboardingChat?: unknown } | null)?.onboardingChat;
+  const seed = readStoredSeed(userId) ?? fromNav;
+  if (!isValidSeed(seed, userId)) return null;
+  sessionStorage.removeItem(ONBOARDING_CHAT_STORAGE_KEY);
+  sessionStorage.setItem(ONBOARDING_CHAT_CONSUMED_KEY, userId);
+  return seed;
 }
 
 // Texts are resolved when the chat is built (current UI language), never at

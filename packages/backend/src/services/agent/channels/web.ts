@@ -375,6 +375,7 @@ export async function streamChat(
     }
 
     recordAgentTurnUsage({
+      userId,
       email,
       channel: 'web',
       model,

@@ -4,6 +4,7 @@ import { getDatabase, getPool, isPostgreSQL } from '../database';
 import type { SlackNewAccountPayload } from '../services/slackApprovalService';
 import { postNewAccountNotification } from '../services/slackApprovalService';
 import { sendError } from '../i18n/http';
+import { attributionFrom } from '../services/onboardingAttribution';
 import { t, type TranslationKey } from '../i18n';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -58,6 +59,8 @@ interface NormalizedWizardPayload {
 
 interface ExistingOnboardingLeadRow {
   id: string;
+  raw_payload_json: string | null;
+  memory_seed_text: string | null;
 }
 
 const isInterviewAvailability = (value: unknown): value is InterviewAvailability =>
@@ -69,14 +72,17 @@ const getOtherDetails = (value: unknown): Record<string, unknown> => {
 };
 
 /** Catalog key of the first validation problem, or null. */
-const getWizardValidationError = (payload: NormalizedWizardPayload): TranslationKey | null => {
+const getWizardValidationError = (
+  payload: NormalizedWizardPayload,
+  allowPartialInterview = false,
+): TranslationKey | null => {
   const isSimplifiedWebOnboarding =
     payload.flowVersion === 'web-onboarding-v2' || payload.flowVersion === 'web-onboarding-v3';
   if (!payload.name) return 'errors.earlyAccess.nameRequired';
   if (!payload.email) return 'errors.earlyAccess.emailRequired';
   if (!EMAIL_REGEX.test(payload.email)) return 'errors.earlyAccess.invalidEmail';
-  if (payload.trackingMethods.length === 0) return 'errors.earlyAccess.trackingMethodRequired';
-  if (payload.painPoints.length === 0) return 'errors.earlyAccess.painPointRequired';
+  if (!allowPartialInterview && payload.trackingMethods.length === 0) return 'errors.earlyAccess.trackingMethodRequired';
+  if (!allowPartialInterview && payload.painPoints.length === 0) return 'errors.earlyAccess.painPointRequired';
   if (!isSimplifiedWebOnboarding && payload.desiredCapabilities.length === 0) {
     return 'errors.earlyAccess.expectationRequired';
   }
@@ -415,6 +421,65 @@ export const notifyNewAccountCreated = async (
   }
 };
 
+// A partial interview must not replace unrelated marketing answers, contact
+// preferences or an existing free-form memory with a shorter client seed.
+function partialInterviewUpdate(
+  existing: ExistingOnboardingLeadRow,
+  answers: NormalizedWizardPayload,
+  incoming: Record<string, unknown>,
+  preserve: ReadonlySet<string>,
+  now: string,
+) {
+  const changes: Record<string, unknown> = { updated_at: now };
+  let raw: Record<string, unknown> | null = {};
+  if (existing.raw_payload_json) {
+    try {
+      const parsed = JSON.parse(existing.raw_payload_json);
+      raw = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+    } catch {
+      raw = null; // Preserve an unreadable legacy payload.
+    }
+  }
+  const merged = { ...raw };
+  const other = { ...getOtherDetails(merged.otherDetails) };
+  if (!preserve.has('name')) {
+    changes.name = answers.name;
+    merged.name = answers.name;
+  }
+  if (!preserve.has('tracking')) {
+    changes.tracking_methods_json = JSON.stringify(answers.trackingMethods);
+    changes.tracking_methods_other = answers.trackingMethodsOther || null;
+    merged.trackingMethods = answers.trackingMethods;
+    other.trackingMethods = answers.trackingMethodsOther || undefined;
+  }
+  if (!preserve.has('pain')) {
+    changes.pain_points_json = JSON.stringify(answers.painPoints);
+    changes.pain_points_other = answers.painPointsOther || null;
+    merged.painPoints = answers.painPoints;
+    other.painPoints = answers.painPointsOther || undefined;
+  }
+  if (!preserve.has('open')) {
+    changes.ideal_outcome_text = answers.idealOutcomeText;
+    merged.idealOutcomeText = answers.idealOutcomeText;
+  }
+  if (!existing.memory_seed_text?.trim()) {
+    changes.memory_seed_text = answers.memorySeedText;
+    merged.memorySeedText = answers.memorySeedText;
+  }
+  if (raw) {
+    merged.otherDetails = other;
+    Object.assign(merged, attributionFrom(incoming));
+    changes.raw_payload_json = JSON.stringify(merged);
+  }
+
+  // Keys are fixed above. Only values are supplied by the user.
+  const pg = isPostgreSQL();
+  const bind = (n: number) => pg ? '$' + n : '?';
+  const assignments = Object.keys(changes).map((column, i) => column + ' = ' + bind(i + 1));
+  const sql = 'UPDATE onboarding_leads SET ' + assignments.join(', ') + ' WHERE id = ' + bind(assignments.length + 1);
+  return { sql, values: [...Object.values(changes), existing.id] };
+}
+
 /**
  * Persiste (upsert por email) um lead de onboarding a partir do payload do
  * wizard. Reutilizado tanto pela rota pública `/api/early-access` quanto pelo
@@ -426,7 +491,7 @@ export const notifyNewAccountCreated = async (
  */
 export const persistOnboardingLead = async (
   rawPayload: Record<string, unknown>,
-  options?: { emailOverride?: string }
+  options?: { emailOverride?: string; preserveAnswers?: ReadonlySet<string> }
 ): Promise<{
   ok: boolean;
   created: boolean;
@@ -449,7 +514,8 @@ export const persistOnboardingLead = async (
     if (overrideEmail) normalizedPayload.email = overrideEmail;
   }
 
-  const wizardValidationError = getWizardValidationError(normalizedPayload);
+  const preserve = options?.emailOverride ? options.preserveAnswers : undefined;
+  const wizardValidationError = getWizardValidationError(normalizedPayload, Boolean(preserve?.size));
   if (wizardValidationError) {
     return { ok: false, created: false, errorCode: 'VALIDATION', errorKey: wizardValidationError };
   }
@@ -470,11 +536,16 @@ export const persistOnboardingLead = async (
     const client = await pool.connect();
     try {
       const existingLeadResult = await client.query(
-        'SELECT id FROM onboarding_leads WHERE email = $1',
+        'SELECT id, raw_payload_json, memory_seed_text FROM onboarding_leads WHERE email = $1',
         [normalizedPayload.email]
       );
       const existingLead = (existingLeadResult.rows[0] as ExistingOnboardingLeadRow | undefined) || null;
 
+      if (existingLead && preserve?.size) {
+        const patch = partialInterviewUpdate(existingLead, normalizedPayload, rawPayload, preserve, now);
+        await client.query(patch.sql, patch.values);
+        return { ok: true, created: false };
+      }
       if (existingLead) {
         leadId = existingLead.id;
         wasExistingLead = true;
@@ -595,10 +666,15 @@ export const persistOnboardingLead = async (
   } else {
     const db = getDatabase();
     const existingLead = ((await db.get(
-      'SELECT id FROM onboarding_leads WHERE email = ?',
+      'SELECT id, raw_payload_json, memory_seed_text FROM onboarding_leads WHERE email = ?',
       [normalizedPayload.email]
     )) as ExistingOnboardingLeadRow | undefined) || null;
 
+    if (existingLead && preserve?.size) {
+      const patch = partialInterviewUpdate(existingLead, normalizedPayload, rawPayload, preserve, now);
+      await db.run(patch.sql, patch.values);
+      return { ok: true, created: false };
+    }
     if (existingLead) {
       leadId = existingLead.id;
       wasExistingLead = true;

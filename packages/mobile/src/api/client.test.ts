@@ -1,5 +1,6 @@
 import { appEvents } from '@/lib/events';
 import { api, ApiError, setSessionToken } from './client';
+import { onboardingApi } from './endpoints';
 
 function jsonResponse(status: number, body: unknown): Response {
   return { ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(body) } as Response;
@@ -23,6 +24,19 @@ describe('api client', () => {
     globalThis.fetch = fetchMock;
     await expect(api.get('/api/tasks')).resolves.toEqual([{ id: 't1' }]);
     expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer abc');
+  });
+
+  it('assigns a separate action ID to each visit to the same onboarding step', async () => {
+    const fetchMock = jest.fn().mockResolvedValue(jsonResponse(200, { success: true }));
+    globalThis.fetch = fetchMock;
+    await onboardingApi.recordStep('tracking', 'skipped');
+    await onboardingApi.recordStep('tracking', 'skipped');
+    const bodies = fetchMock.mock.calls.map(([, request]) => JSON.parse(request.body));
+    for (const body of bodies) {
+      expect(body).toMatchObject({ step: 'tracking', action: 'skipped', actionId: expect.any(String) });
+      expect(body.actionId).toMatch(/^[a-zA-Z0-9_-]{1,96}$/);
+    }
+    expect(bodies[0].actionId).not.toBe(bodies[1].actionId);
   });
 
   it('signs out when the active session is rejected', async () => {

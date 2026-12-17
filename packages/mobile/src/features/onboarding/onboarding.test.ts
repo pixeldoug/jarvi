@@ -1,7 +1,10 @@
 import { i18n } from '@/i18n';
 import { defaultCountryIso, validateNationalNumber } from '@/lib/phone';
 import {
+  INTERVIEW_STEPS,
   buildMemorySeed,
+  completionPayload,
+  skipAnswer,
   buildOnboardingChat,
   createDraftTask,
   serializeDraftTasks,
@@ -36,7 +39,30 @@ describe('onboarding text in pt-BR (unchanged)', () => {
     );
     expect(
       buildMemorySeed(answers({ name: 'Você', trackingMethods: [], painPoints: [], idealOutcomeText: '' })),
-    ).toBe('Conte um pouco sobre sua rotina para a Jarvi te ajudar melhor.');
+    ).toBe('');
+  });
+
+  it('discards skipped answers and completes without a profile, tasks or chat', () => {
+    let current = answers();
+    for (const step of INTERVIEW_STEPS) current = { ...current, ...skipAnswer(step) };
+    expect(completionPayload(current, INTERVIEW_STEPS)).toEqual({
+      skippedSteps: INTERVIEW_STEPS,
+      name: '', trackingMethods: [], trackingMethodsOther: '', painPoints: [], painPointsOther: '',
+      idealOutcomeText: '', firstTasksText: '', firstTasks: [], memorySeedText: '',
+    });
+    expect(buildOnboardingChat({ taskCount: 0 })).toBeNull();
+  });
+
+  it('includes an answer provided after going back and submits each task once', () => {
+    const current = answers({ ...skipAnswer('name'), ...skipAnswer('tracking') });
+    current.name = 'Beatriz';
+    current.tasks.push(createDraftTask(' renovar CNH '), createDraftTask(' Comprar leite '));
+    const payload = completionPayload(current, ['tracking']);
+    expect(payload.skippedSteps).toEqual(['tracking']);
+    expect(payload.memorySeedText).toContain('Beatriz');
+    expect(payload.memorySeedText).not.toContain('Post-its');
+    expect(payload.firstTasks.map((task) => task.title)).toEqual(['Renovar CNH', 'Comprar leite']);
+    expect(payload.firstTasksText).toBe('Renovar CNH (7 Jan)\nComprar leite');
   });
 
   it('serializes the first tasks with dates', () => {

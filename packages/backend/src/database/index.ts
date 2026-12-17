@@ -74,6 +74,8 @@ const createTables = async (): Promise<void> => {
       whatsapp_promo_dismissed_at ${timestampType.replace('DEFAULT CURRENT_TIMESTAMP', '')},
       avatar_explicitly_removed ${booleanType} DEFAULT FALSE,
       preferred_name TEXT,
+      signup_attribution_json TEXT,
+      onboarding_task_ids_json TEXT,
       onboarding_completed_at ${timestampType.replace('DEFAULT CURRENT_TIMESTAMP', '')},
       onboarding_journey_completed_at ${timestampType.replace('DEFAULT CURRENT_TIMESTAMP', '')},
       daily_summary_enabled ${booleanType} DEFAULT TRUE,
@@ -131,6 +133,12 @@ const createTables = async (): Promise<void> => {
       converted_at ${timestampType.replace('DEFAULT CURRENT_TIMESTAMP', '')},
       created_at ${timestampType},
       updated_at ${timestampType}
+    );`,
+
+    `CREATE TABLE IF NOT EXISTS onboarding_step_actions (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      action_id TEXT NOT NULL,
+      PRIMARY KEY (user_id, action_id)
     );`,
 
     `CREATE TABLE IF NOT EXISTS onboarding_whatsapp_otps (
@@ -1396,6 +1404,9 @@ const runMigrations = async (): Promise<void> => {
         }
       }
 
+      await client.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS signup_attribution_json TEXT');
+      await client.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS onboarding_task_ids_json TEXT');
+
       const openaiAdsUserMigrations = [
         'ALTER TABLE users ADD COLUMN IF NOT EXISTS openai_oppref TEXT',
         'ALTER TABLE users ADD COLUMN IF NOT EXISTS openai_obref TEXT',
@@ -1969,6 +1980,13 @@ const runMigrations = async (): Promise<void> => {
         await db.exec(migration);
       } catch (e) {
         // Column already exists, ignore
+      }
+    }
+
+    const accountColumns = await db.all<{ name: string }[]>('PRAGMA table_info(users)');
+    for (const column of ['signup_attribution_json', 'onboarding_task_ids_json']) {
+      if (!accountColumns.some((row) => row.name === column)) {
+        await db.exec(`ALTER TABLE users ADD COLUMN ${column} TEXT`);
       }
     }
 

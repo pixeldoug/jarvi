@@ -33,7 +33,7 @@ export interface InsertTaskOptions {
   source: InsertedTaskSource;
   /** Notas: the note the task came from (`tasks.source_note_id`). */
   sourceNoteId?: string | null;
-  /** Telemetry distinct_id; read from `users` when omitted. */
+  /** Used to exclude evaluation accounts; read from `users` when omitted. */
   email?: string;
   /**
    * `false` when inserting a batch: the caller emits `task:created` once,
@@ -97,6 +97,7 @@ export async function insertTask(
   }
 
   recordTaskCreated({
+    userId,
     email: options.email ?? (await readUserEmail(userId)),
     source: options.source,
     taskId,

@@ -322,11 +322,11 @@ export async function processOnboardingRescues(now: Date = new Date()): Promise<
     }
 
     await finalizeAttempt(deliveryId, 'sent', body, null);
-    captureServer(user.email, 'onboarding_rescue_sent', {
+    captureServer(user.id, 'onboarding_rescue_sent', {
       attempt: decision.attempt,
       channel: 'whatsapp',
       source: 'backend',
-    });
+    }, user.email);
     stats.sent += 1;
   }
 

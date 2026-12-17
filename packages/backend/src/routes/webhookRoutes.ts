@@ -10,6 +10,7 @@ import {
 } from '../services/stripeService';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
 import { verifyCheckoutReference } from '../services/checkoutReference';
+import { captureServer } from '../services/posthogService';
 
 /**
  * Record a Stripe webhook `event.id` so we don't double-apply side-effects when
@@ -391,28 +392,28 @@ async function handleTrialWillEnd(subscription: Stripe.Subscription): Promise<vo
  * Handle payment_succeeded event
  */
 async function handlePaymentSucceeded(invoice: Stripe.Invoice): Promise<void> {
-  const customerId = invoice.customer as string;
-  const user = await getUserByStripeCustomerId(customerId);
+  const customerId = typeof invoice.customer === 'string' ? invoice.customer : invoice.customer?.id;
+  const subscription = invoice.parent?.subscription_details?.subscription
+    ?? (invoice as Stripe.Invoice & { subscription?: string }).subscription;
+  const subscriptionId = typeof subscription === 'string' ? subscription : subscription?.id;
 
-  if (!user) {
-    // If invoice has a subscription ID it may race checkout.session.completed — retry.
-    // If there is no subscription reference, the user was likely deleted — skip.
-    const hasSubscription = !!(invoice as any).subscription;
-    if (hasSubscription) {
-      throw new WebhookRetryableError(
-        `invoice.payment_succeeded received before customer ${customerId} was linked`
-      );
-    }
-    console.log(`ℹ️ invoice.payment_succeeded for ${customerId}: user not found (already deleted?), skipping.`);
-    return;
+  // Trials, test traffic and one-off invoices cannot grant access or count as conversions.
+  if (!customerId || !subscriptionId || !invoice.livemode || !(invoice.amount_paid > 0)) return;
+  const user = await getUserByStripeCustomerId(customerId);
+  if (!user?.stripe_subscription_id) {
+    throw new WebhookRetryableError(
+      `invoice.payment_succeeded received before customer ${customerId} was linked`
+    );
   }
 
-  console.log(`💰 Payment succeeded for user ${user.email}`);
+  // An invoice proves a past payment. Only the current subscription can
+  // determine today's plan. Never reactivate a canceled or replaced plan.
+  if (user.stripe_subscription_id === subscriptionId) {
+    const status = await syncSubscriptionFromStripe(user.id, subscriptionId);
+    if (!status) throw new WebhookRetryableError('Unable to refresh the linked subscription');
+  }
 
-  // Update subscription status to active
-  await updateUserSubscription(user.id, {
-    subscriptionStatus: 'active',
-  });
+  captureServer(user.id, 'subscription_payment_succeeded', { source: 'backend' }, user.email);
 
   // TODO: Send payment confirmation email
   console.log(`📧 Would send payment confirmation email to ${user.email}`);

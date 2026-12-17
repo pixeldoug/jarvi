@@ -491,6 +491,7 @@ export async function syncSubscriptionFromStripe(
       : null;
 
     await updateUserSubscription(userId, {
+      expectedSubscriptionId: subscriptionId,
       subscriptionStatus: subscription.status,
       trialEndsAt: trialEndsAt ?? undefined,
     });
@@ -543,6 +544,7 @@ export async function updateUserSubscription(
     stripeSubscriptionId?: string;
     subscriptionStatus?: string;
     trialEndsAt?: Date;
+    expectedSubscriptionId?: string;
   }
 ): Promise<void> {
   const updates: string[] = [];
@@ -594,7 +596,12 @@ export async function updateUserSubscription(
 
   values.push(userId);
 
-  const whereClause = isPostgreSQL() ? `WHERE id = $${paramIndex}` : 'WHERE id = ?';
+  let whereClause = isPostgreSQL() ? `WHERE id = $${paramIndex}` : 'WHERE id = ?';
+  // A newer checkout can replace the subscription during the Stripe request.
+  if (data.expectedSubscriptionId) {
+    values.push(data.expectedSubscriptionId);
+    whereClause += isPostgreSQL() ? ` AND stripe_subscription_id = $${paramIndex + 1}` : ' AND stripe_subscription_id = ?';
+  }
   const query = `UPDATE users SET ${updates.join(', ')} ${whereClause}`;
 
   if (isPostgreSQL()) {
@@ -653,6 +660,7 @@ interface UserBasicInfo {
   email: string;
   subscription_status: string;
   stripe_customer_id?: string | null;
+  stripe_subscription_id?: string | null;
   email_verified?: boolean | number | null;
 }
 
@@ -665,7 +673,7 @@ export async function getUserByStripeCustomerId(customerId: string): Promise<Use
     const client = await pool.connect();
     try {
       const result = await client.query(
-        'SELECT id, email, subscription_status FROM users WHERE stripe_customer_id = $1',
+        'SELECT id, email, subscription_status, stripe_subscription_id FROM users WHERE stripe_customer_id = $1',
         [customerId]
       );
       return result.rows[0] || null;
@@ -675,7 +683,7 @@ export async function getUserByStripeCustomerId(customerId: string): Promise<Use
   } else {
     const db = getDatabase();
     const result = await db.get<UserBasicInfo>(
-      'SELECT id, email, subscription_status FROM users WHERE stripe_customer_id = ?',
+      'SELECT id, email, subscription_status, stripe_subscription_id FROM users WHERE stripe_customer_id = ?',
       [customerId]
     );
     return result ?? null;

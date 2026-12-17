@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { v4 as uuidv4 } from 'uuid';
+import { onboardingCompletedAtIso } from '../utils/onboardingTimestamp';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
 import { generateToken } from '../middleware/auth';
 import { sendVerificationCode, sendOnboardingWelcomeTemplate } from '../services/whatsappService';
@@ -19,6 +20,7 @@ import { t } from '../i18n';
 import { composeOnboardingFollowUp, extractOnboardingTasks } from '../services/openaiService';
 import { capitalizeTaskTitle } from '../utils/taskTitle';
 import { WHATSAPP_PLACEHOLDER_NAME, firstNameForMatching } from '../utils/placeholderName';
+import { campaignForAccount, campaignProperties, onboardingAttribution, signupAttributionJson } from '../services/onboardingAttribution';
 import { identifyServer, captureServer } from '../services/posthogService';
 import { allowsAdConversionEvents, clientPlatformProperties } from '../utils/clientPlatform';
 import { getClientIp } from '../services/metaCapiService';
@@ -32,6 +34,7 @@ import { recordTaskCreated } from '../services/taskTelemetry';
 import { normalizeTaskDueDate } from '../services/agent/core/tasks';
 import {
   markOnboardingJourneyComplete,
+  readOnboardingTasks,
   onboardingClosingText,
 } from '../services/agent/core/onboardingJourney';
 import { allowLocalOtpBypass } from '../config/environment';
@@ -65,13 +68,15 @@ interface OnboardingUserRow {
   whatsapp_phone?: string | null;
   whatsapp_verified?: boolean | number | null;
   onboarding_completed_at?: string | Date | null;
+  signup_attribution_json?: string | null;
+  onboarding_task_ids_json?: string | null;
   timezone?: string | null;
 }
 
 const getUserForOnboarding = async (userId: string): Promise<OnboardingUserRow | null> => {
   if (isPostgreSQL()) {
     const result = await getPool().query(
-      `SELECT id, email, name, whatsapp_phone, whatsapp_verified, onboarding_completed_at, timezone
+      `SELECT id, email, name, whatsapp_phone, whatsapp_verified, onboarding_completed_at, onboarding_task_ids_json, signup_attribution_json, timezone
        FROM users WHERE id = $1`,
       [userId]
     );
@@ -79,7 +84,7 @@ const getUserForOnboarding = async (userId: string): Promise<OnboardingUserRow |
   }
 
   const row = await getDatabase().get(
-    `SELECT id, email, name, whatsapp_phone, whatsapp_verified, onboarding_completed_at, timezone
+    `SELECT id, email, name, whatsapp_phone, whatsapp_verified, onboarding_completed_at, onboarding_task_ids_json, signup_attribution_json, timezone
      FROM users WHERE id = ?`,
     [userId]
   );
@@ -93,6 +98,11 @@ const getUserForOnboarding = async (userId: string): Promise<OnboardingUserRow |
 const ONBOARDING_STEPS = ['whatsapp', 'name', 'tracking', 'pain', 'open', 'first_tasks'] as const;
 
 type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
+const stepEvents = {
+  started: 'onboarding_started',
+  completed: 'onboarding_step_completed',
+  skipped: 'onboarding_step_skipped',
+} as const;
 
 const parseOnboardingStep = (value: unknown): OnboardingStep | null => {
   const step = sanitizeString(value, 40).toLowerCase();
@@ -102,25 +112,36 @@ const parseOnboardingStep = (value: unknown): OnboardingStep | null => {
 };
 
 /**
- * Server-side twin of the wizard's `onboarding_step_completed`. The browser
+ * Server-side trail of the authenticated wizard. The browser
  * event almost never arrives — posthog-js is dropped by the in-app WhatsApp and
  * ChatGPT webviews most signups come from — so PostHog had no step trail
  * between `user_registered` and `onboarding_completed`, making every abandoned
  * onboarding look identical.
  */
 const recordOnboardingStep = (
-  email: string,
+  user: Pick<OnboardingUserRow, 'id' | 'email'>,
   step: OnboardingStep,
+  action: keyof typeof stepEvents,
   extra: Record<string, unknown> = {},
 ): void => {
-  captureServer(email, 'onboarding_step_completed', {
+  captureServer(user.id, stepEvents[action], {
     step,
     step_index: ONBOARDING_STEPS.indexOf(step),
     step_count: ONBOARDING_STEPS.length,
     source: 'backend',
     ...extra,
-  });
+  }, user.email);
 };
+
+// An id belongs to one gesture, including any retries of its request.
+// A new click (e.g. after going back) gets its own id, even on the same step.
+async function claimStepAction(userId: string, actionId: string): Promise<boolean> {
+  const sql = `INSERT INTO onboarding_step_actions (user_id, action_id)
+    VALUES ($1, $2) ON CONFLICT (user_id, action_id) DO NOTHING RETURNING action_id`;
+  const params = [userId, actionId];
+  if (isPostgreSQL()) return (await getPool().query(sql, params)).rows.length > 0;
+  return Boolean(await getDatabase().get(sql, params));
+}
 
 export const trackOnboardingStep = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -131,7 +152,17 @@ export const trackOnboardingStep = async (req: Request, res: Response): Promise<
     }
 
     const step = parseOnboardingStep(req.body?.step);
-    if (!step) {
+    const actionId: unknown = req.body?.actionId;
+    // Legacy clients send only { step }. Only the committed /complete request
+    // can report the last step, even when the client retries.
+    const action: unknown = req.body?.action === undefined ? 'completed' : req.body.action;
+    if (
+      !step || step === 'first_tasks' ||
+      (actionId !== undefined && (typeof actionId !== 'string' || !/^[a-zA-Z0-9_-]{1,96}$/.test(actionId))) ||
+      (action !== 'started' && action !== 'completed' && action !== 'skipped') ||
+      (action === 'started' && step !== 'name') ||
+      (action === 'skipped' && step === 'whatsapp')
+    ) {
       sendError(res, req, 400, 'INVALID_STEP', 'errors.onboarding.invalidStep');
       return;
     }
@@ -142,7 +173,15 @@ export const trackOnboardingStep = async (req: Request, res: Response): Promise<
       return;
     }
 
-    recordOnboardingStep(user.email, step, clientPlatformProperties(req.headers['user-agent']));
+    if (actionId !== undefined && !(await claimStepAction(userId, actionId))) {
+      res.json({ success: true });
+      return;
+    }
+
+    recordOnboardingStep(user, step, action, {
+      ...clientPlatformProperties(req.headers['user-agent']),
+      ...campaignProperties(campaignForAccount(user.signup_attribution_json, req.body)),
+    });
     res.json({ success: true });
   } catch (error) {
     console.error('trackOnboardingStep error:', error);
@@ -184,17 +223,11 @@ const parseOnboardingDraftTasks = (value: unknown): OnboardingDraftTask[] => {
 
 const normalizeTaskTitleKey = (title: string): string => title.trim().toLocaleLowerCase('pt-BR');
 
-const toIsoCutoff = (value: string | Date, extraMs = 120_000): string => {
-  const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return new Date().toISOString();
-  return new Date(date.getTime() + extraMs).toISOString();
-};
-
 const mapOnboardingTaskRow = (row: {
   id: string;
   title: string;
   due_date?: string | Date | null;
-  time?: string | null;
+  time?: string | Date | null;
 }): CreatedOnboardingTask => ({
   id: row.id,
   title: row.title,
@@ -202,79 +235,35 @@ const mapOnboardingTaskRow = (row: {
   time: typeof row.time === 'string' && TIME_RE.test(row.time.slice(0, 5)) ? row.time.slice(0, 5) : null,
 });
 
-const completedAtIso = (value: string | Date): string =>
-  value instanceof Date ? value.toISOString() : String(value);
-
-const listActiveOnboardingTasks = async (
-  userId: string,
-  createdBeforeIso?: string,
-): Promise<CreatedOnboardingTask[]> => {
-  if (isPostgreSQL()) {
-    const result = createdBeforeIso
-      ? await getPool().query(
-          `SELECT id, title, due_date, time
-           FROM tasks
-           WHERE user_id = $1
-             AND (completed = FALSE OR completed IS NULL)
-             AND created_at <= $2
-           ORDER BY created_at ASC
-           LIMIT $3`,
-          [userId, createdBeforeIso, ONBOARDING_TASK_CAP],
-        )
-      : await getPool().query(
-          `SELECT id, title, due_date, time
-           FROM tasks
-           WHERE user_id = $1 AND (completed = FALSE OR completed IS NULL)
-           ORDER BY created_at ASC`,
-          [userId],
-        );
-    return (result.rows as Array<{
-      id: string;
-      title: string;
-      due_date?: string | Date | null;
-      time?: string | null;
-    }>).map(mapOnboardingTaskRow);
-  }
-
-  const rows = createdBeforeIso
-    ? await getDatabase().all(
-        `SELECT id, title, due_date, time
-         FROM tasks
-         WHERE user_id = ?
-           AND (completed = 0 OR completed IS NULL)
-           AND created_at <= ?
-         ORDER BY created_at ASC
-         LIMIT ?`,
-        [userId, createdBeforeIso, ONBOARDING_TASK_CAP],
-      )
-    : await getDatabase().all(
-        `SELECT id, title, due_date, time
-         FROM tasks
-         WHERE user_id = ? AND (completed = 0 OR completed IS NULL)
-         ORDER BY created_at ASC`,
-        [userId],
-      );
-  return (
-    (rows as Array<{
-      id: string;
-      title: string;
-      due_date?: string | Date | null;
-      time?: string | null;
-    }>) || []
-  ).map(mapOnboardingTaskRow);
-};
-
 const buildOnboardingCompletePayload = async (params: {
   user: OnboardingUserRow;
   createdTasks: CreatedOnboardingTask[];
   firstTasksText: string;
   completedAt: string | Date;
   alreadyCompleted: boolean;
+  hasCreatedTasks?: boolean;
   aiTelemetry: { email: string; userId: string; traceId: string; locale?: Locale };
 }) => {
   const rawFirstName = params.user.name.trim().split(/\s+/)[0] || params.user.name;
   const preferredName = rawFirstName === WHATSAPP_PLACEHOLDER_NAME ? '' : rawFirstName;
   const whatsappVerified = parseDbBoolean(params.user.whatsapp_verified);
+  const result = {
+    success: true,
+    alreadyCompleted: params.alreadyCompleted,
+    onboardingCompletedAt: onboardingCompletedAtIso(params.completedAt),
+    taskCount: params.createdTasks.length,
+    hasCreatedTasks: params.hasCreatedTasks ?? false,
+    taskTitles: params.createdTasks.map((task) => task.title),
+    createdTasks: params.createdTasks,
+    firstName: preferredName || undefined,
+    d1ReminderScheduled: false,
+  };
+  // An empty interview has no task journey, including when replayed on reload.
+  if (!params.createdTasks.length) {
+    await markOnboardingJourneyComplete(params.user.id, result.onboardingCompletedAt);
+    return result;
+  }
+
   const followUp = await composeOnboardingFollowUp(
     params.createdTasks,
     params.firstTasksText,
@@ -292,20 +281,7 @@ const buildOnboardingCompletePayload = async (params: {
       locale: params.aiTelemetry.locale,
     });
   }
-  const createdTitles = params.createdTasks.map((task) => task.title);
-  return {
-    success: true,
-    alreadyCompleted: params.alreadyCompleted,
-    onboardingCompletedAt:
-      params.completedAt instanceof Date ? params.completedAt.toISOString() : params.completedAt,
-    taskCount: createdTitles.length,
-    taskTitles: createdTitles,
-    createdTasks: params.createdTasks,
-    followUp,
-    followUpMessage: followUp.question,
-    firstName: preferredName || undefined,
-    d1ReminderScheduled: false,
-  };
+  return { ...result, followUp, followUpMessage: followUp.question };
 };
 
 type FinalizeOnboardingResult = {
@@ -346,8 +322,12 @@ const reuseOrPlanInserts = (
   const tasks: CreatedOnboardingTask[] = [];
   const toInsert: CreatedOnboardingTask[] = [];
 
+  const seen = new Set<string>();
   for (const task of plannedTasks) {
-    const reused = existingByTitle.get(normalizeTaskTitleKey(task.title));
+    const key = normalizeTaskTitleKey(task.title);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const reused = existingByTitle.get(key);
     if (reused) {
       tasks.push(reused);
       continue;
@@ -360,7 +340,6 @@ const reuseOrPlanInserts = (
     };
     tasks.push(created);
     toInsert.push(created);
-    existingByTitle.set(normalizeTaskTitleKey(task.title), created);
   }
 
   return { tasks, toInsert };
@@ -384,37 +363,23 @@ const finalizeOnboardingTasks = async (params: {
     try {
       await client.query('BEGIN');
       const locked = await client.query(
-        `SELECT onboarding_completed_at FROM users WHERE id = $1 FOR UPDATE`,
+        `SELECT onboarding_completed_at, onboarding_task_ids_json FROM users WHERE id = $1 FOR UPDATE`,
         [params.userId],
       );
-      const lockedUser = locked.rows[0] as { onboarding_completed_at?: string | Date | null } | undefined;
+      const lockedUser = locked.rows[0] as Pick<OnboardingUserRow, 'onboarding_completed_at' | 'onboarding_task_ids_json'> | undefined;
       if (!lockedUser) {
         await client.query('ROLLBACK');
         throw new Error('User not found');
       }
 
       if (lockedUser.onboarding_completed_at) {
-        const completedAt = completedAtIso(lockedUser.onboarding_completed_at);
-        const existing = await client.query(
-          `SELECT id, title, due_date, time
-           FROM tasks
-           WHERE user_id = $1
-             AND (completed = FALSE OR completed IS NULL)
-             AND created_at <= $2
-           ORDER BY created_at ASC
-           LIMIT $3`,
-          [params.userId, toIsoCutoff(lockedUser.onboarding_completed_at), ONBOARDING_TASK_CAP],
-        );
+        const completedAt = onboardingCompletedAtIso(lockedUser.onboarding_completed_at);
+        const existing = await readOnboardingTasks(params.userId, lockedUser, ONBOARDING_TASK_CAP, client);
         await client.query('COMMIT');
         return {
           claimed: false,
           completedAt,
-          tasks: (existing.rows as Array<{
-            id: string;
-            title: string;
-            due_date?: string | Date | null;
-            time?: string | null;
-          }>).map(mapOnboardingTaskRow),
+          tasks: existing.map(mapOnboardingTaskRow),
           insertedTasks: [],
         };
       }
@@ -444,8 +409,8 @@ const finalizeOnboardingTasks = async (params: {
       }
 
       await client.query(
-        `UPDATE users SET onboarding_completed_at = $1, updated_at = $2 WHERE id = $3`,
-        [params.now, params.now, params.userId],
+        `UPDATE users SET onboarding_completed_at = $1, updated_at = $1, onboarding_task_ids_json = $2 WHERE id = $3`,
+        [params.now, JSON.stringify(tasks.map((task) => task.id)), params.userId],
       );
       await client.query('COMMIT');
       return { claimed: true, completedAt: params.now, tasks, insertedTasks: toInsert };
@@ -466,31 +431,17 @@ const finalizeOnboardingTasks = async (params: {
   await db.exec('BEGIN IMMEDIATE');
   try {
     const lockedUser = (await db.get(
-      `SELECT onboarding_completed_at FROM users WHERE id = ?`,
+      `SELECT onboarding_completed_at, onboarding_task_ids_json FROM users WHERE id = ?`,
       [params.userId],
-    )) as { onboarding_completed_at?: string | Date | null } | undefined;
+    )) as Pick<OnboardingUserRow, 'onboarding_completed_at' | 'onboarding_task_ids_json'> | undefined;
     if (!lockedUser) {
       await db.exec('ROLLBACK');
       throw new Error('User not found');
     }
 
     if (lockedUser.onboarding_completed_at) {
-      const completedAt = completedAtIso(lockedUser.onboarding_completed_at);
-      const existing = ((await db.all(
-        `SELECT id, title, due_date, time
-         FROM tasks
-         WHERE user_id = ?
-           AND (completed = 0 OR completed IS NULL)
-           AND created_at <= ?
-         ORDER BY created_at ASC
-         LIMIT ?`,
-        [params.userId, toIsoCutoff(lockedUser.onboarding_completed_at), ONBOARDING_TASK_CAP],
-      )) || []) as Array<{
-        id: string;
-        title: string;
-        due_date?: string | Date | null;
-        time?: string | null;
-      }>;
+      const completedAt = onboardingCompletedAtIso(lockedUser.onboarding_completed_at);
+      const existing = await readOnboardingTasks(params.userId, lockedUser, ONBOARDING_TASK_CAP);
       await db.exec('COMMIT');
       return {
         claimed: false,
@@ -526,8 +477,8 @@ const finalizeOnboardingTasks = async (params: {
     }
 
     await db.run(
-      `UPDATE users SET onboarding_completed_at = ?, updated_at = ? WHERE id = ?`,
-      [params.now, params.now, params.userId],
+      `UPDATE users SET onboarding_completed_at = ?, updated_at = ?, onboarding_task_ids_json = ? WHERE id = ?`,
+      [params.now, params.now, JSON.stringify(tasks.map((task) => task.id)), params.userId],
     );
     await db.exec('COMMIT');
     return { claimed: true, completedAt: params.now, tasks, insertedTasks: toInsert };
@@ -575,10 +526,7 @@ export const completeOnboarding = async (req: Request, res: Response): Promise<v
     const aiTelemetry = { email: user.email, userId, traceId: uuidv4(), locale: req.locale };
 
     if (user.onboarding_completed_at) {
-      const existingTasks = await listActiveOnboardingTasks(
-        userId,
-        toIsoCutoff(user.onboarding_completed_at),
-      );
+      const existingTasks = (await readOnboardingTasks(userId, user, ONBOARDING_TASK_CAP)).map(mapOnboardingTaskRow);
       const firstTasksText = sanitizeString(req.body?.firstTasksText, 2000)
         || existingTasks.map((task) => task.title).join('\n');
       res.json(
@@ -594,41 +542,42 @@ export const completeOnboarding = async (req: Request, res: Response): Promise<v
       return;
     }
 
-    const displayName = sanitizeString(req.body?.name, 80);
-    const trackingMethods = parseStringArray(req.body?.trackingMethods);
-    const painPoints = parseStringArray(req.body?.painPoints);
-    const trackingMethodsOther = sanitizeString(req.body?.trackingMethodsOther, 500);
-    const painPointsOther = sanitizeString(req.body?.painPointsOther, 500);
-    const idealOutcomeText = sanitizeString(req.body?.idealOutcomeText, 2000);
-    const firstTasksText = sanitizeString(req.body?.firstTasksText, 2000);
+    // Only an explicit skip makes a required answer optional. Older clients
+    // still get the same validation errors for an incomplete request.
+    const requestedSkips = parseStringArray(req.body?.skippedSteps);
+    const skipped = new Set<string>(ONBOARDING_STEPS.filter(
+      (step) => step !== 'whatsapp' && requestedSkips.includes(step),
+    ));
+    const displayName = skipped.has('name') ? '' : sanitizeString(req.body?.name, 80);
+    const trackingMethods = skipped.has('tracking') ? [] : parseStringArray(req.body?.trackingMethods);
+    const painPoints = skipped.has('pain') ? [] : parseStringArray(req.body?.painPoints);
+    const trackingMethodsOther = skipped.has('tracking') ? '' : sanitizeString(req.body?.trackingMethodsOther, 500);
+    const painPointsOther = skipped.has('pain') ? '' : sanitizeString(req.body?.painPointsOther, 500);
+    const idealOutcomeText = skipped.has('open') ? '' : sanitizeString(req.body?.idealOutcomeText, 2000);
+    const firstTasksText = skipped.has('first_tasks') ? '' : sanitizeString(req.body?.firstTasksText, 2000);
     const memorySeedText = sanitizeString(req.body?.memorySeedText, 4000);
-    const draftTasks = parseOnboardingDraftTasks(req.body?.firstTasks);
+    let plannedTasks = skipped.has('first_tasks') ? [] : parseOnboardingDraftTasks(req.body?.firstTasks);
 
-    if (!displayName || displayName === 'Você') {
+    if (!skipped.has('name') && (!displayName || displayName === WHATSAPP_PLACEHOLDER_NAME)) {
       sendError(res, req, 400, 'NAME_REQUIRED', 'errors.onboarding.nameRequired');
       return;
     }
-    if (trackingMethods.length === 0) {
+    if (!skipped.has('tracking') && !trackingMethods.length) {
       sendError(res, req, 400, 'TRACKING_METHOD_REQUIRED', 'errors.onboarding.trackingMethodRequired');
       return;
     }
-    if (painPoints.length === 0) {
+    if (!skipped.has('pain') && !painPoints.length) {
       sendError(res, req, 400, 'PAIN_POINT_REQUIRED', 'errors.onboarding.painPointRequired');
       return;
     }
-    if (!firstTasksText) {
+    if (!skipped.has('first_tasks') && !firstTasksText) {
       sendError(res, req, 400, 'FIRST_TASKS_REQUIRED', 'errors.onboarding.firstTasksRequired');
       return;
     }
 
-    await updateUserName(userId, displayName);
-    user.name = displayName;
-
-    const timezone = user.timezone || (await getUserTimezone(userId));
-    let plannedTasks = draftTasks;
-    if (plannedTasks.length === 0) {
+    if (!plannedTasks.length && firstTasksText) {
       const extracted = await extractOnboardingTasks(firstTasksText, {
-        timezone,
+        timezone: user.timezone || (await getUserTimezone(userId)),
         ...aiTelemetry,
       });
       plannedTasks = extracted.map((task) => ({
@@ -636,58 +585,70 @@ export const completeOnboarding = async (req: Request, res: Response): Promise<v
         dueDate: task.due_date,
         time: task.time,
       }));
-    }
-    if (plannedTasks.length === 0) {
-      sendError(res, req, 400, 'NO_TASKS_FOUND', 'errors.onboarding.noTasksFound');
-      return;
-    }
-
-    const leadPayload: Record<string, unknown> = {
-      flowVersion: 'web-onboarding-v3',
-      source: 'web-onboarding',
-      name: user.name,
-      email: user.email,
-      trackingMethods,
-      painPoints,
-      desiredCapabilities: [],
-      otherDetails: {
-        trackingMethods: trackingMethodsOther || undefined,
-        painPoints: painPointsOther || undefined,
-      },
-      idealOutcomeText,
-      interviewAvailability: 'no',
-      contactValue: '',
-      contactType: null,
-      wantsBroadcastUpdates: false,
-      memorySeedText:
-        memorySeedText ||
-        t(req.locale, 'common.onboarding.memorySeed', {
-          name: user.name,
-          idealOutcome: idealOutcomeText,
-        }).trim(),
-      utmSource: sanitizeString(req.body?.utmSource, 200) || undefined,
-      utmMedium: sanitizeString(req.body?.utmMedium, 200) || undefined,
-      utmCampaign: sanitizeString(req.body?.utmCampaign, 200) || undefined,
-      referringDomain: sanitizeString(req.body?.referringDomain, 200) || undefined,
-    };
-
-    const leadResult = await persistOnboardingLead(leadPayload, { emailOverride: user.email });
-    if (!leadResult.ok) {
-      sendError(
-        res,
-        req,
-        400,
-        leadResult.errorCode ?? 'ONBOARDING_SAVE_FAILED',
-        leadResult.errorKey ?? 'errors.onboarding.saveFailed',
-      );
-      return;
+      if (!plannedTasks.length) {
+        sendError(res, req, 400, 'NO_TASKS_FOUND', 'errors.onboarding.noTasksFound');
+        return;
+      }
     }
 
-    try {
-      // The signed-in user just wrote this lead, so it may replace their memory.
-      await syncOnboardingLeadWithUser(user.email, userId, { replaceMemory: true });
-    } catch (syncError) {
-      console.error('Failed to sync onboarding memory:', syncError);
+    const hasProfile = Boolean(displayName || trackingMethods.length || painPoints.length || idealOutcomeText);
+    const attribution = await onboardingAttribution(user, req.body, hasProfile);
+    if (hasProfile) {
+      const leadPayload: Record<string, unknown> = {
+        flowVersion: 'web-onboarding-v3',
+        source: 'web-onboarding',
+        name: displayName || user.name,
+        email: user.email,
+        trackingMethods,
+        painPoints,
+        desiredCapabilities: [],
+        otherDetails: {
+          trackingMethods: trackingMethodsOther || undefined,
+          painPoints: painPointsOther || undefined,
+        },
+        idealOutcomeText,
+        interviewAvailability: 'no',
+        contactValue: '',
+        contactType: null,
+        wantsBroadcastUpdates: false,
+        memorySeedText:
+          memorySeedText ||
+          t(req.locale, 'common.onboarding.memorySeed', {
+            name: displayName,
+            idealOutcome: idealOutcomeText,
+          }).trim(),
+        ...attribution,
+      };
+
+      const preserveAnswers = new Set(skipped);
+      // Continuing past an empty optional answer retains existing information
+      // without generating an analytics skip.
+      if (!idealOutcomeText) preserveAnswers.add('open');
+      const leadResult = await persistOnboardingLead(leadPayload, {
+        emailOverride: user.email,
+        preserveAnswers,
+      });
+      if (!leadResult.ok) {
+        sendError(
+          res,
+          req,
+          400,
+          leadResult.errorCode ?? 'ONBOARDING_SAVE_FAILED',
+          leadResult.errorKey ?? 'errors.onboarding.saveFailed',
+        );
+        return;
+      }
+
+      try {
+        await syncOnboardingLeadWithUser(user.email, userId, { replaceMemory: !preserveAnswers.size });
+      } catch (syncError) {
+        console.error('Failed to sync onboarding memory:', syncError);
+      }
+    }
+
+    if (displayName) {
+      await updateUserName(userId, displayName);
+      user.name = displayName;
     }
 
     const now = new Date().toISOString();
@@ -700,6 +661,7 @@ export const completeOnboarding = async (req: Request, res: Response): Promise<v
     if (finalized.claimed) {
       for (const task of finalized.insertedTasks) {
         recordTaskCreated({
+          userId,
           email: user.email,
           source: 'web',
           taskId: task.id,
@@ -709,9 +671,22 @@ export const completeOnboarding = async (req: Request, res: Response): Promise<v
         });
       }
 
+      const context = {
+        ...clientPlatformProperties(req.headers['user-agent']),
+        ...campaignProperties(attribution),
+      };
+      recordOnboardingStep(user, 'first_tasks', skipped.has('first_tasks') ? 'skipped' : 'completed', context);
+      captureServer(user.id, 'onboarding_completed', {
+        task_count: finalized.tasks.length,
+        has_created_tasks: finalized.insertedTasks.length > 0,
+        skipped_steps: [...skipped],
+        d1_reminder_scheduled: false,
+        source: 'backend',
+        ...context,
+      }, user.email);
+
       const rawFirstName = user.name.trim().split(/\s+/)[0] || user.name;
-      // An empty name makes the template use its own greeting ("oi" / "there")
-      // in the template's language; 'Você' is the stored no-name sentinel.
+      // 'Você' is the stored no-name sentinel. Let the template use its own greeting.
       const firstName = rawFirstName === DEFAULT_WHATSAPP_NAME ? '' : rawFirstName;
       if (parseDbBoolean(user.whatsapp_verified) && user.whatsapp_phone) {
         try {
@@ -720,15 +695,6 @@ export const completeOnboarding = async (req: Request, res: Response): Promise<v
           console.error('Failed to send onboarding welcome WhatsApp:', welcomeError);
         }
       }
-
-      const platform = clientPlatformProperties(req.headers['user-agent']);
-      recordOnboardingStep(user.email, 'first_tasks', platform);
-      captureServer(user.email, 'onboarding_completed', {
-        task_count: finalized.tasks.length,
-        d1_reminder_scheduled: false,
-        source: 'backend',
-        ...platform,
-      });
     }
 
     res.json(
@@ -738,6 +704,7 @@ export const completeOnboarding = async (req: Request, res: Response): Promise<v
         firstTasksText,
         completedAt: finalized.completedAt,
         alreadyCompleted: !finalized.claimed,
+        hasCreatedTasks: finalized.insertedTasks.length > 0,
         aiTelemetry,
       }),
     );
@@ -921,7 +888,7 @@ const markUserWhatsappVerified = async (userId: string, phone: string): Promise<
   );
 };
 
-const createWhatsappUser = async (phone: string, locale: Locale) => {
+const createWhatsappUser = async (phone: string, locale: Locale, campaign: string | null) => {
   const now = new Date().toISOString();
   const userId = uuidv4();
   const trialEndsAt = getInternalTrialEndsAtIso();
@@ -931,8 +898,8 @@ const createWhatsappUser = async (phone: string, locale: Locale) => {
     await getPool().query(
       `INSERT INTO users (
          id, email, name, password, auth_provider, has_password, email_verified,
-         subscription_status, trial_ends_at, whatsapp_phone, whatsapp_verified, created_at, updated_at, overdue_recap_enabled, locale
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, FALSE, $14)`,
+         subscription_status, trial_ends_at, whatsapp_phone, whatsapp_verified, created_at, updated_at, overdue_recap_enabled, locale, signup_attribution_json
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, FALSE, $14, $15)`,
       [
         userId,
         email,
@@ -948,14 +915,15 @@ const createWhatsappUser = async (phone: string, locale: Locale) => {
         now,
         now,
         locale,
+        campaign,
       ]
     );
   } else {
     await getDatabase().run(
       `INSERT INTO users (
          id, email, name, password, auth_provider, has_password, email_verified,
-         subscription_status, trial_ends_at, whatsapp_phone, whatsapp_verified, created_at, updated_at, overdue_recap_enabled, locale
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, ?)`,
+         subscription_status, trial_ends_at, whatsapp_phone, whatsapp_verified, created_at, updated_at, overdue_recap_enabled, locale, signup_attribution_json
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, ?, ?)`,
       [
         userId,
         email,
@@ -971,6 +939,7 @@ const createWhatsappUser = async (phone: string, locale: Locale) => {
         now,
         now,
         locale,
+        campaign,
       ]
     );
   }
@@ -1073,7 +1042,7 @@ export const verifyOnboardingWhatsapp = async (req: Request, res: Response): Pro
       await markUserWhatsappVerified(existingByPhone.id, phone);
       user = await getUserById(existingByPhone.id);
     } else {
-      user = await createWhatsappUser(phone, signupLocale(req));
+      user = await createWhatsappUser(phone, signupLocale(req), signupAttributionJson(req.body));
       isNewUser = true;
     }
 
@@ -1083,18 +1052,19 @@ export const verifyOnboardingWhatsapp = async (req: Request, res: Response): Pro
     }
 
     if (isNewUser) {
-      identifyServer(user.email, {
+      identifyServer(user.id, {
         email: user.email,
         user_id: user.id,
         auth_provider: 'whatsapp',
         whatsapp_phone: phone,
         subscription_status: 'trialing',
       });
-      captureServer(user.email, 'user_registered', {
+      captureServer(user.id, 'user_registered', {
         method: 'whatsapp',
         source: 'backend',
+        ...campaignProperties(req.body),
         ...clientPlatformProperties(req.headers['user-agent']),
-      });
+      }, user.email);
 
       const clickIds = readOpenAiClickIdsFromBody(req.body);
       try {
@@ -1134,7 +1104,8 @@ export const verifyOnboardingWhatsapp = async (req: Request, res: Response): Pro
     // Only the wizard counts as a step; linking a number from settings or the
     // login screen hits the same endpoint.
     if (sanitizeString(req.body?.context, 40) === 'onboarding') {
-      recordOnboardingStep(user.email, 'whatsapp');
+      const campaign = campaignForAccount(user.signup_attribution_json, req.body);
+      recordOnboardingStep(user, 'whatsapp', 'completed', campaignProperties(campaign));
     }
 
     const token = generateToken({
