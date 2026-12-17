@@ -19,6 +19,7 @@
     "managePlan": "Gerenciar Plano",
     "loadFailed": "Não foi possível carregar seu plano.",
     "upgradeTitle": "Mude para o plano Pro",
+    "subscribeDuringTrial": "Se assinar agora, a primeira cobrança é feita hoje e a assinatura substitui o seu teste grátis, que acabaria em {{date}}.",
     "status": {
       "free": "Grátis",
       "trialEnds": "Seu período de teste gratuito termina em {{date}}.",

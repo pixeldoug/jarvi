@@ -171,6 +171,10 @@ export function PaymentsPage({ onClose: _onClose }: PaymentsPageProps) {
   };
 
   const planInfo = getPlanInfo();
+  // Checkout charges at once and has no trial of its own (stripeService
+  // buildCheckoutSessionParams): say so to someone still in the 7-day trial.
+  const trialEndForCheckout =
+    plan === 'pro' && subscription?.status === 'trialing' ? formatBillingDate(subscription.trialEndsAt) : null;
 
   return (
     <>
@@ -214,6 +218,11 @@ export function PaymentsPage({ onClose: _onClose }: PaymentsPageProps) {
 
       {/* Upgrade section */}
       <p className={styles.upgradeTitle}>{t('payments.upgradeTitle')}</p>
+      {trialEndForCheckout && (
+        <p className={styles.sectionDescription}>
+          {t('payments.subscribeDuringTrial', { date: trialEndForCheckout })}
+        </p>
+      )}
 
       <div className={styles.plansGrid}>
         {plans.map((plan) => (
