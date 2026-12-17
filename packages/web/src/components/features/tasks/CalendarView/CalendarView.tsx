@@ -437,16 +437,8 @@ export function CalendarView({
     const currentDate = getTaskDateKey(task);
     if ((currentDate ?? undefined) === dueDate) return;
 
-    await onUpdateTask(task.id, {
-      title: task.title,
-      description: task.description,
-      priority: task.priority,
-      category: task.category,
-      completed: task.completed,
-      // '' clears the date (undefined would keep it); no time without a date
-      dueDate: dueDate ?? '',
-      time: dueDate ? task.time : '',
-    }, false);
+    // Moving a task keeps its current time. Removing the date clears both.
+    await onUpdateTask(task.id, dueDate ? { dueDate } : { dueDate: '', time: '' }, false);
   };
 
   const getDraggedTaskId = (event: DragEvent) =>

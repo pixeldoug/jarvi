@@ -1,6 +1,10 @@
-import React, { createContext, useContext, useState, useEffect, useRef, ReactNode, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useMemo, ReactNode, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from './AuthContext';
+import {
+  applyConfirmedTaskChange, createTaskOrderQueue, insertTaskIfMissing, refreshTaskList, saveTaskEdit, subscribeToTaskRefresh,
+  trackTaskChanges,
+} from './taskRealtime';
 import { usePostHog } from 'posthog-js/react';
 import { shouldEmitProductAnalytics } from '../lib/productAnalytics';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -229,13 +233,14 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
   }, []);
 
   // ── React Query: tasks fetch ──────────────────────────────────────────────
+  const orderQueue = useMemo(() => createTaskOrderQueue<Task>(queryClient), [queryClient]);
   const {
     data: tasksData,
     isLoading: isQueryLoading,
     error: queryError,
   } = useQuery<Task[]>({
     queryKey: ['tasks'],
-    queryFn: () => apiClient.get<Task[]>('/api/tasks'),
+    queryFn: async () => orderQueue.withPendingOrder(await apiClient.get<Task[]>('/api/tasks')),
     enabled: !!token,
     select: sortTasks,
     // Prevent aggressive background refetches from overwriting in-flight optimistic
@@ -259,11 +264,9 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
     }
   }, [user?.onboardingCompletedAt, queryClient]);
 
-  const fetchTasks = useCallback(async () => {
-    await queryClient.invalidateQueries({ queryKey: ['tasks'] });
-  }, [queryClient]);
+  const fetchTasks = useCallback(() => refreshTaskList(queryClient), [queryClient]);
 
-  // ── Real-time: refresh tasks when created via WhatsApp ────────────────────
+  // ── Real-time task changes ────────────────────────────────────────────────
   useEffect(() => {
     if (!token) return;
 
@@ -273,21 +276,19 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
     });
 
     socket.on('task:created', (payload?: { source?: string }) => {
-      queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      void refreshTaskList(queryClient);
       if (payload?.source === 'whatsapp') {
         toast.success(i18n.t('taskDetails:toast.createdViaWhatsapp'));
       }
     });
 
-    socket.on('task:changed', () => {
-      queryClient.invalidateQueries({ queryKey: ['tasks'] });
-    });
-
+    const unsubscribe = subscribeToTaskRefresh(socket, queryClient);
     socket.on('connect_error', (err) => {
       console.error('TaskContext socket error:', err);
     });
 
     return () => {
+      unsubscribe();
       socket.disconnect();
     };
   }, [token, queryClient]);
@@ -298,8 +299,15 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
   // integration, and a change reaches the list through `task:changed` above.
   useEffect(() => {
     if (!token) return;
-    apiClient.post('/api/google-calendar/sync', { auto: true }).catch(() => undefined);
-  }, [token]);
+    let cancelled = false;
+    apiClient.post<{ imported?: number; updated?: number; removed?: number }>(
+      '/api/google-calendar/sync', { auto: true },
+    ).then((result) => {
+      // The first import can finish before the socket joins its room.
+      if (!cancelled && (result.imported || result.updated || result.removed)) void fetchTasks();
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [token, fetchTasks]);
 
   // ── Mutations ─────────────────────────────────────────────────────────────
 
@@ -312,8 +320,8 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
         reminders: taskData.reminders,
       }),
     onSuccess: (newTask) => {
-      queryClient.setQueryData<Task[]>(['tasks'], (old) =>
-        sortTasks([...(old ?? []), newTask]),
+      applyConfirmedTaskChange<Task>(queryClient, (old) =>
+        sortTasks(insertTaskIfMissing(old, newTask)),
       );
     },
   });
@@ -353,11 +361,8 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
     try {
       // Only send fields the caller explicitly set — omitting dueDate/important
       // must not wipe existing values on the server (partial updates).
-      const requestData: UpdateTaskData = { ...taskData };
-
-      const updatedTask = await apiClient.put<Task>(`/api/tasks/${taskId}`, requestData);
-      queryClient.setQueryData<Task[]>(['tasks'], (old) =>
-        sortTasks((old ?? []).map(task => task.id === taskId ? updatedTask : task)),
+      await saveTaskEdit<Task>(
+        queryClient, taskId, () => apiClient.put<Task>(`/api/tasks/${taskId}`, taskData), sortTasks,
       );
     } catch (err) {
       // Revert on error
@@ -377,9 +382,7 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
 
     await apiClient.delete(`/api/tasks/${taskId}`);
 
-    queryClient.setQueryData<Task[]>(['tasks'], (old) =>
-      (old ?? []).filter(task => task.id !== taskId),
-    );
+    applyConfirmedTaskChange<Task>(queryClient, (old) => old.filter(task => task.id !== taskId));
 
     setRemindersByTaskId((prev) => {
       if (!(taskId in prev)) return prev;
@@ -428,12 +431,8 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
 
       const restoredTask = await apiClient.post<Task>('/api/tasks', restorePayload);
 
-      queryClient.setQueryData<Task[]>(['tasks'], (old) => {
-        const newTasks = [...(old ?? [])];
-        const insertIndex = Math.min(taskData!.originalIndex, newTasks.length);
-        newTasks.splice(insertIndex, 0, restoredTask);
-        return newTasks;
-      });
+      const { originalIndex } = taskData;
+      applyConfirmedTaskChange<Task>(queryClient, (old) => insertTaskIfMissing(old, restoredTask, originalIndex));
 
       setDeletedTasks(prev => {
         const filtered = prev.filter(deleted => deleted.task.id !== taskId);
@@ -482,6 +481,7 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
       return updatedTasks;
     });
 
+    const settle = trackTaskChanges<Task>(queryClient, new Set([taskId]));
     try {
       const response = await apiClient.patch<ToggleTaskResponse>(`/api/tasks/${taskId}/toggle`);
       const { next_occurrence: nextOccurrence, ...updatedTask } = response;
@@ -498,8 +498,8 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
       }
 
       // Confirm with server data
-      queryClient.setQueryData<Task[]>(['tasks'], (old) => {
-        let tasksWithUpdated = (old ?? []).map(task =>
+      await settle((old) => {
+        let tasksWithUpdated = old.map(task =>
           task.id === taskId ? updatedTask : task,
         );
 
@@ -530,8 +530,8 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
       return null;
     } catch {
       // Revert optimistic update
-      queryClient.setQueryData<Task[]>(['tasks'], (old) =>
-        (old ?? []).map(task =>
+      await settle(old =>
+        old.map(task =>
           task.id === taskId ? { ...task, completed: originalCompleted } : task,
         ),
       );
@@ -552,22 +552,23 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
       }),
     );
 
+    const settle = trackTaskChanges<Task>(queryClient, ids);
     try {
       const response = await apiClient.patch<SetCompletionResponse>('/api/tasks/completion', {
         ids: taskIds,
         completed,
       });
       const updated = new Map(response.tasks.map((task) => [task.id, task]));
-      queryClient.setQueryData<Task[]>(['tasks'], (old) => {
-        const merged = (old ?? []).map((task) => updated.get(task.id) ?? task);
+      await settle((old) => {
+        const merged = old.map((task) => updated.get(task.id) ?? task);
         const known = new Set(merged.map((task) => task.id));
         const created = response.next_occurrences.filter((task) => !known.has(task.id));
         return created.length > 0 ? sortTasks([...merged, ...created]) : merged;
       });
       return response.next_occurrences;
     } catch (err) {
-      queryClient.setQueryData<Task[]>(['tasks'], (old) =>
-        (old ?? []).map((task) =>
+      await settle(old =>
+        old.map((task) =>
           previous.has(task.id) ? { ...task, completed: previous.get(task.id) as boolean } : task,
         ),
       );
@@ -575,43 +576,24 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
     }
   }, [token, queryClient]);
 
-  // Order saves in drag order: two quick drags never land newest-first
-  const orderSaveQueue = useRef<Promise<unknown>>(Promise.resolve());
-
   const setTasksOrder = useCallback(async (
     taskIds: string[],
     options?: { after?: Promise<unknown> },
   ) => {
     if (!token || taskIds.length === 0) return;
 
-    const orderById = new Map(taskIds.map((id, index) => [id, index]));
-    queryClient.setQueryData<Task[]>(['tasks'], (old) =>
-      (old ?? []).map((task) =>
-        orderById.has(task.id) ? { ...task, sort_order: orderById.get(task.id) } : task,
-      ),
-    );
-
-    const save = orderSaveQueue.current
-      .catch(() => undefined)
-      .then(() => options?.after?.catch(() => undefined))
-      .then(async () => {
-        // The route takes up to ORDER_CHUNK ids at a time, placed from `offset`
-        for (let offset = 0; offset < taskIds.length; offset += ORDER_CHUNK) {
-          await apiClient.patch('/api/tasks/order', {
-            ids: taskIds.slice(offset, offset + ORDER_CHUNK),
-            offset,
-          });
-        }
-      });
-    orderSaveQueue.current = save;
-
-    try {
-      await save;
-    } catch (err) {
-      queryClient.invalidateQueries({ queryKey: ['tasks'] });
-      throw err;
-    }
-  }, [token, queryClient]);
+    const after = options?.after?.catch(() => undefined);
+    await orderQueue.save(taskIds, async () => {
+      await after;
+      // The route takes up to ORDER_CHUNK ids at a time, placed from `offset`
+      for (let offset = 0; offset < taskIds.length; offset += ORDER_CHUNK) {
+        await apiClient.patch('/api/tasks/order', {
+          ids: taskIds.slice(offset, offset + ORDER_CHUNK),
+          offset,
+        });
+      }
+    });
+  }, [token, orderQueue]);
 
   // ── Sub-task functions ────────────────────────────────────────────────────
 

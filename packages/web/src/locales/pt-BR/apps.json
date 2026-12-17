@@ -105,14 +105,20 @@
     "importDescription_other": "Seus eventos de hoje e dos próximos {{count}} dias, e os convites que você aceitou, aparecem na sua lista de tarefas.",
     "exportTitle": "Tarefas na agenda",
     "exportDescription": "Tarefas com data e horário viram eventos de 30 minutos na sua agenda do Google.",
-    "syncHelper": "A sincronização acontece sozinha a cada poucos minutos. Ao desligar os eventos ou desconectar, os eventos ainda não concluídos saem da sua lista; o que a Jarvi criou na sua agenda continua lá.",
+    "syncHelper": "Sua agenda é sincronizada automaticamente. Ao desligar os eventos ou desconectar, os eventos ainda não concluídos saem da sua lista; o que a Jarvi criou na sua agenda continua lá.",
     "syncResult": "Sincronizado: {{tasks}} mudança(s) na sua lista e {{events}} na sua agenda.",
+    "syncRecent": "Uma sincronização está em andamento ou acabou de acontecer.",
+    "syncQuota": "O Google limitou as solicitações. Tente sincronizar novamente em {{wait}}.",
+    "syncRetry": "A importação falhou. A Jarvi poderá tentar novamente em {{wait}}.",
+    "syncCooldown": "A última sincronização foi recente. Tente novamente em {{wait}}.",
+    "syncContinuing": "A sincronização continua em segundo plano. As tarefas aparecerão aos poucos.",
     "syncUpToDate": "Tudo em dia. Nada mudou desde a última sincronização.",
     "success": {
       "connected": "Google Calendar conectado. Seus eventos chegam à lista em instantes.",
       "disconnected": "Google Calendar desconectado."
     },
     "errors": {
+      "partialExport": "Algumas alterações nas tarefas não chegaram ao Google Calendar. Tente sincronizar novamente.",
       "status": "Erro ao verificar a conexão com o Google Calendar",
       "connect": "Erro ao conectar o Google Calendar",
       "disconnect": "Erro ao desconectar o Google Calendar",

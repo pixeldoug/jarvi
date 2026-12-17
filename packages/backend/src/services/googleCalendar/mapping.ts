@@ -10,6 +10,9 @@ import type { calendar_v3 } from 'googleapis';
 
 export type CalendarEvent = calendar_v3.Schema$Event;
 
+/** Source of a task that mirrors a Google Calendar event. */
+export const GOOGLE_CALENDAR_TASK_SOURCE = 'google_calendar';
+
 /** Marks an event Jarvi created, so the import never turns it back into a task. */
 export const JARVI_TASK_PROPERTY = 'jarviTaskId';
 

@@ -105,14 +105,20 @@
     "importDescription_other": "Your events for today and the next {{count}} days, and the invitations you accepted, show up in your task list.",
     "exportTitle": "Tasks on your calendar",
     "exportDescription": "Tasks with a date and a time become 30-minute events on your Google Calendar.",
-    "syncHelper": "Syncing happens on its own every few minutes. When you turn events off or disconnect, events you haven't completed leave your list; what Jarvi created on your calendar stays there.",
+    "syncHelper": "Your calendar syncs automatically. When you turn events off or disconnect, events you haven't completed leave your list; what Jarvi created on your calendar stays there.",
     "syncResult": "Synced: {{tasks}} change(s) in your list and {{events}} on your calendar.",
+    "syncRecent": "A sync is already running or ran recently.",
+    "syncQuota": "Google has limited requests. Try syncing again in {{wait}}.",
+    "syncRetry": "The import failed. Jarvi can retry in {{wait}}.",
+    "syncCooldown": "Your calendar synced recently. Try again in {{wait}}.",
+    "syncContinuing": "Sync continues in the background. Tasks will appear as they are imported.",
     "syncUpToDate": "All caught up. Nothing changed since the last sync.",
     "success": {
       "connected": "Google Calendar connected. Your events will reach your list in a moment.",
       "disconnected": "Google Calendar disconnected."
     },
     "errors": {
+      "partialExport": "Some task changes didn't reach Google Calendar. Try syncing again.",
       "status": "Couldn't check the Google Calendar connection",
       "connect": "Couldn't connect Google Calendar",
       "disconnect": "Couldn't disconnect Google Calendar",

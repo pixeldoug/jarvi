@@ -281,197 +281,86 @@ export const updateTask = async (
     } = req.body;
     const userId = req.user?.id;
 
-    // Debug: log received data
-    console.log('updateTask - Received data:', {
-      id,
-      title,
-      description,
-      completed,
-      priority,
-      category,
-      important,
-      time,
-      dueDate,
-      recurrence_type,
-      recurrence_config,
-      recurrence_until,
-      userId,
-      serverTime: new Date().toISOString(),
-      serverLocalTime: new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })
-    });
-
     if (!userId) {
       sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
     }
 
-    const now = new Date().toISOString();
+    // Only write the fields the caller edited. A calendar import may have
+    // moved or cancelled this task between the ownership check and the UPDATE.
+    const patch = {
+      title: title || undefined,
+      description,
+      completed,
+      priority,
+      category,
+      important,
+      time: time === undefined ? undefined : sanitizeTimeString(time),
+      due_date: dueDate === '' ? null : dueDate,
+      recurrence_type: recurrence_type === undefined ? undefined : sanitizeRecurrenceType(recurrence_type),
+      recurrence_config,
+      recurrence_until: recurrence_until === undefined ? undefined : sanitizeRecurrenceUntil(recurrence_until),
+      updated_at: new Date().toISOString(),
+    };
+    const postgres = isPostgreSQL();
+    const bind = (position: number) => postgres ? `$${position}` : '?';
+    const statement = (legacy = false) => {
+      const entries = Object.entries(patch).filter(([column, value]) =>
+        value !== undefined && (!legacy || (column !== 'time' && !column.startsWith('recurrence_')))
+      );
+      const assignments = entries.map(([column], i) => `${column} = ${bind(i + 1)}`).join(', ');
+      return {
+        sql: `UPDATE tasks SET ${assignments} WHERE id = ${bind(entries.length + 1)} AND user_id = ${bind(entries.length + 2)}`,
+        values: [...entries.map(([, value]) => value), id, userId],
+      };
+    };
+    const { sql, values } = statement();
+    const where = `FROM tasks WHERE id = ${bind(1)} AND user_id = ${bind(2)}`;
     let existingTask;
     let updatedTask;
-
-    if (isPostgreSQL()) {
-      // PostgreSQL
-      console.log('Using PostgreSQL for updateTask');
-      const pool = getPool();
-      const client = await pool.connect();
+    if (postgres) {
+      const client = await getPool().connect();
       try {
-        // Check if task exists and belongs to user
-        const existingResult = await client.query(
-          'SELECT * FROM tasks WHERE id = $1 AND user_id = $2',
-          [id, userId]
-        );
-
-        if (existingResult.rows.length === 0) {
-          console.log('Task not found for id:', id, 'user:', userId);
-          sendError(res, req, 404, 'TASK_NOT_FOUND', 'errors.tasks.notFound');
-          return;
+        existingTask = (await client.query(`SELECT due_date ${where}`, [id, userId])).rows[0];
+        if (existingTask) {
+          try {
+            updatedTask = (await client.query(`${sql} RETURNING *`, values)).rows[0];
+          } catch (error) {
+            // Legacy PostgreSQL schemas may lack time or recurrence columns.
+            if ((error as { code?: string }).code !== '42703') throw error;
+            const fallback = statement(true);
+            updatedTask = (await client.query(`${fallback.sql} RETURNING *`, fallback.values)).rows[0];
+          }
         }
-
-        existingTask = existingResult.rows[0];
-        console.log('Found existing task:', existingTask);
-
-        // Tentar atualizar com coluna time, se falhar, atualizar sem ela
-        try {
-          console.log('Attempting to update with time column');
-          // Converter strings vazias e valores pseudo-nulos ("null", "NULL", "undefined")
-          // para SQL NULL, evitando que esses literais vazem para a UI.
-          const timeValue = time !== undefined ? sanitizeTimeString(time) : existingTask.time;
-          const dueDateValue = dueDate !== undefined ? (dueDate === '' ? null : dueDate) : existingTask.due_date;
-          const recurrenceTypeValue = recurrence_type !== undefined
-            ? sanitizeRecurrenceType(recurrence_type)
-            : existingTask.recurrence_type;
-          const recurrenceConfigValue = recurrence_config !== undefined
-            ? recurrence_config
-            : existingTask.recurrence_config;
-          const recurrenceUntilValue = recurrence_until !== undefined
-            ? sanitizeRecurrenceUntil(recurrence_until)
-            : existingTask.recurrence_until;
-          
-          await client.query(
-            `UPDATE tasks 
-             SET title = $1, description = $2, completed = $3, priority = $4, category = $5, important = $6, time = $7, due_date = $8, recurrence_type = $9, recurrence_config = $10, recurrence_until = $11, updated_at = $12
-             WHERE id = $13 AND user_id = $14`,
-            [
-              title || existingTask.title,
-              description !== undefined ? description : existingTask.description,
-              completed !== undefined ? completed : existingTask.completed,
-              priority !== undefined ? priority : existingTask.priority,
-              category !== undefined ? category : existingTask.category,
-              important !== undefined ? important : existingTask.important,
-              timeValue,
-              dueDateValue,
-              recurrenceTypeValue,
-              recurrenceConfigValue,
-              recurrenceUntilValue,
-              now,
-              id,
-              userId,
-            ]
-          );
-          console.log('Successfully updated with time column');
-        } catch (timeColumnError) {
-          // Se falhar (coluna time não existe), atualizar sem a coluna time
-          console.log('Time column not found, updating without time field. Error:', timeColumnError);
-          // Converter strings vazias para null para campos de timestamp
-          const dueDateValue = dueDate !== undefined ? (dueDate === '' ? null : dueDate) : existingTask.due_date;
-          
-          await client.query(
-            `UPDATE tasks 
-             SET title = $1, description = $2, completed = $3, priority = $4, category = $5, important = $6, due_date = $7, updated_at = $8
-             WHERE id = $9 AND user_id = $10`,
-            [
-              title || existingTask.title,
-              description !== undefined ? description : existingTask.description,
-              completed !== undefined ? completed : existingTask.completed,
-              priority !== undefined ? priority : existingTask.priority,
-              category !== undefined ? category : existingTask.category,
-              important !== undefined ? important : existingTask.important,
-              dueDateValue,
-              now,
-              id,
-              userId,
-            ]
-          );
-          console.log('Successfully updated without time column');
-        }
-
-        const result = await client.query('SELECT * FROM tasks WHERE id = $1', [id]);
-        updatedTask = result.rows[0];
-        console.log('Updated task result:', updatedTask);
       } finally {
         client.release();
       }
     } else {
       const db = getDatabase();
-      
-      // Check if task exists and belongs to user
-      existingTask = await db.get(
-        'SELECT * FROM tasks WHERE id = ? AND user_id = ?',
-        [id, userId]
-      );
-
-      if (!existingTask) {
-        console.log('Task not found for id:', id, 'user:', userId);
-        sendError(res, req, 404, 'TASK_NOT_FOUND', 'errors.tasks.notFound');
-        return;
+      existingTask = await db.get(`SELECT due_date ${where}`, [id, userId]);
+      if (existingTask) {
+        await db.run(sql, values);
+        updatedTask = await db.get(`SELECT * ${where}`, [id, userId]);
       }
+    }
 
-      console.log('Found existing task:', existingTask);
-
-      // Converter strings vazias e valores pseudo-nulos ("null", "NULL", "undefined")
-      // para SQL NULL, evitando que esses literais vazem para a UI.
-      const timeValue = time !== undefined ? sanitizeTimeString(time) : existingTask.time;
-      const dueDateValue = dueDate !== undefined ? (dueDate === '' ? null : dueDate) : existingTask.due_date;
-      const recurrenceTypeValue = recurrence_type !== undefined
-        ? sanitizeRecurrenceType(recurrence_type)
-        : existingTask.recurrence_type;
-      const recurrenceConfigValue = recurrence_config !== undefined
-        ? recurrence_config
-        : existingTask.recurrence_config;
-      const recurrenceUntilValue = recurrence_until !== undefined
-        ? sanitizeRecurrenceUntil(recurrence_until)
-        : existingTask.recurrence_until;
-
-      await db.run(
-        `UPDATE tasks 
-         SET title = ?, description = ?, completed = ?, priority = ?, category = ?, important = ?, time = ?, due_date = ?, recurrence_type = ?, recurrence_config = ?, recurrence_until = ?, updated_at = ?
-         WHERE id = ? AND user_id = ?`,
-        [
-          title || existingTask.title,
-          description !== undefined ? description : existingTask.description,
-          completed !== undefined ? completed : existingTask.completed,
-          priority !== undefined ? priority : existingTask.priority,
-          category !== undefined ? category : existingTask.category,
-          important !== undefined ? important : existingTask.important,
-          timeValue,
-          dueDateValue,
-          recurrenceTypeValue,
-          recurrenceConfigValue,
-          recurrenceUntilValue,
-          now,
-          id,
-          userId,
-        ]
-      );
-
-      updatedTask = await db.get('SELECT * FROM tasks WHERE id = ?', [id]);
-      console.log('Updated task result:', updatedTask);
+    if (!existingTask || !updatedTask) {
+      sendError(res, req, 404, 'TASK_NOT_FOUND', 'errors.tasks.notFound');
+      return;
     }
 
     // A task moved to another date leaves its manual order behind (it joins
     // the new group by date) unless the caller places it (drag and drop)
-    if (updatedTask) {
-      const requestedSortOrder = sanitizeSortOrder(sortOrder);
-      const nextSortOrder =
-        requestedSortOrder !== undefined
-          ? requestedSortOrder
-          : sameDueDate(existingTask.due_date, updatedTask.due_date)
-            ? undefined
-            : null;
-      if (nextSortOrder !== undefined && nextSortOrder !== (updatedTask.sort_order ?? null)) {
-        await writeSortOrders(userId, [{ id, sortOrder: nextSortOrder }]);
-        updatedTask = { ...updatedTask, sort_order: nextSortOrder };
-      }
+    const requestedSortOrder = sanitizeSortOrder(sortOrder);
+    const nextSortOrder =
+      requestedSortOrder !== undefined
+        ? requestedSortOrder
+        : dueDate === undefined || sameDueDate(existingTask.due_date, updatedTask.due_date)
+          ? undefined
+          : null;
+    if (nextSortOrder !== undefined && nextSortOrder !== (updatedTask.sort_order ?? null)) {
+      await writeSortOrders(userId, [{ id, sortOrder: nextSortOrder }]);
+      updatedTask = { ...updatedTask, sort_order: nextSortOrder };
     }
 
     const scheduleChanged =

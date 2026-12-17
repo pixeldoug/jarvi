@@ -7,11 +7,15 @@
  */
 
 import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { CalendarCheck, CalendarPlus } from '@phosphor-icons/react';
 import { Button, ConnectionChip, ListCard, ListCardGroup, Switch } from '../../ui';
 import { useAuth } from '../../../contexts/AuthContext';
+import { refreshTaskList } from '../../../contexts/taskRealtime';
+import { useFormat } from '../../../i18n';
 import { consumeUrlSecret } from '../../../lib/urlSecrets';
+import { readCalendarSyncWait, refreshCalendarSyncWait, type CalendarSyncWait } from './calendarSyncWait';
 import { API_URL, parseApiPayload } from './AppConnectPages';
 import styles from './AppConnectPages.module.css';
 
@@ -121,6 +125,8 @@ type CalendarSetting = 'importEvents' | 'exportTasks';
 export function GoogleCalendarConnectPage() {
   const { t } = useTranslation(['apps', 'common']);
   const { token } = useAuth();
+  const queryClient = useQueryClient();
+  const { formatNumber } = useFormat();
 
   const [status, setStatus] = useState<CalendarStatus>(INITIAL_STATUS);
   const [statusLoading, setStatusLoading] = useState(true);
@@ -130,8 +136,16 @@ export function GoogleCalendarConnectPage() {
   const [savingSetting, setSavingSetting] = useState<CalendarSetting | null>(null);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const [syncWait, setSyncWait] = useState<CalendarSyncWait | null>(null);
+
+  useEffect(() => {
+    if (!syncWait) return;
+    const timer = window.setTimeout(() => setSyncWait(refreshCalendarSyncWait(syncWait)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [syncWait]);
 
   const clearFeedback = () => {
+    setSyncWait(null);
     setError('');
     setSuccessMsg('');
   };
@@ -233,9 +247,31 @@ export function GoogleCalendarConnectPage() {
         body: JSON.stringify({}),
       });
       const data = await parseApiPayload(res);
+      // A newly hit quota comes with an error response. Later requests
+      // return the same deadline as a throttled result.
+      const wait = readCalendarSyncWait(data);
+      if (wait) {
+        setSyncWait(wait);
+        void refreshTaskList(queryClient);
+        return;
+      }
       if (!res.ok) {
         if (data.code === 'GOOGLE_CALENDAR_RECONNECT') setStatus((current) => ({ ...current, needsReconnect: true }));
         throw new Error(String(data.error || t('googleCalendar.errors.sync')));
+      }
+      // A manual refresh also recovers updates missed while disconnected.
+      await refreshTaskList(queryClient);
+      if (typeof data.exportFailures === 'number' && data.exportFailures > 0) {
+        setError(t('googleCalendar.errors.partialExport'));
+        return;
+      }
+      if (data.status === 'continuing') {
+        setSuccessMsg(t('googleCalendar.syncContinuing'));
+        return;
+      }
+      if (data.status === 'throttled') {
+        setSuccessMsg(t('googleCalendar.syncRecent'));
+        return;
       }
       const count = (...keys: string[]) =>
         keys.reduce((sum, key) => sum + (typeof data[key] === 'number' ? (data[key] as number) : 0), 0);
@@ -276,6 +312,7 @@ export function GoogleCalendarConnectPage() {
 
   const busy = disconnectLoading || syncLoading || connectLoading;
   const connected = status.connected && !status.needsReconnect;
+  const waitTime = syncWait && formatNumber(syncWait.seconds, { style: 'unit', unit: 'second', unitDisplay: 'long' });
 
   return (
     <div className={styles.subPageWrapper}>
@@ -297,6 +334,15 @@ export function GoogleCalendarConnectPage() {
       {/* Feedback */}
       {statusLoading && <p className={styles.pageSubtitle}>{t('common:status.loading')}</p>}
       {error && <p className={styles.feedbackError}>{error}</p>}
+      {syncWait && (
+        <p className={styles.helperText}>
+          {syncWait.reason === 'quota'
+            ? t('googleCalendar.syncQuota', { wait: waitTime })
+            : syncWait.reason === 'retry'
+              ? t('googleCalendar.syncRetry', { wait: waitTime })
+              : t('googleCalendar.syncCooldown', { wait: waitTime })}
+        </p>
+      )}
       {successMsg && <p className={styles.feedbackSuccess}>{successMsg}</p>}
 
       {/* ── NOT AVAILABLE ON THIS SERVER ──────────────────────────── */}

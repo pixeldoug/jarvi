@@ -38,6 +38,7 @@ import { startReminderScheduler } from './services/reminderService';
 import { startDailySummaryScheduler } from './services/dailySummaryService';
 import { startWeeklyPlanningScheduler } from './services/weeklyPlanningService';
 import { startOnboardingRescueScheduler } from './services/onboardingRescueService';
+import { CALENDAR_NOTIFICATION_PATH, receiveCalendarNotification } from './services/googleCalendar/push';
 import { startGoogleCalendarSyncScheduler } from './services/googleCalendar/sync';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { shutdownPostHog } from './services/posthogService';
@@ -158,6 +159,10 @@ app.use((req, res, next) => {
 app.use(morgan('combined'));
 // Request language (req.locale) before any route or limiter can answer.
 app.use(localeMiddleware);
+
+// Google sends channel headers without a user JWT. Authenticate the
+// channel before body parsing and the per-IP limiter shared by app users.
+app.post(CALENDAR_NOTIFICATION_PATH, receiveCalendarNotification);
 
 // Webhooks need raw body (Stripe JSON) - must be before express.json()
 app.use(

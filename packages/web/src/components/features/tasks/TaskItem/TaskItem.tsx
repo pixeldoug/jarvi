@@ -117,7 +117,7 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
   const { formatTime } = useFormat();
   const navigate = useNavigate();
   const [editingTitle, setEditingTitle] = useState(false);
-  const [titleValue, setTitleValue] = useState('');
+  const [titleValue, setTitleValue] = useState<string | null>(null);
   const [showCategoryPicker, setShowCategoryPicker] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showFrequencyPicker, setShowFrequencyPicker] = useState(false);
@@ -168,30 +168,17 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
   // Inline editing handlers
   const handleTitleClick = () => {
     setEditingTitle(true);
-    setTitleValue(task.title);
+    setTitleValue(null);
   };
 
   const handleTitleSave = async () => {
-    const trimmedTitle = titleValue.trim();
-    if (!trimmedTitle) {
-      setEditingTitle(false);
-      setTitleValue('');
-      return;
-    }
-
+    const trimmedTitle = titleValue?.trim();
     setEditingTitle(false);
-    setTitleValue('');
+    setTitleValue(null);
+    if (!trimmedTitle || trimmedTitle === task.title) return;
 
     try {
-      await onUpdateTask(task.id, { 
-        title: trimmedTitle,
-        description: task.description,
-        priority: task.priority,
-        category: task.category,
-        completed: task.completed,
-        dueDate: task.due_date,
-        time: task.time,
-      }, false);
+      await onUpdateTask(task.id, { title: trimmedTitle }, false);
     } catch (error) {
       console.error('Failed to update task title:', error);
       setEditingTitle(true);
@@ -201,7 +188,7 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
 
   const handleTitleCancel = () => {
     setEditingTitle(false);
-    setTitleValue('');
+    setTitleValue(null);
   };
 
   // Format date chip label.
@@ -234,17 +221,10 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
     const needsDefaultDate = next.recurrenceType !== 'none' && !task.due_date;
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const nextDueDate = needsDefaultDate ? today.toISOString().split('T')[0] : task.due_date;
 
     try {
       await onUpdateTask(task.id, {
-        title: task.title,
-        description: task.description,
-        priority: task.priority,
-        category: task.category,
-        completed: task.completed,
-        dueDate: nextDueDate,
-        time: task.time,
+        ...(needsDefaultDate && { dueDate: today.toISOString().split('T')[0] }),
         recurrence_type: next.recurrenceType,
         recurrence_config: next.recurrenceConfig ? JSON.stringify(next.recurrenceConfig) : null,
         recurrence_until:
@@ -258,13 +238,6 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
   const handleFrequencyClear = async () => {
     try {
       await onUpdateTask(task.id, {
-        title: task.title,
-        description: task.description,
-        priority: task.priority,
-        category: task.category,
-        completed: task.completed,
-        dueDate: task.due_date,
-        time: task.time,
         recurrence_type: 'none',
         recurrence_config: null,
         recurrence_until: null,
@@ -380,30 +353,15 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
               selectedTime={task.time || undefined}
               onDateSelect={async (date) => {
                 try {
-                  await onUpdateTask(task.id, {
-                    title: task.title,
-                    description: task.description,
-                    priority: task.priority,
-                    category: task.category,
-                    completed: task.completed,
-                    dueDate: date ? date.toISOString().split('T')[0] : '',
-                    time: date ? task.time : '',
-                  }, false);
+                  const change = date ? { dueDate: date.toISOString().split('T')[0] } : { dueDate: '', time: '' };
+                  await onUpdateTask(task.id, change, false);
                 } catch (error) {
                   console.error('Failed to update task date:', error);
                 }
               }}
               onTimeSelect={async (time) => {
                 try {
-                  await onUpdateTask(task.id, {
-                    title: task.title,
-                    description: task.description,
-                    priority: task.priority,
-                    category: task.category,
-                    completed: task.completed,
-                    dueDate: task.due_date,
-                    time: time ?? '',
-                  }, false);
+                  await onUpdateTask(task.id, { time: time ?? '' }, false);
                 } catch (error) {
                   console.error('Failed to update task time:', error);
                 }
@@ -425,7 +383,7 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
                 ref={inputRef}
                 type="text"
                 aria-label={t('sidebar.titleLabel')}
-                value={titleValue}
+                value={titleValue ?? task.title}
                 onChange={(e) => setTitleValue(e.target.value)}
                 onBlur={() => void handleTitleSave()}
                 onKeyDown={(e) => {
@@ -558,31 +516,15 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
             selectedCategory={task.category || undefined}
             onSelectCategory={async (cat) => {
               try {
-                await onUpdateTask(task.id, {
-                  title: task.title,
-                  description: task.description,
-                  priority: task.priority,
-                  category: cat.name,
-                  completed: task.completed,
-                  dueDate: task.due_date,
-                  time: task.time,
-                }, false);
+                await onUpdateTask(task.id, { category: cat.name }, false);
               } catch (error) {
                 console.error('Failed to update task category:', error);
               }
             }}
             onCreateCategory={async (name) => {
               try {
-                await createCategory({ name });
-                await onUpdateTask(task.id, {
-                  title: task.title,
-                  description: task.description,
-                  priority: task.priority,
-                  category: name,
-                  completed: task.completed,
-                  dueDate: task.due_date,
-                  time: task.time,
-                }, false);
+                const created = await createCategory({ name });
+                await onUpdateTask(task.id, { category: created.name }, false);
               } catch (error) {
                 console.error('Failed to create and assign category:', error);
               }

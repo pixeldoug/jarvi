@@ -4,40 +4,155 @@
  * needs. Queries are written with `$n` placeholders and run on both drivers.
  */
 import { randomUUID } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { setTimeout as delay } from 'node:timers/promises';
+import type { PoolClient } from 'pg';
+import { open, type Database } from 'sqlite';
 import { getDatabase, getPool, isPostgreSQL } from '../../database';
-import { decryptCalendarToken, encryptCalendarToken } from './oauth';
-import type { ImportedTaskFields } from './mapping';
+import { decryptCalendarToken, encryptCalendarToken, GOOGLE_REQUEST_TIMEOUT_MS } from './oauth';
+import { GOOGLE_CALENDAR_TASK_SOURCE, type ImportedTaskFields } from './mapping';
+import { notifyLocal, publishCalendarTasksChanged } from './taskNotifications';
 
 // ---------------------------------------------------------------------------
 // Driver helpers
 // ---------------------------------------------------------------------------
 
+// Keep all calendar queries inside a transaction on its own connection.
+// Task schedules use the same handle. No Google calls or Socket.IO emits here.
+interface CalendarTransaction {
+  userId: string;
+  pg?: PoolClient;
+  sqlite?: Database;
+  tasksChanged: boolean;
+}
+const transaction = new AsyncLocalStorage<CalendarTransaction>();
+// Channel registration, webhook delivery and sync status also write to
+// SQLite. Queue them with the transactions so they cannot contend for the
+// file lock while the transaction is waiting for a sqlite3 worker thread.
+let sqliteQueue: Promise<void> = Promise.resolve();
+function serializeSqliteWrite<T>(work: () => Promise<T>): Promise<T> {
+  const pending = sqliteQueue.then(work);
+  sqliteQueue = pending.then(() => undefined, () => undefined);
+  return pending;
+}
+
+export async function calendarTransaction<T>(userId: string, work: () => Promise<T>): Promise<T> {
+  if (transaction.getStore()) throw new Error('Nested calendar transaction');
+  const tx: CalendarTransaction = { userId, tasksChanged: false };
+  const result = await runTransaction(tx, work);
+  // A socket refresh must only see committed rows, on either driver.
+  if (tx.tasksChanged) notifyLocal(userId);
+  return result;
+}
+
+async function runTransaction<T>(tx: CalendarTransaction, work: () => Promise<T>): Promise<T> {
+  const { userId } = tx;
+  if (isPostgreSQL()) {
+    const pg = await getPool().connect();
+    tx.pg = pg;
+    try {
+      await pg.query('BEGIN');
+      // Same lock order for a grant replacement, disabling imports and applying
+      // a batch. Updating the switches also conflicts with this row lock.
+      const locked = await pg.query('SELECT user_id FROM google_calendar_connections WHERE user_id = $1 FOR UPDATE', [userId]);
+      if (!locked.rowCount) {
+        // Serialize two first-time grants even when there is no row to lock yet.
+        await pg.query('SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE', [userId]);
+        await pg.query('SELECT user_id FROM google_calendar_connections WHERE user_id = $1 FOR UPDATE', [userId]);
+      }
+      const result = await transaction.run(tx, work);
+      if (tx.tasksChanged) await publishCalendarTasksChanged(pg, userId);
+      await pg.query('COMMIT');
+      return result;
+    } catch (error) {
+      await pg.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      pg.release();
+    }
+  }
+
+  // SQLite only has one writer. Use a dedicated handle so other requests
+  // cannot accidentally commit/roll back with this transaction. An in-memory
+  // database exists solely on its original handle.
+  return serializeSqliteWrite(async () => {
+    const shared = getDatabase();
+    const sqlite = shared.config.filename === ':memory:' ? shared : await open(shared.config);
+    tx.sqlite = sqlite;
+    try {
+      await sqlite.exec('BEGIN IMMEDIATE');
+      const result = await transaction.run(tx, work);
+      await sqlite.exec('COMMIT');
+      return result;
+    } catch (error) {
+      await sqlite.exec('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      if (sqlite !== shared) await sqlite.close();
+    }
+  });
+}
+
 const sql = (text: string): string => (isPostgreSQL() ? text : text.replace(/\$\d+/g, '?'));
 
 async function one<T>(text: string, params: unknown[]): Promise<T | null> {
   if (isPostgreSQL()) {
-    const result = await getPool().query(text, params);
+    const result = await (transaction.getStore()?.pg ?? getPool()).query(text, params);
     return (result.rows[0] as T) ?? null;
   }
-  return (await getDatabase().get<T>(sql(text), params)) ?? null;
+  return (await (transaction.getStore()?.sqlite ?? getDatabase()).get<T>(sql(text), params)) ?? null;
 }
 
 async function many<T>(text: string, params: unknown[]): Promise<T[]> {
   if (isPostgreSQL()) {
-    const result = await getPool().query(text, params);
+    const result = await (transaction.getStore()?.pg ?? getPool()).query(text, params);
     return result.rows as T[];
   }
-  return (await getDatabase().all<T[]>(sql(text), params)) ?? [];
+  return (await (transaction.getStore()?.sqlite ?? getDatabase()).all<T[]>(sql(text), params)) ?? [];
 }
 
 /** Runs a write and returns how many rows it touched. */
 async function exec(text: string, params: unknown[]): Promise<number> {
   if (isPostgreSQL()) {
-    const result = await getPool().query(text, params);
+    const result = await (transaction.getStore()?.pg ?? getPool()).query(text, params);
     return result.rowCount ?? 0;
   }
-  const result = await getDatabase().run(sql(text), params);
-  return result.changes ?? 0;
+  const handle = transaction.getStore()?.sqlite;
+  const write = async (sqlite: Database) => (await sqlite.run(sql(text), params)).changes ?? 0;
+  return handle ? write(handle) : serializeSqliteWrite(() => write(getDatabase()));
+}
+
+// Shared driver helpers for the calendar import queue.
+export const calendarDb = { one, many, exec };
+
+// Cross-replica exclusion for one outbound write (including a possible
+// conflict PATCH and OAuth refresh) or one grant transition. No connection
+// or SQL transaction is held while waiting for Google. Abandoned locks expire.
+const WRITE_LOCK_MS = 6 * GOOGLE_REQUEST_TIMEOUT_MS;
+
+export async function withCalendarWriteLock<T>(userId: string, work: () => Promise<T>): Promise<T> {
+  const owner = randomUUID();
+  const deadline = Date.now() + WRITE_LOCK_MS;
+  let wait = 50;
+  for (;;) {
+    const now = Date.now();
+    const acquired = await exec(
+      `INSERT INTO google_calendar_write_locks (user_id, owner_id, expires_at)
+       VALUES ($1, $2, $3) ON CONFLICT (user_id) DO UPDATE SET
+         owner_id = excluded.owner_id, expires_at = excluded.expires_at
+       WHERE google_calendar_write_locks.expires_at <= $4`,
+      [userId, owner, now + WRITE_LOCK_MS, now],
+    );
+    if (acquired) break;
+    if (now >= deadline) throw new Error('Calendar write lock timed out');
+    await delay(wait);
+    wait = Math.min(wait * 2, 500);
+  }
+  try {
+    return await work();
+  } finally {
+    await exec('DELETE FROM google_calendar_write_locks WHERE user_id = $1 AND owner_id = $2', [userId, owner]);
+  }
 }
 
 const nowIso = (): string => new Date().toISOString();
@@ -57,6 +172,9 @@ interface ConnectionRow {
   last_synced_at: string | null;
   last_sync_error: string | null;
   connected_at: string;
+  retry_at: string | number | null;
+  import_retry_at: string | number | null;
+  attempts: number | null;
 }
 
 export interface CalendarConnection {
@@ -71,6 +189,9 @@ export interface CalendarConnection {
   lastSyncedAt: string | null;
   lastSyncError: string | null;
   connectedAt: string;
+  quotaRetryAt: number;
+  importRetryAt: number;
+  quotaAttempts: number;
 }
 
 export interface CalendarTokens {
@@ -87,24 +208,40 @@ const toConnection = (row: ConnectionRow): CalendarConnection => ({
   lastSyncedAt: row.last_synced_at,
   lastSyncError: row.last_sync_error,
   connectedAt: row.connected_at,
+  quotaRetryAt: Number(row.retry_at ?? 0),
+  importRetryAt: Number(row.import_retry_at ?? 0),
+  quotaAttempts: row.attempts ?? 0,
 });
 
 export async function getConnection(userId: string): Promise<CalendarConnection | null> {
-  const row = await one<ConnectionRow>('SELECT * FROM google_calendar_connections WHERE user_id = $1', [userId]);
+  const row = await one<ConnectionRow>(
+    // Read all deadlines together. A debounce or continuation (attempts = 0)
+    // does not prevent the user from manually refreshing the calendar.
+    `SELECT c.*, q.retry_at, q.attempts, i.due_at AS import_retry_at FROM google_calendar_connections c
+     LEFT JOIN google_calendar_quota q ON q.user_id = c.user_id AND q.connected_at = c.connected_at
+     LEFT JOIN google_calendar_imports i ON i.user_id = c.user_id AND i.connected_at = c.connected_at AND i.attempts > 0
+     WHERE c.user_id = $1`, [userId],
+  );
   return row ? toConnection(row) : null;
 }
 
-/** Null when there is no connection or its tokens can't be read (key changed). */
-export async function getConnectionTokens(userId: string): Promise<CalendarTokens | null> {
-  const row = await one<Pick<ConnectionRow, 'access_token' | 'refresh_token'>>(
-    'SELECT access_token, refresh_token FROM google_calendar_connections WHERE user_id = $1',
+/** Read tokens and their grant version together. A delayed OAuth refresh
+ * must never overwrite another connection's credentials. */
+export async function getCalendarGrant(userId: string): Promise<(CalendarTokens & { connectedAt: string }) | null> {
+  const row = await one<Pick<ConnectionRow, 'access_token' | 'refresh_token' | 'connected_at'>>(
+    'SELECT access_token, refresh_token, connected_at FROM google_calendar_connections WHERE user_id = $1',
     [userId],
   );
   if (!row) return null;
   const accessToken = decryptCalendarToken(row.access_token, userId);
   const refreshToken = decryptCalendarToken(row.refresh_token, userId);
   if (!accessToken || !refreshToken) return null;
-  return { accessToken, refreshToken };
+  return { accessToken, refreshToken, connectedAt: row.connected_at };
+}
+
+export async function getConnectionTokens(userId: string): Promise<CalendarTokens | null> {
+  const grant = await getCalendarGrant(userId);
+  return grant && { accessToken: grant.accessToken, refreshToken: grant.refreshToken };
 }
 
 /** Creates the connection, or replaces the tokens of an existing one (its two switches are kept). */
@@ -112,32 +249,46 @@ export async function saveConnection(
   userId: string,
   tokens: CalendarTokens,
   email: string | null,
-): Promise<void> {
-  const now = nowIso();
-  await exec(
-    `INSERT INTO google_calendar_connections
-       (user_id, access_token, refresh_token, google_email, import_events, export_tasks,
-        needs_reconnect, last_synced_at, last_sync_error, connected_at, updated_at)
-     VALUES ($1, $2, $3, $4, TRUE, TRUE, FALSE, NULL, NULL, $5, $6)
-     ON CONFLICT (user_id) DO UPDATE SET
-       access_token = excluded.access_token,
-       refresh_token = excluded.refresh_token,
-       google_email = excluded.google_email,
-       needs_reconnect = FALSE,
-       last_sync_error = NULL,
-       connected_at = excluded.connected_at,
-       updated_at = excluded.updated_at`,
-    [userId, encryptCalendarToken(tokens.accessToken, userId), encryptCalendarToken(tokens.refreshToken, userId), email, now, now],
-  );
+): Promise<number> {
+  return calendarTransaction(userId, async () => {
+    const previous = await getConnection(userId);
+    // Even reauthorizations within a single millisecond get distinct versions.
+    const previousMs = Date.parse(previous?.connectedAt ?? '') || 0;
+    const now = new Date(Math.max(Date.now(), previousMs + 1)).toISOString();
+    let removed = 0;
+    if (previous?.email && email && previous.email !== email) {
+      removed = await deleteOpenImportedTasks(userId);
+      await deleteLinks(userId);
+    }
+    await exec(
+      `INSERT INTO google_calendar_connections
+         (user_id, access_token, refresh_token, google_email, import_events, export_tasks,
+          needs_reconnect, last_synced_at, last_sync_error, connected_at, updated_at)
+       VALUES ($1, $2, $3, $4, TRUE, TRUE, FALSE, NULL, NULL, $5, $6)
+       ON CONFLICT (user_id) DO UPDATE SET
+         access_token = excluded.access_token,
+         refresh_token = excluded.refresh_token,
+         google_email = excluded.google_email,
+         needs_reconnect = FALSE,
+         last_synced_at = NULL,
+         last_sync_error = NULL,
+         connected_at = excluded.connected_at,
+         updated_at = excluded.updated_at`,
+      [userId, encryptCalendarToken(tokens.accessToken, userId), encryptCalendarToken(tokens.refreshToken, userId), email, now, now],
+    );
+    await clearImportState(userId);
+    await exec('DELETE FROM google_calendar_quota WHERE user_id = $1', [userId]);
+    return removed;
+  });
 }
 
 /** Google rotated the access token (and sometimes the refresh token). */
-export async function saveRefreshedTokens(userId: string, tokens: CalendarTokens): Promise<void> {
+export async function saveRefreshedTokens(userId: string, connectedAt: string, tokens: CalendarTokens): Promise<void> {
   await exec(
     `UPDATE google_calendar_connections
      SET access_token = $1, refresh_token = $2, updated_at = $3
-     WHERE user_id = $4`,
-    [encryptCalendarToken(tokens.accessToken, userId), encryptCalendarToken(tokens.refreshToken, userId), nowIso(), userId],
+     WHERE user_id = $4 AND connected_at = $5`,
+    [encryptCalendarToken(tokens.accessToken, userId), encryptCalendarToken(tokens.refreshToken, userId), nowIso(), userId, connectedAt],
   );
 }
 
@@ -168,42 +319,94 @@ export async function saveSettings(
 
 /**
  * Records how a run went. Only a full run (import and export) moves
- * `last_synced_at`, the time the throttles compare against: an export-only
- * run right after a task write must not make the next full sync look recent.
+ * `last_synced_at`, the time the throttles compare against. Push imports,
+ * failed attempts and immediate exports must not suppress a manual refresh.
  */
 export async function markSynced(
-  userId: string,
+  connection: CalendarConnection,
   error: string | null,
   fullRun = true,
   at: Date = new Date(),
 ): Promise<void> {
+  const { userId, connectedAt } = connection;
   const now = at.toISOString();
   if (!fullRun) {
     await exec(
-      'UPDATE google_calendar_connections SET last_sync_error = $1, updated_at = $2 WHERE user_id = $3',
-      [error, now, userId],
+      'UPDATE google_calendar_connections SET last_sync_error = $1, updated_at = $2 WHERE user_id = $3 AND connected_at = $4 AND COALESCE(needs_reconnect, FALSE) = FALSE',
+      [error, now, userId, connectedAt],
     );
     return;
   }
   await exec(
     `UPDATE google_calendar_connections
      SET last_synced_at = $1, last_sync_error = $2, updated_at = $3
-     WHERE user_id = $4`,
-    [now, error, now, userId],
+     WHERE user_id = $4 AND connected_at = $5 AND COALESCE(needs_reconnect, FALSE) = FALSE`,
+    [now, error, now, userId, connectedAt],
   );
 }
 
-export async function markNeedsReconnect(userId: string): Promise<void> {
+export function retryDeadline(attempts: number): number {
+  const delay = Math.min(300_000, 5000 * 2 ** Math.min(attempts, 6));
+  return Date.now() + delay + Math.floor(Math.random() * delay / 4);
+}
+
+/** Serialize quota failures across replicas and ignore responses from retired grants. */
+export async function recordQuotaLimit(connection: CalendarConnection): Promise<number | undefined> {
+  const { userId, connectedAt } = connection;
+  return calendarTransaction(userId, async () => {
+    const current = await getConnection(userId);
+    if (current?.connectedAt !== connectedAt) return;
+    const deadline = Math.max(current.quotaRetryAt, retryDeadline(current.quotaAttempts));
+    await exec(
+      `INSERT INTO google_calendar_quota (user_id, connected_at, retry_at, attempts)
+       VALUES ($1, $2, $3, $4) ON CONFLICT (user_id) DO UPDATE SET
+         connected_at = excluded.connected_at, retry_at = excluded.retry_at, attempts = excluded.attempts`,
+      [userId, connectedAt, deadline, current.quotaAttempts + 1],
+    );
+    return deadline;
+  });
+}
+
+export async function clearExpiredQuota(connection: CalendarConnection): Promise<void> {
+  if (!connection.quotaAttempts) return;
+  // A concurrent failure can extend the deadline while this run is finishing.
   await exec(
-    `UPDATE google_calendar_connections
-     SET needs_reconnect = TRUE, last_sync_error = $1, updated_at = $2
-     WHERE user_id = $3`,
-    ['reauth_required', nowIso(), userId],
+    'DELETE FROM google_calendar_quota WHERE user_id = $1 AND connected_at = $2 AND retry_at = $3 AND retry_at <= $4',
+    [connection.userId, connection.connectedAt, connection.quotaRetryAt, Date.now()],
   );
 }
 
-export async function deleteConnection(userId: string): Promise<void> {
-  await exec('DELETE FROM google_calendar_connections WHERE user_id = $1', [userId]);
+export async function markNeedsReconnect(connection: CalendarConnection): Promise<boolean> {
+  const { userId, connectedAt } = connection;
+  return calendarTransaction(userId, async () => {
+    const matched = await exec(
+      `UPDATE google_calendar_connections
+       SET needs_reconnect = TRUE, last_sync_error = $1, updated_at = $2
+       WHERE user_id = $3 AND connected_at = $4`,
+      ['reauth_required', nowIso(), userId, connectedAt],
+    );
+    if (matched) await clearImportState(userId);
+    return Boolean(matched);
+  });
+}
+
+// SQLite may be running without FK enforcement. Explicitly remove both rows.
+export async function clearImportState(userId: string): Promise<void> {
+  await exec('DELETE FROM google_calendar_channels WHERE user_id = $1', [userId]);
+  await exec('DELETE FROM google_calendar_import_pages WHERE user_id = $1', [userId]);
+  await exec('DELETE FROM google_calendar_imports WHERE user_id = $1', [userId]);
+}
+
+export async function deleteConnection(userId: string, expectedGrant?: string): Promise<number | null> {
+  return calendarTransaction(userId, async () => {
+    if (expectedGrant && (await getConnection(userId))?.connectedAt !== expectedGrant) return null;
+    await clearImportState(userId);
+    const removed = await removeOpenImportedTasksKeepingHistory(userId);
+    await deleteLinks(userId, 'export');
+    await exec('DELETE FROM google_calendar_quota WHERE user_id = $1', [userId]);
+    await exec('DELETE FROM google_calendar_connections WHERE user_id = $1', [userId]);
+    return removed;
+  });
 }
 
 /** Users the scheduler syncs: connected, and Google still accepts their tokens. */
@@ -340,8 +543,14 @@ export async function deleteImportLinksBefore(userId: string, date: string): Pro
 // Tasks
 // ---------------------------------------------------------------------------
 
-/** `tasks.source` of a task that mirrors a Google event. */
-export const GOOGLE_CALENDAR_TASK_SOURCE = 'google_calendar';
+// Coalesce all task mutations in a batch into one owner-scoped notification.
+async function writeTasks(userId: string, sql: string, params: unknown[]): Promise<number> {
+  const tx = transaction.getStore();
+  if (tx?.userId !== userId) throw new Error('Calendar task write outside its user transaction');
+  const changed = await exec(sql, params);
+  if (changed > 0) tx.tasksChanged = true;
+  return changed;
+}
 
 export interface SyncTaskRow {
   id: string;
@@ -379,7 +588,8 @@ export async function insertImportedTask(
   fields: ImportedTaskFields,
 ): Promise<void> {
   const now = nowIso();
-  await exec(
+  await writeTasks(
+    userId,
     `INSERT INTO tasks (id, user_id, title, due_date, time, source, created_at, updated_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
     [taskId, userId, fields.title, fields.dueDate, fields.time, GOOGLE_CALENDAR_TASK_SOURCE, now, now],
@@ -392,7 +602,8 @@ export async function updateImportedTask(
   taskId: string,
   fields: ImportedTaskFields,
 ): Promise<void> {
-  await exec(
+  await writeTasks(
+    userId,
     'UPDATE tasks SET title = $1, due_date = $2, time = $3, updated_at = $4 WHERE id = $5 AND user_id = $6',
     [fields.title, fields.dueDate, fields.time, nowIso(), taskId, userId],
   );
@@ -400,7 +611,8 @@ export async function updateImportedTask(
 
 /** Deletes the task only if it is still open (the user may have completed it meanwhile). */
 export async function deleteOpenTask(userId: string, taskId: string): Promise<boolean> {
-  const deleted = await exec(
+  const deleted = await writeTasks(
+    userId,
     'DELETE FROM tasks WHERE id = $1 AND user_id = $2 AND (completed IS NULL OR completed = FALSE)',
     [taskId, userId],
   );
@@ -413,7 +625,8 @@ export async function deleteOpenTask(userId: string, taskId: string): Promise<bo
  * Returns how many were removed.
  */
 export async function deleteOpenImportedTasks(userId: string): Promise<number> {
-  return exec(
+  return writeTasks(
+    userId,
     `DELETE FROM tasks
      WHERE user_id = $1
        AND (completed IS NULL OR completed = FALSE)
@@ -423,4 +636,16 @@ export async function deleteOpenImportedTasks(userId: string): Promise<number> {
        )`,
     [userId, userId],
   );
+}
+
+/**
+ * Removes the open mirrors and their links. Completed tasks and tasks the user
+ * deleted keep their links, so turning the import on again (or connecting the
+ * calendar again) brings back neither a duplicate nor a deleted task.
+ */
+export async function removeOpenImportedTasksKeepingHistory(userId: string): Promise<number> {
+  await tombstoneImportLinksWithoutTask(userId);
+  const removed = await deleteOpenImportedTasks(userId);
+  await deleteImportLinksWithoutTask(userId);
+  return removed;
 }
