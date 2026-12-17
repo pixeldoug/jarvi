@@ -19,6 +19,7 @@
     "managePlan": "Manage Plan",
     "loadFailed": "We couldn't load your plan.",
     "upgradeTitle": "Switch to the Pro plan",
+    "subscribeDuringTrial": "If you subscribe now, you're charged today and the subscription replaces your free trial, which would end on {{date}}.",
     "status": {
       "free": "Free",
       "trialEnds": "Your free trial ends on {{date}}.",
