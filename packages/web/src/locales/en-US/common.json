@@ -85,5 +85,13 @@
       "cardTitle": "Money tracking",
       "body": "Your financial info will show up here. We're still building this."
     }
+  },
+  "consent": {
+    "label": "Cookie notice",
+    "text": "We use cookies and third-party tools (PostHog, Meta and OpenAI) to measure how the app is used and how our ads perform. They only turn on if you accept. Learn more in our <privacy>Privacy Policy</privacy>.",
+    "accept": "Accept",
+    "decline": "Decline",
+    "settingLabel": "Allow measurement and ad cookies",
+    "settingHint": "PostHog, Meta and OpenAI measure how the app is used and how our ads perform. Turning this off reloads the app without them. Learn more in our <privacy>Privacy Policy</privacy>."
   }
 }

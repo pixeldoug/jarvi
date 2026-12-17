@@ -1,0 +1,51 @@
+/* Bottom card, above the page but not a modal: the page stays usable. */
+.banner {
+  position: fixed;
+  z-index: 1000;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  width: min(560px, calc(100% - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid #d8dde0;
+  border-radius: 16px;
+  background: #fff;
+  color: var(--text-strong);
+  box-shadow: 0 8px 32px rgba(3, 7, 18, 0.16);
+}
+
+.text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-muted);
+}
+
+.link {
+  color: var(--text-strong);
+  text-decoration: underline;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Same size for both choices: refusing is as easy as accepting. */
+.button {
+  min-width: 112px;
+}
+
+@media (max-width: 480px) {
+  .actions {
+    flex-direction: column-reverse;
+  }
+
+  .button {
+    width: 100%;
+  }
+}

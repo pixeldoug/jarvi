@@ -526,5 +526,12 @@
         "watchUpcoming": "Upcoming"
       }
     }
+  },
+  "consent": {
+    "label": "Cookie notice",
+    "text": "We use cookies and third-party tools (PostHog, Meta and OpenAI) to measure how the site is used and how our ads perform. They only turn on if you accept. Learn more in our <privacy>Privacy Policy</privacy>.",
+    "accept": "Accept",
+    "decline": "Decline",
+    "preferences": "Cookie preferences"
   }
 }

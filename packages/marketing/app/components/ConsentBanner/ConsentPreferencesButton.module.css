@@ -1,0 +1,10 @@
+/* Looks like the footer links next to it (it opens the banner, not a page). */
+.button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}

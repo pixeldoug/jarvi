@@ -9,6 +9,7 @@ import styles from './HomeV2.module.css';
 import { LOCALE_NAMES, LOCALE_QUERY_PARAM, SUPPORTED_LOCALES, type Locale } from '../../../i18n/locale';
 import { Link, getPathname, usePathname } from '../../../i18n/navigation';
 import { Button } from '../../components/Button/Button';
+import { ConsentPreferencesButton } from '../../components/ConsentBanner/ConsentPreferencesButton';
 import { APP_LOGIN_PATH, APP_SIGNUP_PATH, APP_URL, withAttribution } from '../../lib/appLinks';
 import { persistAttribution } from '../../lib/attribution';
 import { trackLead } from '../../lib/metaPixelBootstrap';
@@ -247,6 +248,7 @@ export function CtaFooter({ signupHref, goAttributed }: LinksProps) {
           <Link href="/manifesto">{t('footer.manifesto')}</Link>
           <Link href="/termos-de-uso">{t('footer.terms')}</Link>
           <Link href="/politica-de-privacidade">{t('footer.privacy')}</Link>
+          <ConsentPreferencesButton />
           <LocaleToggle className={styles.localeToggleFooter} />
         </div>
       </footer>

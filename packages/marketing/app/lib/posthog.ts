@@ -1,6 +1,7 @@
 'use client';
 
 import posthog from 'posthog-js';
+import { hasTrackingConsent } from './consent';
 import { dropInAppBrowserExceptions } from './dropInAppBrowserExceptions';
 
 const POSTHOG_KEY = process.env.NEXT_PUBLIC_POSTHOG_KEY?.trim();
@@ -11,7 +12,12 @@ const POSTHOG_KEY = process.env.NEXT_PUBLIC_POSTHOG_KEY?.trim();
 const isValidKey =
   !!POSTHOG_KEY && POSTHOG_KEY.startsWith('phc_') && !POSTHOG_KEY.includes('SUBSTITUA');
 
-if (typeof window !== 'undefined' && isValidKey && !posthog.__loaded) {
+/**
+ * Starts PostHog. Only after the visitor accepted the trackers (lib/consent):
+ * on load when the choice is already stored, or from the consent banner.
+ */
+export function startPostHog(): void {
+  if (typeof window === 'undefined' || !isValidKey || posthog.__loaded) return;
   posthog.init(POSTHOG_KEY, {
     // Same-origin reverse proxy (see rewrites in next.config.mjs) so requests
     // are not blocked by ad/privacy blockers that block us.i.posthog.com.
@@ -29,6 +35,17 @@ if (typeof window !== 'undefined' && isValidKey && !posthog.__loaded) {
   // `locale` follows the page language (<html lang>, set from the URL) so
   // funnels can be split by language.
   posthog.register({ platform: 'marketing', locale: document.documentElement.lang || undefined });
+}
+
+/** Stops PostHog before the page reloads after a refusal: no more events or cookies. */
+export function stopPostHog(): void {
+  if (!posthog.__loaded) return;
+  posthog.set_config({ disable_persistence: true });
+  posthog.opt_out_capturing();
+}
+
+if (typeof window !== 'undefined' && hasTrackingConsent()) {
+  startPostHog();
 }
 
 export { posthog };

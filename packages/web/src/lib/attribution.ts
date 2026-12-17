@@ -1,3 +1,5 @@
+import { hasTrackingConsent } from './consent';
+
 /**
  * Paid-traffic identifiers that must survive jarvi.life → app.jarvi.life.
  * Keep this list in sync with `packages/marketing/app/lib/attribution.ts`.
@@ -69,8 +71,13 @@ export function readAttribution(): AttributionMap {
   return result;
 }
 
+/**
+ * Stores the click ids and UTMs in first-party cookies. Only after the person
+ * accepted the trackers (lib/consent); before that it just reads the URL.
+ */
 export function persistAttribution(): AttributionMap {
   const attrs = readAttribution();
+  if (!hasTrackingConsent()) return attrs;
   const params = new URLSearchParams();
   for (const key of ATTRIBUTION_KEYS) {
     const value = attrs[key];
@@ -134,11 +141,13 @@ export interface OpenAiAdsContext {
  */
 export function readOpenAiAdsContext(): OpenAiAdsContext {
   const attrs = persistAttribution();
-  const obref = sanitize(getCookie('__obref'));
+  // OpenAI's click references only with the person's opt-in (lib/consent).
+  const adsAllowed = hasTrackingConsent();
+  const obref = adsAllowed ? sanitize(getCookie('__obref')) : undefined;
   const eventSourceUrl =
     typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : undefined;
   return {
-    oppref: attrs.oppref,
+    oppref: adsAllowed ? attrs.oppref : undefined,
     obref,
     utmSource: attrs.utm_source,
     utmMedium: attrs.utm_medium,

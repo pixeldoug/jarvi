@@ -1,0 +1,37 @@
+.setting {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sizes-2);
+  width: 100%;
+}
+
+/* Same row as the dark-mode switch in Aparência. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--sizes-2);
+}
+
+.label {
+  font-family: var(--typography-label-md-font-family);
+  font-size: var(--typography-label-md-font-size);
+  font-weight: var(--typography-label-md-font-weight);
+  line-height: var(--typography-label-md-line-height);
+  letter-spacing: var(--typography-label-md-letter-spacing);
+  color: var(--semantic-content-primary);
+}
+
+.hint {
+  margin: 0;
+  font-family: var(--typography-body-md-font-family);
+  font-size: var(--typography-body-md-font-size);
+  font-weight: var(--typography-body-md-font-weight);
+  line-height: var(--typography-body-md-line-height);
+  letter-spacing: var(--typography-body-md-letter-spacing);
+  color: var(--semantic-content-secondary);
+}
+
+.link {
+  color: var(--semantic-content-primary);
+  text-decoration: underline;
+}

@@ -526,5 +526,12 @@
         "watchUpcoming": "Próximas"
       }
     }
+  },
+  "consent": {
+    "label": "Aviso de cookies",
+    "text": "Usamos cookies e ferramentas de terceiros (PostHog, Meta e OpenAI) para medir o uso do site e o resultado dos nossos anúncios. Elas só são ativadas se você aceitar. Saiba mais na <privacy>Política de Privacidade</privacy>.",
+    "accept": "Aceitar",
+    "decline": "Recusar",
+    "preferences": "Preferências de cookies"
   }
 }

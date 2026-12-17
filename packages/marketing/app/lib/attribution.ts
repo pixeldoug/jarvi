@@ -1,3 +1,5 @@
+import { hasTrackingConsent } from './consent';
+
 /**
  * Paid-traffic identifiers that must survive jarvi.life → app.jarvi.life.
  *
@@ -72,8 +74,14 @@ export function readAttribution(): AttributionMap {
   return result;
 }
 
+/**
+ * Stores the click ids and UTMs in first-party cookies for the hop to the app.
+ * Only after the visitor accepted the trackers (lib/consent); before that it
+ * just reads them from the URL.
+ */
 export function persistAttribution(): AttributionMap {
   const attrs = readAttribution();
+  if (!hasTrackingConsent()) return attrs;
   const params = new URLSearchParams();
   for (const key of ATTRIBUTION_KEYS) {
     const value = attrs[key];
