@@ -35,6 +35,7 @@
     "checkoutPending": "Pagamento em processamento. O Pro é ativado assim que for confirmado; um boleto pode levar até 3 dias úteis."
   },
   "billingTerms": {
+    "charge": "O valor do plano escolhido é cobrado quando você assina e de novo a cada renovação.",
     "renewal": "A assinatura renova automaticamente a cada mês ou ano, conforme o plano, até você cancelar. Você pode cancelar em Pagamentos > Gerenciar Plano.",
     "legal": "Ao assinar, você concorda com os <terms>Termos de Uso</terms> e a <privacy>Política de Privacidade</privacy>."
   },

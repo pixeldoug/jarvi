@@ -35,6 +35,7 @@
     "checkoutPending": "Payment is being processed. Pro turns on as soon as it is confirmed; a boleto can take up to 3 business days."
   },
   "billingTerms": {
+    "charge": "You're charged the price of the plan you choose when you subscribe, and again at each renewal.",
     "renewal": "Your subscription renews automatically every month or year, depending on the plan, until you cancel. You can cancel in Billing > Manage Plan.",
     "legal": "By subscribing, you agree to the <terms>Terms of Use</terms> and the <privacy>Privacy Policy</privacy>."
   },

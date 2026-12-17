@@ -2,9 +2,12 @@
  * BillingTerms - what a subscriber agrees to, shown under the plan cards
  * (UpgradeDialog, Pagamentos) before the Subscribe button is clicked.
  *
- * States only how the subscription works (auto-renewal until canceled, and
- * where to cancel), plus the Terms and Privacy links. Refund rules are not
- * stated here: they need a decision and a section in the Terms first.
+ * States only how the subscription works (charged when subscribing and at
+ * each renewal, auto-renewal until canceled, where to cancel), plus the Terms
+ * and Privacy links. Not stated here, as they need a decision and a section in
+ * the Terms first (the Terms have no billing section yet): refunds, and whether
+ * canceling keeps Pro until the end of the paid period (a Billing Portal
+ * setting in the Stripe dashboard, not in this code).
  */
 
 import { Trans, useTranslation } from 'react-i18next';
@@ -20,7 +23,9 @@ export function BillingTerms() {
 
   return (
     <div className={styles.root}>
-      <p className={styles.text}>{t('billingTerms.renewal')}</p>
+      <p className={styles.text}>
+        {t('billingTerms.charge')} {t('billingTerms.renewal')}
+      </p>
       <p className={styles.text}>
         <Trans
           t={t}
