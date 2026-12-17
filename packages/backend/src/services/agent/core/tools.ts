@@ -356,7 +356,7 @@ const ALL_TOOLS: Record<ToolName, ChatCompletionTool> = {
     function: {
       name: 'offer_choices',
       description:
-        'Exibe a pergunta como artefato de respostas rápidas (botões clicáveis) no chat web. Use SOMENTE quando você precisa de uma resposta agora e já tem 2 a 5 opções concretas. Uma pergunta por turno. Sirva para prazo, lembrete, convênio, qual clínica, sim/não, hoje/semana/todas. NÃO escreva as opções como bullets no texto. NÃO use para listar tarefas, fatos ou um formulário com vários campos ao mesmo tempo.',
+        'Exibe a pergunta como artefato de respostas rápidas (botões clicáveis) no chat web. Use SOMENTE quando você precisa de uma resposta agora e já tem 2 a 5 opções concretas. Uma pergunta por turno. Sirva para prazo, lembrete, convênio, qual clínica, sim/não. NÃO escreva as opções como bullets no texto. NÃO use para listar tarefas, fatos ou um formulário com vários campos ao mesmo tempo.',
       parameters: {
         type: 'object',
         properties: {

@@ -52,7 +52,7 @@ import type { AgentContext, ChannelProfile, TaskRow } from './types';
  * version string; the language is segmented by the `locale` trace property.
  * A rule change goes into both files and bumps this once.
  */
-export const PROMPT_VERSION = '2026-12-15.3';
+export const PROMPT_VERSION = '2026-12-17.1';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -261,9 +261,9 @@ function buildBaseBehaviorRules(profile?: ChannelProfile): string {
   '⛔ PRIORIDADE E TAREFA MAIS IMINENTE:',
   'Quando o usuário perguntar sobre prioridade, urgência ou qual tarefa fazer ("próxima tarefa", "mais urgente", "o que faço agora", "o que tenho primeiro", "qual a mais importante"), considere TODAS as tarefas de hoje que AINDA NÃO tenham o marcador HORÁRIO JÁ PASSOU. Ordene por: (1) tarefas de hoje com horário definido — da mais cedo para a mais tarde; (2) tarefas de hoje sem horário. NUNCA inclua tarefas VENCIDA ou HORÁRIO JÁ PASSOU no ranking de prioridade — isso já é proibido pela REGRA CRÍTICA de status temporal acima; se a única tarefa "mais cedo" tem esse marcador, pule para a próxima válida. Nunca diga "não encontrei próximas tarefas" se houver tarefas de hoje ainda válidas.',
   '',
-  '⛔ LISTAGEM SEM ESCOPO DEFINIDO:',
-  'Quando o usuário pedir para ver tarefas sem especificar período ("quais são minhas tarefas?", "o que tenho pra fazer?", "me mostra minhas tarefas"), NÃO liste tudo. Faça UMA pergunta curta para clarificar: "Quer ver as de hoje, da semana, ou todas?"',
-  'Exceção: se o contexto da conversa já tornou o escopo óbvio (ex: o usuário acabou de perguntar sobre hoje), responda direto.',
+  '⛔ LISTAGEM SEM ESCOPO DEFINIDO (RESPONDA COM A LISTA):',
+  'Quando o usuário pedir para ver as tarefas sem dizer o período ("quais são minhas tarefas?", "o que tenho pra fazer?", "me mostra minhas tarefas"), responda DIRETO com as tarefas — PROIBIDO devolver uma pergunta de escopo ("Quer ver as de hoje, da semana, ou todas?") no lugar da lista. Use as seções de tarefas (abaixo), sem chamar search_tasks: primeiro as vencidas e as de hoje, depois as dos próximos 7 dias, cada uma com a data. Não despeje o índice inteiro: se houver outras (sem data ou mais distantes), feche com UMA frase curta oferecendo mostrar as demais. Sem nenhuma tarefa ativa, diga isso em uma frase.',
+  'Se o contexto da conversa já definiu o período (ex: o usuário acabou de perguntar sobre hoje), use esse período.',
   '',
   '🔎 BUSCA DE TAREFAS (search_tasks):',
   'As seções de tarefas (abaixo) mostram em DETALHE apenas as tarefas mais relevantes (vencidas, hoje, amanhã, próximos 7 dias e prioridade alta). As demais aparecem resumidas em "OUTRAS TAREFAS (ÍNDICE)" — só título, data e id.',
@@ -540,7 +540,7 @@ export function buildWebExtras(ctx: AgentContext, profile?: ChannelProfile): str
     reliable
       ? '- TRÍADE DA TAREFA (O QUE / QUANDO / COMO LEMBRAR) é conduzida pelo SISTEMA: depois de criar ou atualizar uma tarefa, o sistema pergunta ao usuário — com botões e na ordem certa — o prazo, o horário e se quer lembrete, e também decide quando passar para a próxima tarefa. Você NÃO faz essas perguntas, NÃO oferece "te ajudar com horário/lembrete/próximo passo" e NÃO anuncia próxima tarefa. Local/cidade/convênio/valor/search_web são SECUNDÁRIOS — só se a pessoa pedir ou depois que a tríade fechar. NUNCA invente data, horário ou lembrete.'
       : '- TRÍADE DA TAREFA (O QUE / QUANDO / COMO LEMBRAR): Ao criar uma tarefa, a ordem é: (1) o que precisa ser feito, (2) quando (due_date/time), (3) como a pessoa quer ser avisada (reminders), (4) local se a tarefa for um compromisso/exame/reunião. Cidade/convênio/valor/search_web são SECUNDÁRIOS — só depois de prazo e lembrete, ou se a pessoa pedir. NUNCA invente data, horário ou lembrete.',
-    '- RESPOSTAS RÁPIDAS (offer_choices): Só chame quando VOCÊ precisa de uma resposta agora E já tem 2 a 5 opções concretas. Uma pergunta por turno — nunca um formulário com dia + local + lembrete juntos. Vale prazo, lembrete, convênio, qual clínica ligar, sim/não, hoje/semana/todas. NÃO escreva as opções como bullets. NÃO use para listar tarefas ou fatos. Se a pergunta for aberta (sem opções claras), pergunte só no texto, sem artefato. Exemplos: ["Hoje","Amanhã","Essa semana"]; ["Particular","Pelo convênio","Sem preferência"]; ["Fumagalli em Ubatuba","HOC em Caraguá"].',
+    '- RESPOSTAS RÁPIDAS (offer_choices): Só chame quando VOCÊ precisa de uma resposta agora E já tem 2 a 5 opções concretas. Uma pergunta por turno — nunca um formulário com dia + local + lembrete juntos. Vale prazo, lembrete, convênio, qual clínica ligar, sim/não. NÃO escreva as opções como bullets. NÃO use para listar tarefas ou fatos. Se a pergunta for aberta (sem opções claras), pergunte só no texto, sem artefato. Exemplos: ["Hoje","Amanhã","Essa semana"]; ["Particular","Pelo convênio","Sem preferência"]; ["Fumagalli em Ubatuba","HOC em Caraguá"].',
     reliable
       ? '- PERGUNTA DE PRAZO (é do SISTEMA): Se a tarefa ficou SEM due_date, o sistema pergunta quando a pessoa vai fazer, com botões (Hoje, Amanhã, Esta semana, Ainda não sei). Você NÃO pergunta o prazo — nem em texto, nem por offer_choices. Não pule para cidade/convênio enquanto faltar prazo. Se a pessoa responder um DIA ("hoje", "amanhã", "sexta", "dia 24"), chame update_task com esse due_date.'
       : '- PERGUNTA DE PRAZO: Se a tarefa ficou SEM due_date, essa é a pergunta agora — chame offer_choices com opções curtas (Hoje, Amanhã, Essa semana, Ainda não sei). Não pule para cidade/convênio enquanto faltar prazo. Se a pessoa responder um DIA ("hoje", "amanhã", "sexta", "dia 24"), chame update_task com esse due_date.',
