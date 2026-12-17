@@ -527,6 +527,48 @@ export async function syncSubscriptionFromStripe(
   }
 }
 
+/** Statuses of a subscription that is still the user's: paid, in a Stripe trial, or owed. */
+const LIVE_SUBSCRIPTION_STATUSES = ['active', 'trialing', 'past_due'];
+
+/**
+ * The subscription to keep among a customer's, leaving out `excludeId`: the
+ * best status first (active, then trialing, then past_due), the newest among
+ * equals. Null when none is live.
+ */
+export function pickLiveSubscription(
+  subscriptions: Array<{ id: string; status: string; created: number }>,
+  excludeId: string,
+): { id: string; status: string } | null {
+  const rank = (status: string) => LIVE_SUBSCRIPTION_STATUSES.indexOf(status);
+  const live = subscriptions
+    .filter((item) => item.id !== excludeId && rank(item.status) >= 0)
+    .sort((a, b) => rank(a.status) - rank(b.status) || b.created - a.created);
+  return live[0] ? { id: live[0].id, status: live[0].status } : null;
+}
+
+/**
+ * Another live subscription of the customer, asked to Stripe. Used when the
+ * linked one ends: a customer can hold two (a double purchase), and the end
+ * of one must not turn a paying user back to Grátis. Null when there is none
+ * or Stripe can't be asked.
+ */
+export async function findLiveSubscription(
+  customerId: string,
+  excludeId: string,
+): Promise<{ id: string; status: string } | null> {
+  if (!stripe) return null;
+  try {
+    const list = await stripe.subscriptions.list({ customer: customerId, status: 'all', limit: 20 });
+    return pickLiveSubscription(list.data, excludeId);
+  } catch (error) {
+    console.error('[stripe] Could not list the customer subscriptions:', {
+      customerId,
+      message: error instanceof Error ? error.message : 'Unknown error',
+    });
+    return null;
+  }
+}
+
 /**
  * Create a Stripe Billing Portal session for the user to manage their subscription.
  */

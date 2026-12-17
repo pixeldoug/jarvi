@@ -355,7 +355,10 @@ export function Sidebar({
   const toggleSearch = useCallback(() => setIsSearchOpen((open) => !open), []);
   useCommandPaletteHotkey(isSearchOpen, toggleSearch);
 
-  const showProCta = subscription?.status !== 'active';
+  // Nothing about the plan until the server answered (`plan` is null while
+  // loading): a paying account must not flash "Plano Grátis" and the upgrade
+  // button on every load.
+  const showProCta = plan !== null && subscription?.status !== 'active';
 
   useEffect(() => {
     if (import.meta.env.DEV) {
@@ -487,11 +490,13 @@ export function Sidebar({
     isPlaceholderName(rawUserName) ? t('common:user.you') : rawUserName || t('common:user.fallbackName');
   const userAvatar = user?.avatar;
   const planLabel =
-    subscription?.status === 'trialing' && daysLeftInTrial !== null && daysLeftInTrial > 0
-      ? t('plan.trialDaysLeft', { count: daysLeftInTrial })
-      : subscription?.status === 'active'
-        ? t('plan.pro')
-        : t('plan.free');
+    plan === null
+      ? null
+      : subscription?.status === 'trialing' && daysLeftInTrial !== null && daysLeftInTrial > 0
+        ? t('plan.trialDaysLeft', { count: daysLeftInTrial })
+        : subscription?.status === 'active'
+          ? t('plan.pro')
+          : t('plan.free');
 
   const handleLogout = () => {
     setIsDropdownOpen(false);
