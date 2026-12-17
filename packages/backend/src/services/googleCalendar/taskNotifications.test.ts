@@ -5,7 +5,8 @@ import { it } from 'node:test';
 import * as database from '../../database';
 import * as ioManager from '../../utils/ioManager';
 import { commitImport, type ImportLease } from './importQueue';
-import { calendarTransaction, insertImportedTask } from './store';
+import { calendarTransaction, deleteConnection, getConnection, insertImportedTask } from './store';
+import { disableCalendarImports } from './sync';
 import { listenForCalendarTasks } from './taskNotifications';
 
 it('rolls back the cursor when pg_notify fails and emits only once after a successful retry', async (t) => {
@@ -55,6 +56,43 @@ it('rolls back the cursor when pg_notify fails and emits only once after a succe
   await importBatch([]);
   assert.deepEqual(log, ['BEGIN', 'lock', 'cursor', 'COMMIT', 'release']);
 });
+
+for (const action of ['opt-out', 'disconnect']) {
+  it(`commits ${action} and refreshes local tasks even if PostgreSQL cannot publish`, async (t) => {
+    const log: string[] = [];
+    const client = {
+      query: async (sql: string) => {
+        if (sql.includes('pg_notify')) {
+          log.push('notify');
+          throw new Error('synthetic publish failure');
+        }
+        if (sql === 'COMMIT' || sql === 'ROLLBACK') log.push(sql);
+        if (sql.includes('DELETE FROM tasks')) log.push('cleanup');
+        if (sql.includes('DELETE FROM google_calendar_connections')) log.push('disconnect');
+        if (sql.includes('SET import_events')) log.push('opt-out');
+        const rows = sql.includes('SELECT c.*') ? [{ user_id: 'ana', connected_at: 'grant' }] : [];
+        return { rowCount: 1, rows };
+      },
+      release: () => {},
+    };
+    t.mock.method(database, 'isPostgreSQL', () => true);
+    t.mock.method(database, 'getPool', () => ({ connect: async () => client, query: client.query }));
+    t.mock.method(ioManager, 'hasIO', () => true);
+    t.mock.method(ioManager, 'getIO', () => ({
+      to: (room: string) => ({ emit: (event: string) => log.push(room + ' ' + event) }),
+    }));
+    const connection = await getConnection('ana');
+    assert.ok(connection);
+    const removed = action === 'opt-out'
+      ? await disableCalendarImports(connection)
+      : await deleteConnection('ana', connection.connectedAt);
+    assert.equal(removed, 1);
+    assert.deepEqual(log, [
+      ...(action === 'opt-out' ? ['opt-out', 'cleanup'] : ['cleanup', 'disconnect']),
+      'COMMIT', 'notify', 'user:ana task:changed',
+    ]);
+  });
+}
 
 it('refreshes connected sockets after the initial LISTEN and each successful reconnect', async (t) => {
   const log: string[] = [];

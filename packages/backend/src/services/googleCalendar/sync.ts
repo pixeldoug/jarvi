@@ -37,7 +37,7 @@ import {
 } from './api';
 import {
   checkImport, claimImport, commitImport, continueImport, createImportDrainer, finishCalendarExport,
-  rescheduleImport, scheduleWatches, type ImportLease, type ImportProgress,
+  renewImportLease, rescheduleImport, scheduleWatches, type ImportLease, type ImportProgress,
 } from './importQueue';
 import { ensureWatch, notificationAddress, channelRetirement } from './push';
 import type { CalendarEvent } from './mapping';
@@ -446,7 +446,9 @@ function writeExportLink<T>(
   });
 }
 
-async function exportTasks(ctx: SyncContext, eventDescription: string): Promise<{ failures: number }> {
+async function exportTasks(
+  ctx: SyncContext, eventDescription: string, lease: ImportLease | null,
+): Promise<{ failures: number }> {
   const { userId, connection, api, timezone, today, result } = ctx;
   const bodyOptions = { description: eventDescription, sourceUrl: frontendUrl() };
 
@@ -465,13 +467,20 @@ async function exportTasks(ctx: SyncContext, eventDescription: string): Promise<
     if (task) exportable.set(row.id, { task, completed: Boolean(row.completed) });
   }
 
+  // Renew under the outbound write lock, after any wait for a previous
+  // writer. An export-only pass has no import lease.
+  const checkRequest = async () => {
+    await checkExport(connection);
+    if (lease && !await renewImportLease(lease, 'request')) throw new ExportInterrupted();
+  };
+
   let writes = 0;
   let failures = 0;
   const guard = async (work: () => Promise<void>): Promise<void> => {
     writes++;
     try {
       await serializeCalendarChange(userId, async () => {
-        await checkExport(connection);
+        await checkRequest();
         await work();
       });
     } catch (error) {
@@ -500,12 +509,12 @@ async function exportTasks(ctx: SyncContext, eventDescription: string): Promise<
         if (!linkId) return;
         try {
           const body = taskToEventBody(task, timezone, bodyOptions);
-          await checkExport(connection);
+          await checkRequest();
           const outcome = await api.insertEvent({ ...body, id: eventId });
           // The id is taken by an earlier event of this task (a retry, or one
           // left from a previous connection): bring it back up to date.
           if (outcome === 'exists') {
-            await checkExport(connection);
+            await checkRequest();
             await api.patchEvent(eventId, { ...body, status: 'confirmed' });
           }
         } catch (error) {
@@ -658,7 +667,8 @@ async function runUserSync(userId: string, options: CalendarSyncOptions): Promis
     const exportDue = fullRun || options.scope === 'export';
     if (connection.exportTasks && exportDue && result.status !== 'continuing') {
       if (connection.importEvents && fullRun) ctx.links = await listLinks(userId);
-      ({ failures } = await exportTasks(ctx, t(locale, 'notifications.googleCalendar.eventDescription')));
+      ({ failures } = await exportTasks(ctx, t(locale, 'notifications.googleCalendar.eventDescription'), exportLease));
+      if (exportLease && !await renewImportLease(exportLease, 'commit')) throw new ExportInterrupted();
       if (failures) result.exportFailures = failures;
     }
 
@@ -725,8 +735,7 @@ export const syncUserCalendar = (
 // Turning things off
 // ---------------------------------------------------------------------------
 
-// The switch, cursor, mirrors and notification must commit together. A failed
-// publish leaves the old watch usable until the user retries the opt-out.
+// Commit the switch, cursor and mirrors together before notifying other instances.
 export async function disableCalendarImports(connection: CalendarConnection, exportTasks?: boolean): Promise<number> {
   const { userId, connectedAt } = connection;
   const retirement = channelRetirement(userId);
@@ -736,7 +745,7 @@ export async function disableCalendarImports(connection: CalendarConnection, exp
     await saveSettings(userId, { importEvents: false, exportTasks });
     await clearImportState(userId);
     return removeOpenImportedTasksKeepingHistory(userId);
-  });
+  }, 'afterCommit');
   await retirement.stopAfterCommit();
   return removed;
 }

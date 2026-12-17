@@ -96,7 +96,7 @@ export async function claimImport(connection: CalendarConnection, pendingOnly: b
 
 // A quota pause stops new Google calls, not the local commit of pages that
 // have already been read. Check it in the same statement as the lease.
-export async function checkImport(lease: ImportLease, step: 'request' | 'commit'): Promise<void> {
+export async function renewImportLease(lease: ImportLease, step: 'request' | 'commit'): Promise<boolean> {
   const now = Date.now();
   const renewed = await db.exec(
     `UPDATE google_calendar_imports SET lease_until = $1 WHERE user_id = $2 AND lease_id = $3
@@ -109,10 +109,14 @@ export async function checkImport(lease: ImportLease, step: 'request' | 'commit'
            AND q.retry_at > $6)` : ''}`,
     [now + LEASE_MS, lease.user_id, lease.lease_id, lease.connected_at, now, ...(step === 'request' ? [now] : [])],
   );
-  if (renewed) return;
+  return renewed > 0;
+}
+
+export async function checkImport(lease: ImportLease, step: 'request' | 'commit'): Promise<void> {
+  if (await renewImportLease(lease, step)) return;
   if (step === 'request') {
     const current = await getConnection(lease.user_id);
-    if (current?.connectedAt === lease.connected_at && current.quotaRetryAt > now) {
+    if (current?.connectedAt === lease.connected_at && current.quotaRetryAt > Date.now()) {
       throw new CalendarQuotaPause(current.quotaRetryAt);
     }
   }

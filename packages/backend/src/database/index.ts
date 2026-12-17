@@ -980,7 +980,10 @@ const runMigrations = async (): Promise<void> => {
         RETURN NEW;
       END;
       $$ LANGUAGE plpgsql;
-      CREATE OR REPLACE TRIGGER reset_calendar_import_on_opt_out
+      -- PostgreSQL 12/13 lack CREATE OR REPLACE for triggers. Both statements
+      -- run in the same implicit transaction as the function definition.
+      DROP TRIGGER IF EXISTS reset_calendar_import_on_opt_out ON google_calendar_connections;
+      CREATE TRIGGER reset_calendar_import_on_opt_out
         AFTER UPDATE OF import_events ON google_calendar_connections
         FOR EACH ROW WHEN (COALESCE(OLD.import_events, TRUE) AND NEW.import_events = FALSE)
         EXECUTE FUNCTION reset_calendar_import_on_opt_out();`);

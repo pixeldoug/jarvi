@@ -2032,6 +2032,60 @@ describe('Google Calendar sync', () => {
       assert.deepEqual(await pendingImports(8), []);
     });
 
+    it('stops a stale full export after a second worker claims the expired lease', async (t) => {
+      await addTask('out', 'Original', '2026-12-16', '10:00');
+      assert.equal((await sync()).exported, 1);
+      const db = getDatabase();
+      const connection = await getConnection(USER);
+      assert.ok(connection);
+      await db.run("UPDATE tasks SET title = 'Older edit' WHERE id = 'out'");
+      const eventId = exportEventId('out');
+      const list = store.listTimedTasks;
+      let successor: string | undefined;
+      t.mock.method(store, 'listTimedTasks', async (userId: string) => {
+        const stale = await list(userId);
+        await db.run('UPDATE google_calendar_imports SET lease_until = 0');
+        const lease = await claimImport(connection, true);
+        assert.ok(lease);
+        successor = lease.lease_id;
+        await db.run("UPDATE tasks SET title = 'Newer edit' WHERE id = 'out'");
+        await withCalendarWriteLock(USER, () => calendar.patchEvent(eventId, { summary: 'Newer edit' }));
+        calendar.calls = [];
+        return stale;
+      });
+      const result = await sync();
+      assert.deepEqual(calendar.writes(), []);
+      assert.equal(calendar.events.get(eventId)?.summary, 'Newer edit');
+      assert.equal(result.status, 'throttled');
+      assert.ok(successor);
+      assert.equal((await state()).lease_id, successor);
+    });
+
+    it('renews the full-run lease between writes and fences the conflict PATCH', async () => {
+      await addTask('one', 'Uma', '2026-12-16', '10:00');
+      await addTask('two', 'Duas', '2026-12-16', '11:00');
+      const db = getDatabase();
+      const insert = calendar.insertEvent.bind(calendar);
+      let firstDeadline = 0;
+      let renewed = false;
+      calendar.insertEvent = async event => {
+        if (!firstDeadline) {
+          firstDeadline = Date.now() + 10_000;
+          await db.run('UPDATE google_calendar_imports SET lease_until = ?', firstDeadline);
+          return insert(event);
+        }
+        renewed = (await state()).lease_until > firstDeadline;
+        await db.run('UPDATE google_calendar_imports SET lease_until = 0');
+        return 'exists';
+      };
+      const result = await sync();
+      assert.ok(renewed);
+      assert.equal(result.status, 'throttled');
+      assert.equal(result.exported, 1);
+      assert.equal(calendar.writes().length, 1);
+      assert.equal((await listLinks(USER)).length, 1);
+    });
+
     it('allows only one worker to advance a cursor and recovers abandoned leases', async () => {
       await scheduleWatches();
       const connection = await getConnection(USER);

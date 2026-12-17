@@ -36,16 +36,22 @@ function serializeSqliteWrite<T>(work: () => Promise<T>): Promise<T> {
   return pending;
 }
 
-export async function calendarTransaction<T>(userId: string, work: () => Promise<T>): Promise<T> {
+type TaskNotification = 'atomic' | 'afterCommit';
+
+export async function calendarTransaction<T>(
+  userId: string, work: () => Promise<T>, notification: TaskNotification = 'atomic',
+): Promise<T> {
   if (transaction.getStore()) throw new Error('Nested calendar transaction');
   const tx: CalendarTransaction = { userId, tasksChanged: false };
-  const result = await runTransaction(tx, work);
+  const result = await runTransaction(tx, work, notification);
   // A socket refresh must only see committed rows, on either driver.
   if (tx.tasksChanged) notifyLocal(userId);
   return result;
 }
 
-async function runTransaction<T>(tx: CalendarTransaction, work: () => Promise<T>): Promise<T> {
+async function runTransaction<T>(
+  tx: CalendarTransaction, work: () => Promise<T>, notification: TaskNotification,
+): Promise<T> {
   const { userId } = tx;
   if (isPostgreSQL()) {
     const pg = await getPool().connect();
@@ -61,8 +67,15 @@ async function runTransaction<T>(tx: CalendarTransaction, work: () => Promise<T>
         await pg.query('SELECT user_id FROM google_calendar_connections WHERE user_id = $1 FOR UPDATE', [userId]);
       }
       const result = await transaction.run(tx, work);
-      if (tx.tasksChanged) await publishCalendarTasksChanged(pg, userId);
+      if (tx.tasksChanged && notification === 'atomic') await publishCalendarTasksChanged(pg, userId);
       await pg.query('COMMIT');
+      // A failed NOTIFY (including its implicit commit) must never undo an
+      // opt-out or disconnect. Local clients still refresh after this call.
+      if (tx.tasksChanged && notification === 'afterCommit') {
+        await publishCalendarTasksChanged(pg, userId).catch(() => {
+          console.warn('[googleCalendar] post-commit task notification failed');
+        });
+      }
       return result;
     } catch (error) {
       await pg.query('ROLLBACK').catch(() => undefined);
@@ -416,7 +429,7 @@ export async function deleteConnection(
     await exec('DELETE FROM google_calendar_quota WHERE user_id = $1', [userId]);
     await exec('DELETE FROM google_calendar_connections WHERE user_id = $1', [userId]);
     return removed;
-  });
+  }, 'afterCommit');
 }
 
 /** Users the scheduler syncs: connected, and Google still accepts their tokens. */
