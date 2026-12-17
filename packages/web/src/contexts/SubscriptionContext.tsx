@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../lib/apiClient';
+import { useAuth } from './AuthContext';
 import { CHECKOUT_RETURN_PARAM, PLAN_EVENT, type UsageKind } from '../lib/plans';
 import { i18n } from '../i18n';
 import { toast } from '../components/ui/Sonner';
@@ -75,8 +76,25 @@ interface SubscriptionProviderProps {
 export function SubscriptionProvider({ children }: SubscriptionProviderProps) {
   const queryClient = useQueryClient();
   const lastRefreshAt = useRef(0);
+  const { token } = useAuth();
 
-  const hasToken = !!localStorage.getItem('jarvi_token');
+  // Follows the session in AuthContext, so signing in without a reload (the
+  // login form, Google, WhatsApp) starts the plan query. Reading only
+  // localStorage at render missed it: nothing re-rendered this provider, and a
+  // paying account read "Plano Grátis" until the page was reloaded (demo
+  // account, 2026-12-15). localStorage covers the first render, before
+  // AuthContext has read the stored token.
+  const hasToken = Boolean(token ?? localStorage.getItem('jarvi_token'));
+
+  // Another account signed in in this tab (no reload): its plan, not the
+  // cached one of the previous account.
+  const previousToken = useRef(token);
+  useEffect(() => {
+    if (previousToken.current && token && previousToken.current !== token) {
+      void queryClient.resetQueries({ queryKey: ['subscription'] });
+    }
+    previousToken.current = token;
+  }, [token, queryClient]);
 
   const query = useQuery<SubscriptionStatus>({
     queryKey: ['subscription'],

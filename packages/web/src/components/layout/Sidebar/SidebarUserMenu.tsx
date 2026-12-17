@@ -17,7 +17,8 @@ export interface SidebarUserMenuProps {
   /** User display name */
   name: string;
   /** Plan label shown below the name */
-  plan: string;
+  /** Plan label; null while the plan is loading (the line keeps its height). */
+  plan: string | null;
   /** Whether the dropdown is open (active visual state) */
   isActive?: boolean;
   /** Click handler */
@@ -45,7 +46,7 @@ export const SidebarUserMenu = forwardRef<HTMLButtonElement, SidebarUserMenuProp
         <Avatar src={src} name={name} size="medium" />
         <div className={styles.details}>
           <p className={styles.name}>{name}</p>
-          <p className={styles.plan}>{plan}</p>
+          <p className={styles.plan}>{plan ?? '\u00a0'}</p>
         </div>
       </button>
     );
