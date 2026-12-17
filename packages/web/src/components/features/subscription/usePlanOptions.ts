@@ -21,6 +21,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { apiClient } from '../../../lib/apiClient';
 import { useFormat } from '../../../i18n';
+import { annualSavingsPercent } from '../../../lib/plans';
 
 export type UpsellPlanId = 'monthly' | 'annual';
 
@@ -113,7 +114,7 @@ export interface PlanOption {
  */
 export function usePlanOptions(enabled = true): PlanOption[] {
   const { t } = useTranslation('subscription');
-  const { locale, formatCurrency } = useFormat();
+  const { locale, formatCurrency, formatNumber } = useFormat();
 
   // The billing currency follows the user's saved language on the server,
   // so a language change refetches.
@@ -129,14 +130,18 @@ export function usePlanOptions(enabled = true): PlanOption[] {
     const prices = resolvePrices(data);
     const links = PAYMENT_LINKS[prices.currency] ?? PAYMENT_LINKS.BRL;
     const annualPerMonth = Math.round(prices.annual / 12);
-    const savings = Math.round((1 - prices.annual / (prices.monthly * 12)) * 100);
+    const savings = annualSavingsPercent(prices.monthly, prices.annual);
 
     // Annual first: it is the one the cards and the dialog put forward.
     return [
       {
         id: 'annual',
         title: t('plans.names.annual'),
-        chip: savings > 0 ? t('plans.annualSave', { percent: savings }) : null,
+        // "−29%", the same badge as the site's billing switch.
+        chip:
+          savings > 0
+            ? t('plans.annualSave', { percent: formatNumber(savings / 100, { style: 'percent' }) })
+            : null,
         price: formatCurrency(annualPerMonth, prices.currency),
         suffix: t('plans.perMonth'),
         description: t('plans.annualEquivalent', { price: formatCurrency(prices.annual, prices.currency) }),
@@ -152,5 +157,5 @@ export function usePlanOptions(enabled = true): PlanOption[] {
         paymentUrl: links.monthly,
       },
     ];
-  }, [data, t, formatCurrency]);
+  }, [data, t, formatCurrency, formatNumber]);
 }

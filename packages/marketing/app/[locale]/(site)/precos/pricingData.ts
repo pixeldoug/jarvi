@@ -14,18 +14,43 @@ type PriceTable = {
   monthly: number;
   /** Pro, billed once a year. */
   annual: number;
-  /** Pro on the yearly plan, per month. */
-  annualPerMonth: number;
-  annualDiscount: string;
-  /** "Less than … a day" on the home Pro card. */
+  /** "Less than … a day" on the home Pro card (a round figure above annual ÷ 365). */
   dailyUnder: number;
 };
 
-/** Same prices as the app and Stripe. */
+/**
+ * Same prices as the app and Stripe. The yearly price per month and the
+ * yearly saving are worked out from these two numbers (`annualPerMonth`,
+ * `annualSaving`), never typed in.
+ */
 export const PRICES: Record<Currency, PriceTable> = {
-  BRL: { monthly: 34.9, annual: 298.8, annualPerMonth: 24.9, annualDiscount: '−29%', dailyUnder: 1 },
-  USD: { monthly: 6, annual: 48, annualPerMonth: 4, annualDiscount: '−33%', dailyUnder: 0.15 },
+  BRL: { monthly: 34.9, annual: 298.8, dailyUnder: 1 },
+  USD: { monthly: 6, annual: 48, dailyUnder: 0.15 },
 };
+
+/** Pro on the yearly plan, per month: the yearly price ÷ 12, in cents. */
+export function annualPerMonth(prices: PriceTable): number {
+  return Math.round((prices.annual * 100) / 12) / 100;
+}
+
+/**
+ * Whole-percent saving of the yearly price over twelve monthly ones, rounded
+ * like the app's annual card (`annualSavingsPercent` in
+ * packages/web/src/lib/plans.ts; change both together): R$ 298,80 against
+ * 12 × R$ 34,90 is 29; US$ 48 against 12 × US$ 6 is 33. The two currencies
+ * differ because the dollar prices are set on their own, not converted.
+ */
+export function annualSavingsPercent(prices: PriceTable): number {
+  if (!(prices.monthly > 0) || !(prices.annual > 0)) return 0;
+  return Math.max(0, Math.round((1 - prices.annual / (prices.monthly * 12)) * 100));
+}
+
+/** The yearly saving as the site and the app show it ("−29%"); '' when there is none. */
+export function annualSaving(prices: PriceTable, locale: Locale): string {
+  const percent = annualSavingsPercent(prices);
+  if (percent <= 0) return '';
+  return `−${new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 }).format(percent / 100)}`;
+}
 
 /** Default currency of a page: reais in pt-BR, dollars in en-US. */
 export function currencyForLocale(locale: Locale): Currency {

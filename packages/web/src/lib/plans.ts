@@ -18,6 +18,19 @@ export type UpgradeReason =
   | { type: 'trial_ended' }
   | { type: 'manual' };
 
+/**
+ * Whole-percent saving of the yearly price over twelve monthly ones (both in
+ * the same currency and unit): R$ 298,80 against 12 × R$ 34,90 is 29;
+ * US$ 48 against 12 × US$ 6 is 33. The site's billing switch shows the same
+ * number (`annualSavingsPercent` in
+ * packages/marketing/app/[locale]/(site)/precos/pricingData.ts): change both
+ * together. 0 when the prices give no saving.
+ */
+export function annualSavingsPercent(monthly: number, annual: number): number {
+  if (!(monthly > 0) || !(annual > 0)) return 0;
+  return Math.max(0, Math.round((1 - annual / (monthly * 12)) * 100));
+}
+
 /** Event the API client and the chat stream fire on a plan refusal. */
 export const PLAN_EVENT = 'jarvi:plan_required';
 
