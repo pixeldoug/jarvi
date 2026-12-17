@@ -1218,6 +1218,63 @@ describe('Google Calendar sync', () => {
       assert.equal(await db.get('SELECT * FROM google_calendar_channels'), undefined);
     });
 
+    it('rebuilds a fresh cursor invalidated by delayed legacy cleanup after re-enable', async () => {
+      const event = meeting('same', 'Same', '2026-12-16T12:00:00Z');
+      calendar.nextList = async query => ({
+        events: 'syncToken' in query ? [] : [event], complete: true, nextSyncToken: 'fresh',
+      });
+      assert.equal((await sync()).imported, 1);
+      await saveSettings(USER, { importEvents: false });
+      await saveSettings(USER, { importEvents: true });
+      await sync();
+      assert.equal((await state()).sync_token, 'fresh');
+
+      // The old backend's local queue finishes cleanup after the new snapshot.
+      await store.calendarTransaction(USER, () => store.removeOpenImportedTasksKeepingHistory(USER));
+      assert.deepEqual(await tasks(), []);
+      assert.equal((await state()).sync_token, null);
+      assert.deepEqual(await pendingImports(8), [USER]);
+      assert.equal((await sync({ scope: 'pendingImport' })).imported, 1);
+      assert.deepEqual(calendar.queries.at(-1), calendar.queries[0]);
+      assert.equal((await tasks()).length, 1);
+      assert.deepEqual(await pendingImports(8), []);
+    });
+
+    it('keeps the delta cursor when the current listing retires old links', async () => {
+      calendar.add(meeting('past', 'Past', '2026-12-16T12:00:00Z'));
+      await sync();
+      calendar.nextList = async () => ({
+        events: [meeting('past', 'Past', '2026-01-01T12:00:00Z')], complete: true, nextSyncToken: 'next',
+      });
+      assert.equal((await sync()).status, 'synced');
+      assert.deepEqual(await listLinks(USER), []);
+      assert.equal((await state()).sync_token, 'next');
+      assert.deepEqual(await pendingImports(8), []);
+    });
+
+    it('fences an in-flight page during legacy cleanup without losing the full run', async () => {
+      calendar.add(meeting('same', 'Same', '2026-12-16T12:00:00Z'));
+      await sync();
+      calendar.nextList = async () => ({ events: [], complete: false, nextPageToken: 'obsolete' });
+      assert.equal((await sync()).status, 'continuing');
+      const connection = await getConnection(USER);
+      assert.ok(connection);
+      const lease = await claimImport(connection, false);
+      assert.ok(lease?.checkpoint);
+      await store.calendarTransaction(USER, () => store.removeOpenImportedTasksKeepingHistory(USER));
+      await commitImport(lease, 'window', 'stale');
+      assert.equal((await state()).sync_token, null);
+      assert.equal((await state()).full_run, 1);
+      assert.equal(await getDatabase().get('SELECT * FROM google_calendar_import_pages'), undefined);
+
+      await addTask('out', 'Enviar', '2026-12-16', '10:00');
+      calendar.nextList = undefined;
+      const result = await sync({ scope: 'pendingImport' });
+      assert.equal(result.imported, 1);
+      assert.equal(result.exported, 1);
+      assert.deepEqual(calendar.queries.at(-1), calendar.queries[0]);
+    });
+
     it('starts a fresh listing after a legacy writer disables and re-enables imports', async () => {
       calendar.add(meeting('same', 'Same', '2026-12-16T12:00:00Z'));
       assert.equal((await sync()).imported, 1);
@@ -2292,6 +2349,45 @@ describe('Google Calendar sync', () => {
   });
 
   describe('timed tasks as events', () => {
+    for (const keepExport of [true, false]) {
+      it(`hands off the interrupted export only if still enabled (export=${keepExport})`, async () => {
+        await addTask('first', 'First', '2099-12-16', '10:00');
+        await addTask('second', 'Second', '2099-12-16', '11:00');
+        const insert = calendar.insertEvent.bind(calendar);
+        calendar.insertEvent = async event => {
+          const result = await insert(event);
+          if (calendar.events.size === 1) {
+            // Only the first write was sent when another request disabled imports.
+            await disableImports(keepExport ? undefined : false);
+            await getDatabase().run("UPDATE tasks SET title = 'Latest' WHERE id <> ?",
+              event.id === exportEventId('first') ? 'first' : 'second');
+          }
+          return result;
+        };
+        assert.equal((await sync()).status, 'throttled');
+        // Wait behind any export-only handoff without starting an export ourselves.
+        await sync({ scope: 'pendingImport' });
+        assert.equal(calendar.writes().length, keepExport ? 2 : 1);
+        if (keepExport) assert.equal([...calendar.events.values()][1].summary, 'Latest');
+        assert.equal(calendar.queries.length, 1);
+        assert.equal(await getDatabase().get('SELECT * FROM google_calendar_imports'), undefined);
+      });
+    }
+
+    it('does not hand the interrupted export to a replacement Google account', async () => {
+      await addTask('out', 'Original account only', '2099-12-16', '10:00');
+      const connection = await getConnection(USER);
+      assert.ok(connection);
+      assert.ok(await claimImport(connection, false));
+      // A grant change is holding the outbound lock when the handoff starts.
+      await serializeCalendarChange(USER, async () => {
+        await disableImports();
+        await saveConnection(USER, { accessToken: 'new', refreshToken: 'new' }, 'other@example.test');
+      });
+      await sync({ scope: 'pendingImport' });
+      assert.deepEqual(calendar.calls, []);
+    });
+
     it('enabling export alone immediately exports despite an import retry, but respects shared quota', async () => {
       const enableExport = async () => {
         let response: unknown;

@@ -11,7 +11,9 @@ import { open, type Database } from 'sqlite';
 import { getDatabase, getPool, isPostgreSQL } from '../../database';
 import { decryptCalendarToken, encryptCalendarToken, GOOGLE_REQUEST_TIMEOUT_MS } from './oauth';
 import { GOOGLE_CALENDAR_TASK_SOURCE, type ImportedTaskFields } from './mapping';
-import { notifyLocal, publishCalendarTasksChanged } from './taskNotifications';
+import {
+  flushCalendarTaskNotifications, notifyLocal, publishCalendarTasksChanged, queueCalendarTasksChanged,
+} from './taskNotifications';
 
 // ---------------------------------------------------------------------------
 // Driver helpers
@@ -67,12 +69,15 @@ async function runTransaction<T>(
         await pg.query('SELECT user_id FROM google_calendar_connections WHERE user_id = $1 FOR UPDATE', [userId]);
       }
       const result = await transaction.run(tx, work);
-      if (tx.tasksChanged && notification === 'atomic') await publishCalendarTasksChanged(pg, userId);
+      if (tx.tasksChanged) {
+        if (notification === 'atomic') await publishCalendarTasksChanged(pg, userId);
+        else await queueCalendarTasksChanged(pg, userId);
+      }
       await pg.query('COMMIT');
       // A failed NOTIFY (including its implicit commit) must never undo an
       // opt-out or disconnect. Local clients still refresh after this call.
       if (tx.tasksChanged && notification === 'afterCommit') {
-        await publishCalendarTasksChanged(pg, userId).catch(() => {
+        await flushCalendarTaskNotifications(pg, userId).catch(() => {
           console.warn('[googleCalendar] post-commit task notification failed');
         });
       }
@@ -555,9 +560,16 @@ export async function deleteImportLinksWithoutTask(userId: string): Promise<void
 
 /** Import links of days long gone: nothing can recreate those events' tasks any more. */
 export async function deleteImportLinksBefore(userId: string, date: string): Promise<void> {
+  // Retention is part of the listing. Only deletion of still-active links
+  // by legacy cleanup should invalidate the cursor.
+  await exec(
+    `UPDATE google_calendar_links SET removed_at = $1
+     WHERE user_id = $2 AND direction = 'import' AND event_date < $3 AND removed_at IS NULL`,
+    [nowIso(), userId, date],
+  );
   await exec(
     `DELETE FROM google_calendar_links
-     WHERE user_id = $1 AND direction = 'import' AND event_date IS NOT NULL AND event_date < $2`,
+     WHERE user_id = $1 AND direction = 'import' AND event_date < $2`,
     [userId, date],
   );
 }

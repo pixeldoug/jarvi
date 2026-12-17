@@ -28,7 +28,7 @@
 import { randomUUID } from 'node:crypto';
 import cron from 'node-cron';
 import { getUserLocale, t } from '../../i18n';
-import { listenForCalendarTasks } from './taskNotifications';
+import { listenForCalendarTasks, retryCalendarTaskNotifications } from './taskNotifications';
 import { getDateTimeForTimezone } from '../agent/core/time';
 import { getUserTimezone, localWallClockToUtcIso, rescheduleRemindersForTask } from '../reminderService';
 import {
@@ -380,6 +380,8 @@ async function importEvents(ctx: SyncContext, untitledTitle: string, lease: Impo
         // the link, so a restored event comes back as a task.
         if (task && !task.completed && (await deleteOpenTask(userId, task.id))) {
           effects.removed++;
+          // This deletion belongs to the current listing, not legacy cleanup.
+          await tombstoneLink(userId, link.id);
           await deleteLink(userId, link.id);
           continue;
         }
@@ -561,6 +563,8 @@ async function exportTasks(
 export interface CalendarSyncOptions {
   /** Task writes only export. A queued Google change only imports. */
   scope?: 'all' | 'export' | 'pendingImport';
+  /** An interrupted export belongs only to the grant that requested it. */
+  expectedGrant?: string;
   /** Skip when the last sync is more recent than this. */
   minIntervalMs?: number;
   now?: Date;
@@ -617,9 +621,16 @@ async function blockedSync(connection: CalendarConnection, options: CalendarSync
 }
 
 async function runUserSync(userId: string, options: CalendarSyncOptions): Promise<CalendarSyncResult> {
-  const connection = await getConnection(userId);
-  if (!connection) return emptyResult('not_connected');
+  // Let the previous replica finish or release its in-flight link reservation
+  // before taking the handoff snapshot, even when our local queue was empty.
+  const connection = options.expectedGrant
+    ? await serializeCalendarChange(userId, () => getConnection(userId))
+    : await getConnection(userId);
+  if (!connection || (options.expectedGrant && connection.connectedAt !== options.expectedGrant)) {
+    return emptyResult('not_connected');
+  }
   if (connection.needsReconnect) return emptyResult('needs_reconnect');
+  if (options.expectedGrant && !connection.exportTasks) return emptyResult('throttled');
   const delay = syncDelay(connection, options);
   if (delay) return delay;
 
@@ -739,13 +750,22 @@ export const syncUserCalendar = (
 export async function disableCalendarImports(connection: CalendarConnection, exportTasks?: boolean): Promise<number> {
   const { userId, connectedAt } = connection;
   const retirement = channelRetirement(userId);
-  const removed = await calendarTransaction(userId, async () => {
-    if ((await getConnection(userId))?.connectedAt !== connectedAt) throw new Error('Calendar connection changed');
+  const { removed, resumeExport } = await calendarTransaction(userId, async () => {
+    const current = await getConnection(userId);
+    if (current?.connectedAt !== connectedAt) throw new Error('Calendar connection changed');
+    // The opt-out trigger clears full_run. Capture the outstanding export
+    // under the connection lock before invalidating the old worker's lease.
+    const resumeExport = current.exportTasks && exportTasks !== false && Boolean(await calendarDb.one(
+      'SELECT 1 FROM google_calendar_imports WHERE user_id = $1 AND connected_at = $2 AND full_run = TRUE',
+      [userId, connectedAt],
+    ));
     await retirement.capture(connectedAt);
     await saveSettings(userId, { importEvents: false, exportTasks });
     await clearImportState(userId);
-    return removeOpenImportedTasksKeepingHistory(userId);
+    return { removed: await removeOpenImportedTasksKeepingHistory(userId), resumeExport };
   }, 'afterCommit');
+  // Start a fresh pass behind any local work, never reuse the old snapshot.
+  if (resumeExport) void syncUserCalendar(userId, { scope: 'export', expectedGrant: connectedAt });
   await retirement.stopAfterCommit();
   return removed;
 }
@@ -860,6 +880,7 @@ export function startGoogleCalendarSyncScheduler(): cron.ScheduledTask | null {
     return null;
   }
   void listenForCalendarTasks();
+  void retryCalendarTaskNotifications();
   startImportWorker();
   const configured = process.env.GOOGLE_CALENDAR_SYNC_CRON?.trim();
   const expression = configured && cron.validate(configured) ? configured : DEFAULT_SYNC_CRON;

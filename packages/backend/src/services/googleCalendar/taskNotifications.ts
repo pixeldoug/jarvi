@@ -17,6 +17,45 @@ export async function publishCalendarTasksChanged(client: PoolClient, userId: st
   await client.query('SELECT pg_notify($1, $2)', [topic, JSON.stringify({ instanceId, userId })]);
 }
 
+// Opt-out and disconnect persist a coalesced invalidation with the cleanup.
+// Keep the origin even if a different replica eventually publishes the message.
+export async function queueCalendarTasksChanged(client: PoolClient, userId: string): Promise<void> {
+  await client.query(
+    `INSERT INTO google_calendar_task_notifications (user_id, payload) VALUES ($1, $2)
+     ON CONFLICT (user_id) DO UPDATE SET payload = EXCLUDED.payload`,
+    [userId, JSON.stringify({ instanceId, userId })],
+  );
+}
+
+export async function flushCalendarTaskNotifications(
+  client: Pick<PoolClient, 'query'>, userId?: string,
+): Promise<void> {
+  // One statement: failure of NOTIFY or its commit rolls back the deletion.
+  await client.query(
+    `WITH pending AS (
+       SELECT user_id FROM google_calendar_task_notifications
+       WHERE ($2::text IS NULL OR user_id = $2)
+       ORDER BY user_id LIMIT 100 FOR UPDATE SKIP LOCKED
+     ), delivered AS (
+       DELETE FROM google_calendar_task_notifications WHERE user_id IN (SELECT user_id FROM pending)
+       RETURNING payload
+     )
+     SELECT pg_notify($1, payload) FROM delivered`,
+    [topic, userId ?? null],
+  );
+}
+
+export async function retryCalendarTaskNotifications(): Promise<void> {
+  if (!isPostgreSQL()) return;
+  try {
+    await flushCalendarTaskNotifications(getPool());
+  } catch {
+    console.warn('[googleCalendar] failed to retry task notifications');
+  } finally {
+    setTimeout(() => void retryCalendarTaskNotifications(), 10_000).unref();
+  }
+}
+
 function handleMessage(message: Notification): void {
   if (message.channel !== topic || !message.payload) return;
   try {

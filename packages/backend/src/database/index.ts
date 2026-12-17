@@ -964,19 +964,26 @@ const runMigrations = async (): Promise<void> => {
     }
   }
   
-  // During a rolling deploy, older settings writers remove the task mirrors
-  // without touching the new cursor. Invalidate it on the switch itself.
-  const resetImport = `
-    DELETE FROM google_calendar_import_pages WHERE user_id = NEW.user_id;
+  // Legacy writers commit opt-out before removing active links. A re-enable
+  // can install a new cursor in between, so fence both operations. Cleanup
+  // must preserve any full run owed by the newly enabled connection.
+  const resetImport = (optOut: boolean) => `
     UPDATE google_calendar_imports
        SET sync_token = NULL, window_key = NULL, retry_event_ids = NULL,
-           lease_id = NULL, lease_until = 0, attempts = 0, full_run = FALSE, due_at = 0
-     WHERE user_id = NEW.user_id;`;
+           lease_id = NULL, lease_until = 0, attempts = 0, ${optOut ? 'full_run = FALSE, ' : ''}due_at = 0
+     WHERE user_id = OLD.user_id;
+    DELETE FROM google_calendar_import_pages WHERE user_id = OLD.user_id;`;
+  const activeImport = "OLD.direction = 'import' AND OLD.removed_at IS NULL";
   if (isPostgres) {
     await pgPool.query(`
+      CREATE TABLE IF NOT EXISTS google_calendar_task_notifications (
+        user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        payload TEXT NOT NULL
+      );
+
       CREATE OR REPLACE FUNCTION reset_calendar_import_on_opt_out() RETURNS trigger AS $$
       BEGIN
-        ${resetImport}
+        ${resetImport(true)}
         RETURN NEW;
       END;
       $$ LANGUAGE plpgsql;
@@ -986,12 +993,27 @@ const runMigrations = async (): Promise<void> => {
       CREATE TRIGGER reset_calendar_import_on_opt_out
         AFTER UPDATE OF import_events ON google_calendar_connections
         FOR EACH ROW WHEN (COALESCE(OLD.import_events, TRUE) AND NEW.import_events = FALSE)
-        EXECUTE FUNCTION reset_calendar_import_on_opt_out();`);
+        EXECUTE FUNCTION reset_calendar_import_on_opt_out();
+
+      CREATE OR REPLACE FUNCTION reset_calendar_import_on_cleanup() RETURNS trigger AS $$
+      BEGIN
+        ${resetImport(false)}
+        RETURN OLD;
+      END;
+      $$ LANGUAGE plpgsql;
+      DROP TRIGGER IF EXISTS reset_calendar_import_on_cleanup ON google_calendar_links;
+      CREATE TRIGGER reset_calendar_import_on_cleanup
+        AFTER DELETE ON google_calendar_links
+        FOR EACH ROW WHEN (${activeImport})
+        EXECUTE FUNCTION reset_calendar_import_on_cleanup();`);
   } else {
     await db.exec(`CREATE TRIGGER IF NOT EXISTS reset_calendar_import_on_opt_out
       AFTER UPDATE OF import_events ON google_calendar_connections
       WHEN COALESCE(OLD.import_events, TRUE) AND NEW.import_events = FALSE
-      BEGIN ${resetImport} END;`);
+      BEGIN ${resetImport(true)} END;
+    CREATE TRIGGER IF NOT EXISTS reset_calendar_import_on_cleanup
+      AFTER DELETE ON google_calendar_links WHEN ${activeImport}
+      BEGIN ${resetImport(false)} END;`);
   }
 
   // Migration: Add email verification columns to users table

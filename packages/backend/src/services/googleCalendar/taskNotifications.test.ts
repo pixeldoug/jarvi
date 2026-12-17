@@ -7,7 +7,7 @@ import * as ioManager from '../../utils/ioManager';
 import { commitImport, type ImportLease } from './importQueue';
 import { calendarTransaction, deleteConnection, getConnection, insertImportedTask } from './store';
 import { disableCalendarImports } from './sync';
-import { listenForCalendarTasks } from './taskNotifications';
+import { listenForCalendarTasks, retryCalendarTaskNotifications } from './taskNotifications';
 
 it('rolls back the cursor when pg_notify fails and emits only once after a successful retry', async (t) => {
   const log: string[] = [];
@@ -59,12 +59,21 @@ it('rolls back the cursor when pg_notify fails and emits only once after a succe
 
 for (const action of ['opt-out', 'disconnect']) {
   it(`commits ${action} and refreshes local tasks even if PostgreSQL cannot publish`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     const log: string[] = [];
+    const attempts: unknown[][] = [];
+    let pending: string | undefined;
     const client = {
-      query: async (sql: string) => {
+      query: async (sql: string, params: unknown[]) => {
+        if (sql.includes('INSERT INTO google_calendar_task_notifications')) {
+          log.push('queue');
+          pending = String(params[1]);
+        }
         if (sql.includes('pg_notify')) {
           log.push('notify');
-          throw new Error('synthetic publish failure');
+          attempts.push(params);
+          if (attempts.length <= 2) throw new Error('synthetic publish failure');
+          if (sql.includes('DELETE FROM google_calendar_task_notifications')) pending = undefined;
         }
         if (sql === 'COMMIT' || sql === 'ROLLBACK') log.push(sql);
         if (sql.includes('DELETE FROM tasks')) log.push('cleanup');
@@ -89,8 +98,18 @@ for (const action of ['opt-out', 'disconnect']) {
     assert.equal(removed, 1);
     assert.deepEqual(log, [
       ...(action === 'opt-out' ? ['opt-out', 'cleanup'] : ['cleanup', 'disconnect']),
-      'COMMIT', 'notify', 'user:ana task:changed',
+      'queue', 'COMMIT', 'notify', 'user:ana task:changed',
     ]);
+    await retryCalendarTaskNotifications();
+    assert.ok(pending);
+    assert.equal(JSON.parse(pending).userId, 'ana');
+    t.mock.timers.tick(10_000);
+    await setImmediate();
+    assert.equal(pending, undefined);
+    assert.deepEqual(attempts, [
+      ['jarvi_calendar_tasks', 'ana'], ['jarvi_calendar_tasks', null], ['jarvi_calendar_tasks', null],
+    ]);
+    assert.equal(log.filter(item => item === 'user:ana task:changed').length, 1);
   });
 }
 
