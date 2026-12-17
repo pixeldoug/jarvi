@@ -28,13 +28,14 @@
       "open": "What would the perfect Jarvi look like in your day?"
     },
     "firstTasksTitle": "Let's create<br/>your first tasks",
-    "firstTasksSubtitle": "Add a few things you need to do or remember.",
+    "firstTasksSubtitle": "Type a task. Press Enter to add another.",
     "placeholders": {
       "name": "Type here...",
       "trackingOther": "Tell us how you do it now...",
       "painOther": "Tell us more about it...",
       "open": "One or two sentences is plenty. Your answer really helps us make Jarvi better."
     },
+    "skip": "Skip",
     "createTasks": "Create my tasks",
     "progressLabel": "Step progress"
   },
@@ -141,8 +142,7 @@
     "name": "You go by {{name}}.",
     "tracking": "Right now you keep track of tasks using: {{list}}.",
     "pain": "Your main challenges right now: {{list}}.",
-    "idealOutcome": "What the ideal Jarvi looks like in your day: {{text}}",
-    "empty": "Tell Jarvi a bit about your routine so it can help you better."
+    "idealOutcome": "What the ideal Jarvi looks like in your day: {{text}}"
   },
   "chatSeed": {
     "welcome": "Welcome!",

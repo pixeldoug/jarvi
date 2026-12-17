@@ -233,6 +233,7 @@ export const runWhatsappAgent = async (
   }
 
   recordAgentTurnUsage({
+    userId,
     email,
     channel: 'whatsapp',
     model,

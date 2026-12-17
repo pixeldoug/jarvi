@@ -5,9 +5,7 @@
  * per subscription plan without depending on OpenAI's own usage dashboard
  * (which has no visibility into which of our end users made which call).
  *
- * distinct_id is the user's email, matching the convention already used by
- * `posthogService` for `user_registered` — this keeps AI usage on the same
- * PostHog person profile as the rest of that user's activity.
+ * Use the same stable account ID as registration and activation.
  */
 
 import { captureServer } from '../../posthogService';
@@ -16,7 +14,8 @@ import type { Locale } from './locale';
 import type { AgentOperation, AgentRunReliability, AgentTurnUsage } from './types';
 
 export interface AgentTurnTelemetryInput {
-  /** PostHog distinct_id — the user's email (see posthogService convention). */
+  userId: string;
+  /** Used only to exclude evaluation accounts from analytics. */
   email: string;
   channel: 'web' | 'whatsapp';
   /** Model that actually served this turn (premium or fallback). */
@@ -39,13 +38,13 @@ export interface AgentTurnTelemetryInput {
 }
 
 export function recordAgentTurnUsage(input: AgentTurnTelemetryInput): void {
-  if (!input.email) return;
+  if (!input.userId) return;
 
   const ops = input.operations ?? [];
   const writes = ops.filter((op) => op.kind === 'write');
   const failedWrites = writes.filter((op) => !op.success);
 
-  captureServer(input.email, 'ai_turn_completed', {
+  captureServer(input.userId, 'ai_turn_completed', {
     channel: input.channel,
     model: input.model,
     premium_capped: Boolean(input.premiumCapped),
@@ -77,7 +76,7 @@ export function recordAgentTurnUsage(input: AgentTurnTelemetryInput): void {
           time_to_first_text_ms: input.reliability.timeToFirstTextMs ?? null,
         }
       : {}),
-  });
+  }, input.email);
 }
 
 /** Sums usage across multiple `runAgent` invocations (e.g. initial + retry). */

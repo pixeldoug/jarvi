@@ -251,6 +251,7 @@ export const confirmPending = async (
   await setPendingTaskStatus(pendingTask.id, 'confirmed');
   emitPendingTaskUpdated(pendingTask.user_id, pendingTask.id, 'confirmed');
   recordTaskCreated({
+    userId: pendingTask.user_id,
     email: email ?? '',
     source: pendingSourceToAnalytics(pendingTask.source),
     taskId: task.id,

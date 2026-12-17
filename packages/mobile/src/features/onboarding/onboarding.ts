@@ -3,7 +3,7 @@
  * seed match packages/web/src/pages/CriarConta so both signups feed the AI
  * the same profile.
  */
-import type { OnboardingCompleteResponse, OnboardingCreatedTask } from '@/api/endpoints';
+import type { OnboardingCompletePayload, OnboardingCompleteResponse, OnboardingCreatedTask } from '@/api/endpoints';
 import type { ChatChoiceField, ChatMessageData, ToolCallData } from '@/features/chat/types';
 import { formatDate, formatList, formatTime, i18n } from '@/i18n';
 
@@ -162,7 +162,40 @@ export function buildMemorySeed(answers: OnboardingAnswers): string {
   if (pain.length) lines.push(i18n.t('onboarding:memory.pain', { list: formatList(pain) }));
   const ideal = answers.idealOutcomeText.trim();
   if (ideal) lines.push(i18n.t('onboarding:memory.idealOutcome', { text: ideal }));
-  return lines.length > 0 ? lines.join('\n') : i18n.t('onboarding:memory.empty');
+  return lines.join('\n');
+}
+
+/** Clear only the skipped answer. Going back can then supply it normally. */
+export function skipAnswer(step: InterviewStep): Partial<OnboardingAnswers> {
+  switch (step) {
+    case 'name': return { name: '' };
+    case 'tracking': return { trackingMethods: [], trackingMethodsOther: '' };
+    case 'pain': return { painPoints: [], painPointsOther: '' };
+    case 'open': return { idealOutcomeText: '' };
+    case 'first_tasks': return { tasks: [] };
+  }
+}
+
+export function completionPayload(answers: OnboardingAnswers, skippedSteps: InterviewStep[]): OnboardingCompletePayload {
+  const seen = new Set<string>();
+  const tasks = answers.tasks.filter(({ title }) => {
+    const key = title.trim().toLocaleLowerCase('pt-BR');
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return {
+    skippedSteps,
+    name: answers.name.trim(),
+    trackingMethods: answers.trackingMethods,
+    painPoints: answers.painPoints,
+    trackingMethodsOther: answers.trackingMethodsOther.trim(),
+    painPointsOther: answers.painPointsOther.trim(),
+    idealOutcomeText: answers.idealOutcomeText.trim(),
+    firstTasksText: serializeDraftTasks(tasks),
+    firstTasks: tasks.map(({ title, dueDate, time }) => ({ title: title.trim(), dueDate, time })),
+    memorySeedText: buildMemorySeed(answers),
+  };
 }
 
 /** Validation for the current step (current language); null when the person can continue. */

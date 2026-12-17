@@ -209,9 +209,7 @@ export function WhatsAppPhoneAuth({ source, onSuccess, children }: WhatsAppPhone
       const res = await fetch(`${API_URL}/api/onboarding/whatsapp/verify`, {
         method: 'POST',
         headers,
-        // `context` lets the backend record the `whatsapp` onboarding step
-        // itself — the browser event below rarely survives the in-app webviews
-        // most signups come from.
+        // The server records registration and the WhatsApp step once.
         body: JSON.stringify({ phone: e164Phone, code, context: source, locale: getCurrentLocale(), ...ads }),
       });
       const data = await parseApiPayload(res);
@@ -234,11 +232,7 @@ export function WhatsAppPhoneAuth({ source, onSuccess, children }: WhatsAppPhone
       captureProductEvent('whatsapp_linked', { source });
       const isNewUser = Boolean(data.isNewUser);
       if (isNewUser) {
-        captureProductEvent('user_registered', { method: 'whatsapp' });
         trackRegistrationCompleted(nextUser.id ? `cr_${nextUser.id}` : undefined);
-      }
-      if (source === 'onboarding') {
-        captureProductEvent('onboarding_step_completed', { step: 'whatsapp' });
       }
       onSuccess({ ...nextUser, whatsappVerified: true }, { isNewUser });
     } catch (err) {

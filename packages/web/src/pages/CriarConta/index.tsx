@@ -1,21 +1,19 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent as ReactFormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { FormEvent as ReactFormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CaretDown, Check, Plus, X } from '@phosphor-icons/react';
 import posthog from 'posthog-js';
 import zxcvbn from 'zxcvbn';
 import { Trans, useTranslation } from 'react-i18next';
 import type { Locale } from '@jarvi/shared';
-import { isComposing } from '../../lib/keyboard';
 import { useAuth } from '../../contexts/AuthContext';
 import { Button, Divider, Input, Logo, PasswordInput } from '../../components/ui';
 import { GoogleLogin } from '../../components/features/auth';
 import { WhatsAppPhoneAuth } from '../../components/features/auth/WhatsAppPhoneAuth';
 import { useForceTheme } from '../../hooks/useForceTheme';
 import { trackPixel, getFbCookies, generateEventId } from '../../lib/metaPixel';
-import { captureProductEvent } from '../../lib/productAnalytics';
 import { attributionForLead } from '../../lib/attribution';
 import { formatList, getCurrentLocale, i18n, useLocale } from '../../i18n';
 import {
@@ -28,8 +26,8 @@ import {
   type OnboardingOptionLabelKey,
 } from './onboardingOptions';
 import {
-  ONBOARDING_CHAT_CONSUMED_KEY,
-  ONBOARDING_CHAT_STORAGE_KEY,
+  clearOnboardingChatSeed,
+  hasOnboardingChatSeedOrConsumed,
   storeOnboardingChatSeed,
   type OnboardingChatSeed,
   type OnboardingCreatedTask,
@@ -38,6 +36,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { OnboardingPreparing } from './OnboardingPreparing';
 import {
   OnboardingTaskComposer,
+  collectDraftTasks,
   createDraftTask,
   serializeDraftTasks,
   type OnboardingDraftTask,
@@ -64,7 +63,6 @@ interface OnboardingFormData {
   painPoints: string[];
   painPointsOther: string;
   idealOutcomeText: string;
-  firstTasksText: string;
 }
 
 type ValidationErrorField =
@@ -95,7 +93,6 @@ const INITIAL_DATA: OnboardingFormData = {
   painPoints: [],
   painPointsOther: '',
   idealOutcomeText: '',
-  firstTasksText: '',
 };
 
 /** Catalog keys (onboarding namespace). `first_tasks` has its own two-line title. */
@@ -105,7 +102,6 @@ const INTERVIEW_PROMPT_KEYS = {
   pain: 'interview.prompts.pain',
   open: 'interview.prompts.open',
 } as const satisfies Record<Exclude<InterviewTurn, 'first_tasks'>, string>;
-
 
 const INTERVIEW_TURNS: InterviewTurn[] = ['name', 'tracking', 'pain', 'open', 'first_tasks'];
 const FLOW_STEPS = ['account', ...INTERVIEW_TURNS] as const;
@@ -125,14 +121,7 @@ function startsAtInterview(user: {
 // HELPERS
 // ============================================================================
 
-interface TrafficAttribution {
-  utmSource: string | null;
-  utmMedium: string | null;
-  utmCampaign: string | null;
-  referringDomain: string | null;
-}
-
-function getTrafficAttribution(): TrafficAttribution {
+function getTrafficAttribution() {
   const read = (key: string): string | null => {
     try {
       const value = posthog.get_property(key);
@@ -143,11 +132,15 @@ function getTrafficAttribution(): TrafficAttribution {
   };
 
   const cookie = attributionForLead();
+  if (Object.values(cookie).some(Boolean)) return cookie;
 
   return {
-    utmSource: read('$initial_utm_source') ?? cookie.utmSource,
-    utmMedium: read('$initial_utm_medium') ?? cookie.utmMedium,
-    utmCampaign: read('$initial_utm_campaign') ?? cookie.utmCampaign,
+    utmSource: read('$initial_utm_source'),
+    utmMedium: read('$initial_utm_medium'),
+    utmCampaign: read('$initial_utm_campaign'),
+    utmContent: read('$initial_utm_content'),
+    utmTerm: read('$initial_utm_term'),
+    utmId: read('$initial_utm_id'),
     referringDomain: read('$initial_referring_domain'),
   };
 }
@@ -178,20 +171,11 @@ function buildMemorySeed(data: OnboardingFormData, locale: Locale): string {
   if (data.idealOutcomeText.trim()) {
     lines.push(t('memory.idealOutcome', { text: data.idealOutcomeText.trim() }));
   }
-  return lines.length > 0 ? lines.join('\n') : t('memory.empty');
+  return lines.join('\n');
 }
 
-/**
- * Reports a finished wizard step twice: through posthog-js and through the
- * backend. The browser event is the unreliable one — most signups come from the
- * in-app WhatsApp/ChatGPT webviews, where posthog-js never loads — so the
- * backend copy is what actually lands the step trail in PostHog.
- *
- * `first_tasks` is recorded by `/api/onboarding/complete` instead, so it passes
- * no token here.
- */
-function captureStep(step: string, token?: string | null) {
-  captureProductEvent('onboarding_step_completed', { step, source: 'web' });
+// The backend owns the funnel. /complete records first_tasks after commit.
+function captureStep(step: InterviewTurn, action: 'started' | 'completed' | 'skipped', token?: string | null) {
   if (!token) return;
   void fetch(`${API_URL}/api/onboarding/step`, {
     method: 'POST',
@@ -199,7 +183,7 @@ function captureStep(step: string, token?: string | null) {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ step }),
+    body: JSON.stringify({ step, action, actionId: generateEventId(), ...getTrafficAttribution() }),
     keepalive: true,
   }).catch(() => undefined);
 }
@@ -359,8 +343,9 @@ export function CriarConta() {
   const queryClient = useQueryClient();
   const { user, token, isLoading: authLoading, updateUser, register } = useAuth();
 
-  const formRef = useRef<HTMLFormElement | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   const resumeAppliedRef = useRef(false);
+  const startedFor = useRef<string | null>(null);
   const reconstructAttemptedRef = useRef(false);
   const completeOnboardingRef = useRef<() => Promise<void>>(async () => undefined);
 
@@ -385,7 +370,9 @@ export function CriarConta() {
     setIdeasOpen(true);
     setOpenTaskTopic(FIRST_TASK_TOPICS[0].id);
   }, []);
-  const [draftTasks, setDraftTasks] = useState<OnboardingDraftTask[]>([]);
+  const [draftTasks, setDraftTasks] = useState<OnboardingDraftTask[]>(() => [createDraftTask()]);
+  const [skippedSteps, setSkippedSteps] = useState<InterviewTurn[]>([]);
+  const [preparingTasks, setPreparingTasks] = useState(true);
 
   const [preparingStatus, setPreparingStatus] = useState<PreparingStatus>('idle');
   const [isExiting, setIsExiting] = useState(false);
@@ -403,6 +390,13 @@ export function CriarConta() {
   }, []);
 
   useEffect(() => {
+    if (step !== 'interview' || !user || !token || user.onboardingCompletedAt || isPreparingPreview) return;
+    if (startedFor.current === user.id) return;
+    startedFor.current = user.id;
+    captureStep('name', 'started', token);
+  }, [step, user, token, isPreparingPreview]);
+
+  useEffect(() => {
     if (!ideasOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') closeFirstTaskIdeas();
@@ -418,9 +412,7 @@ export function CriarConta() {
   useEffect(() => {
     if (authLoading) return;
     if (user?.onboardingCompletedAt && preparingStatus === 'idle' && !isExiting && !isPreparingPreview) {
-      const hasSeed = Boolean(sessionStorage.getItem(ONBOARDING_CHAT_STORAGE_KEY));
-      const consumed = sessionStorage.getItem(ONBOARDING_CHAT_CONSUMED_KEY) === '1';
-      if (hasSeed || consumed) {
+      if (hasOnboardingChatSeedOrConsumed(user.id)) {
         navigate('/', { replace: true });
         return;
       }
@@ -455,19 +447,11 @@ export function CriarConta() {
     return () => window.clearTimeout(timer);
   }, [isPreparingPreview, previewPace, previewCycle]);
 
-  const generatedMemory = useMemo(
-    () => buildMemorySeed(formData, locale),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
-      locale,
-      formData.name,
-      formData.trackingMethods,
-      formData.trackingMethodsOther,
-      formData.painPoints,
-      formData.painPointsOther,
-      formData.idealOutcomeText,
-    ],
-  );
+  useEffect(() => {
+    if (step === 'interview' && (interviewTurn === 'tracking' || interviewTurn === 'pain')) {
+      formRef.current?.querySelector('h1')?.focus();
+    }
+  }, [step, interviewTurn]);
 
   const hasError = (field: ValidationErrorField) => errorField === field && !!errorMessage;
   const getInputClass = (field: ValidationErrorField) =>
@@ -482,28 +466,19 @@ export function CriarConta() {
 
   const syncDraftTasks = (next: OnboardingDraftTask[]) => {
     setDraftTasks(next);
-    updateField('firstTasksText', serializeDraftTasks(next, locale));
+    if (hasError('firstTasksText')) {
+      setErrorField(null);
+      setErrorMessage(null);
+    }
   };
 
   const appendFirstTaskExample = (example: string) => {
     const title = example.trim();
     if (!title) return;
-    const alreadyInDrafts = draftTasks.some(
-      (task) => task.title.trim().toLowerCase() === title.toLowerCase(),
-    );
-    const alreadyInText = formData.firstTasksText
-      .split('\n')
-      .some((line) => line.trim().toLowerCase() === title.toLowerCase());
-    if (alreadyInDrafts && alreadyInText) return;
-
-    if (!alreadyInDrafts) {
-      syncDraftTasks([...draftTasks.filter((task) => task.title.trim()), createDraftTask(title)]);
-      return;
-    }
-    updateField(
-      'firstTasksText',
-      formData.firstTasksText.trim() ? `${formData.firstTasksText.trim()}\n${title}` : title,
-    );
+    const current = draftTasks[draftTasks.length - 1];
+    const added = collectDraftTasks([...draftTasks.slice(0, -1), createDraftTask(title)]);
+    const repeated = added.some((task) => task.title.trim().toLowerCase() === current.title.trim().toLowerCase());
+    syncDraftTasks([...added, repeated ? createDraftTask() : current]);
   };
 
   const toggleSelection = (field: SelectionField, value: string, maxSelections?: number) => {
@@ -647,8 +622,7 @@ export function CriarConta() {
     if (patch) {
       updateUser({
         onboardingCompletedAt: patch.onboardingCompletedAt,
-        name: patch.name,
-        preferred_name: patch.name,
+        ...(patch.name && { name: patch.name, preferred_name: patch.name }),
       });
     }
 
@@ -675,14 +649,18 @@ export function CriarConta() {
     window.setTimeout(go, 400);
   }, [navigate, updateUser]);
 
-  const handleCompleteOnboarding = async () => {
-    if (!token) {
+  const handleCompleteOnboarding = async (skipTasks = false) => {
+    if (!token || !user?.id) {
       setErrorMessage(t('errors.sessionExpired'));
       setErrorField('form');
       return;
     }
     setErrorMessage(null);
     setErrorField(null);
+    const tasks = skipTasks ? [] : collectDraftTasks(draftTasks);
+    const finalSkips = skipTasks ? [...skippedSteps, 'first_tasks'] : skippedSteps;
+    const firstTasksText = serializeDraftTasks(tasks, locale);
+    setPreparingTasks(tasks.length > 0);
     setPreparingStatus('pending');
     try {
       const response = await fetch(`${API_URL}/api/onboarding/complete`, {
@@ -698,15 +676,10 @@ export function CriarConta() {
           trackingMethodsOther: formData.trackingMethodsOther.trim(),
           painPointsOther: formData.painPointsOther.trim(),
           idealOutcomeText: formData.idealOutcomeText.trim(),
-          firstTasksText: formData.firstTasksText.trim(),
-          firstTasks: draftTasks
-            .filter((task) => task.title.trim())
-            .map((task) => ({
-              title: task.title.trim(),
-              dueDate: task.dueDate,
-              time: task.time,
-            })),
-          memorySeedText: generatedMemory,
+          skippedSteps: finalSkips,
+          firstTasksText,
+          firstTasks: tasks.map(({ title, dueDate, time }) => ({ title: title.trim(), dueDate, time })),
+          memorySeedText: buildMemorySeed(formData, locale),
           locale: getCurrentLocale(),
           ...getTrafficAttribution(),
         }),
@@ -715,8 +688,6 @@ export function CriarConta() {
         error?: string;
         alreadyCompleted?: boolean;
         onboardingCompletedAt?: string;
-        taskCount?: number;
-        d1ReminderScheduled?: boolean;
         followUpMessage?: string;
         followUp?: {
           ack: string;
@@ -740,28 +711,20 @@ export function CriarConta() {
         setPreparingStatus('error');
         return;
       }
-      if (!data.alreadyCompleted) {
-        captureStep('first_tasks');
-        captureProductEvent('onboarding_completed', {
-          task_count: data.taskCount ?? 0,
-          d1_reminder_scheduled: Boolean(data.d1ReminderScheduled),
-        });
-      }
-      const savedName = formData.name.trim() || user?.name;
+      const savedName = data.alreadyCompleted ? undefined : formData.name.trim() || undefined;
       enterUserPatchRef.current = {
         onboardingCompletedAt: data.onboardingCompletedAt || new Date().toISOString(),
         name: savedName,
       };
-      const firstTasksText = formData.firstTasksText.trim();
       const followUp = data.followUp;
       const followUpMessage = data.followUpMessage || followUp?.question || '';
       if (followUpMessage || followUp) {
         const firstName =
           formData.name.trim().split(/\s+/)[0] ||
           data.firstName?.trim() ||
-          user?.name?.trim().split(/\s+/)[0] ||
           undefined;
         const seed = {
+          userId: user.id,
           userText: firstTasksText,
           followUpMessage,
           followUp,
@@ -772,6 +735,7 @@ export function CriarConta() {
         storeOnboardingChatSeed(seed);
       } else {
         enterSeedRef.current = null;
+        clearOnboardingChatSeed();
       }
       await queryClient.invalidateQueries({ queryKey: ['tasks'] });
       setPreparingStatus('ready');
@@ -787,59 +751,46 @@ export function CriarConta() {
   };
   completeOnboardingRef.current = handleCompleteOnboarding;
 
-  const handleContinue = async () => {
+  const handleContinue = async (skip = false) => {
     if (step !== 'interview' || isPreparing) return;
 
-    const validationError = getInterviewError();
+    const validationError = skip ? null : getInterviewError();
     if (validationError) {
       setErrorMessage(validationError.message);
       setErrorField(validationError.field);
+      if (validationError.field === 'firstTasksText') {
+        formRef.current?.querySelector<HTMLInputElement>('input[name="newTask"]')?.focus();
+      }
       return;
     }
     setErrorMessage(null);
     setErrorField(null);
 
-    if (interviewTurn === 'name') {
-      captureStep('name', token);
-      const preferredName = formData.name.trim();
-      updateUser({ name: preferredName, preferred_name: preferredName });
-      setInterviewTurn('tracking');
-      return;
-    }
-    if (interviewTurn === 'tracking') {
-      captureStep('tracking', token);
-      setInterviewTurn('pain');
-      return;
-    }
-    if (interviewTurn === 'pain') {
-      captureStep('pain', token);
-      setInterviewTurn('open');
-      return;
-    }
-    if (interviewTurn === 'open') {
-      captureStep('open', token);
-      setInterviewTurn('first_tasks');
+    if (interviewTurn === 'first_tasks') {
+      await handleCompleteOnboarding(skip);
       return;
     }
 
-    await handleCompleteOnboarding();
+    captureStep(interviewTurn, skip ? 'skipped' : 'completed', token);
+    if (skip) {
+      const reset = {
+        name: { name: '' },
+        tracking: { trackingMethods: [], trackingMethodsOther: '' },
+        pain: { painPoints: [], painPointsOther: '' },
+        open: { idealOutcomeText: '' },
+      };
+      setFormData((prev) => ({ ...prev, ...reset[interviewTurn] }));
+      setSkippedSteps((prev) => [...prev, interviewTurn]);
+    } else if (interviewTurn === 'name') {
+      const preferredName = formData.name.trim();
+      updateUser({ name: preferredName, preferred_name: preferredName });
+    }
+    setInterviewTurn(INTERVIEW_TURNS[INTERVIEW_TURNS.indexOf(interviewTurn) + 1]);
   };
 
   const handleFormSubmit = (e: ReactFormEvent<HTMLFormElement>) => {
     e.preventDefault();
     void handleContinue();
-  };
-
-  const handleFormKeyDown = (e: ReactKeyboardEvent<HTMLFormElement>) => {
-    if (e.key !== 'Enter') return;
-    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    if (isComposing(e) || e.repeat) return;
-    const target = e.target;
-    if (!(target instanceof HTMLElement)) return;
-    if (target.tagName === 'TEXTAREA' || target.tagName === 'A') return;
-    if (target.closest('[data-skip-form-enter]')) return;
-    e.preventDefault();
-    formRef.current?.requestSubmit();
   };
 
   const flowSteps = includeAccountStep ? FLOW_STEPS : INTERVIEW_TURNS;
@@ -1029,6 +980,7 @@ export function CriarConta() {
       return (
         <div className={styles.fieldBlock}>
           <textarea
+            autoFocus
             className={styles.textarea}
             value={formData.idealOutcomeText}
             onChange={(e) => updateField('idealOutcomeText', e.target.value)}
@@ -1041,10 +993,15 @@ export function CriarConta() {
     return (
       <div className={`${styles.fieldBlock} ${styles.fieldBlockFill} ${styles.firstTasksFields}`}>
         {hasError('firstTasksText') && errorMessage && (
-          <p className={styles.questionError}>{errorMessage}</p>
+          <p id="first-task-error" role="alert" className={styles.questionError}>{errorMessage}</p>
         )}
         <div className={styles.composerShell}>
-          <OnboardingTaskComposer tasks={draftTasks} onChange={syncDraftTasks} mode="idea" />
+          <OnboardingTaskComposer
+            tasks={draftTasks}
+            onChange={syncDraftTasks}
+            invalid={hasError('firstTasksText')}
+            mode="idea"
+          />
         </div>
         {SHOW_FIRST_TASK_IDEAS && (
         <div className={styles.suggestionBlock}>
@@ -1084,7 +1041,7 @@ export function CriarConta() {
             : styles.questionBlock
         }
       >
-        <h1>
+        <h1 tabIndex={-1}>
           {interviewTurn === 'first_tasks' ? (
             <Trans t={t} i18nKey="interview.firstTasksTitle" components={{ br: <br /> }} />
           ) : (
@@ -1125,6 +1082,7 @@ export function CriarConta() {
           </div>
           <OnboardingPreparing
             key={previewCycle}
+            hasTasks={preparingTasks}
             isBackendReady={preparingStatus === 'ready'}
             onReady={enterApp}
           />
@@ -1150,7 +1108,6 @@ export function CriarConta() {
               role="dialog"
               aria-modal="true"
               aria-label={t('ideas.title')}
-              data-skip-form-enter="true"
               onClick={(event) => event.stopPropagation()}
             >
               <div className={styles.ideasSheetHeader}>
@@ -1216,28 +1173,29 @@ export function CriarConta() {
         )}
 
         {showFormChrome ? (
-          <form
-            ref={formRef}
-            className={styles.form}
-            onKeyDown={handleFormKeyDown}
-            onSubmit={handleFormSubmit}
-          >
-            <div className={styles.stepContent}>{renderInterviewStep()}</div>
-            <Button
-              type="submit"
-              variant={
-                interviewTurn === 'name' || interviewTurn === 'tracking' || interviewTurn === 'pain'
-                  ? 'secondary'
-                  : 'primary'
-              }
-              size="medium"
-              fullWidth
-              className={styles.formSubmit}
-            >
-              {interviewTurn === 'first_tasks'
-                ? t('interview.createTasks')
-                : t('actions.continue', { ns: 'common' })}
-            </Button>
+          <form ref={formRef} className={styles.form} onSubmit={handleFormSubmit}>
+            <div key={interviewTurn} className={`${styles.stepContent} ${styles.stepContentScroll}`}>
+              {renderInterviewStep()}
+            </div>
+            <div className={styles.interviewActions}>
+              <Button
+                type="submit"
+                variant={
+                  interviewTurn === 'name' || interviewTurn === 'tracking' || interviewTurn === 'pain'
+                    ? 'secondary'
+                    : 'primary'
+                }
+                size="medium"
+                fullWidth
+              >
+                {interviewTurn === 'first_tasks'
+                  ? t('interview.createTasks')
+                  : t('actions.continue', { ns: 'common' })}
+              </Button>
+              <Button type="button" variant="ghost" size="medium" fullWidth onClick={() => void handleContinue(true)}>
+                {t('interview.skip')}
+              </Button>
+            </div>
             <StepperDots totalSteps={flowSteps.length} currentStep={currentStepIndex} />
           </form>
         ) : (

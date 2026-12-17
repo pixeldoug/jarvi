@@ -8,9 +8,8 @@ import { shouldEmitExternalIntegrations } from '../config/environment';
  * captured even when the browser SDK is blocked by ad/privacy blockers or never
  * loads. Mirrors the role of `metaCapiService` for Meta.
  *
- * distinct_id convention: we use the user's email to stay consistent with the
- * browser SDK (`posthog.identify(email, ...)` in web/marketing), so the same
- * person is not split into two profiles.
+ * Product events use the immutable account ID. Email remains available
+ * for the eval exclusion even when distinct_id is a UUID.
  */
 
 const apiKey = process.env.POSTHOG_API_KEY;
@@ -45,7 +44,7 @@ export const identifyServer = (
   properties: Record<string, unknown> = {},
 ): void => {
   if (!client || !distinctId) return;
-  if (isEvalAnalyticsDistinctId(distinctId)) {
+  if (isEvalAnalyticsDistinctId(distinctId) || isEvalAnalyticsDistinctId(String(properties.email ?? ''))) {
     console.debug('[eval] skipped PostHog identify:', distinctId);
     return;
   }
@@ -67,9 +66,10 @@ export const captureServer = (
   distinctId: string,
   event: string,
   properties: Record<string, unknown> = {},
+  accountEmail?: string | null,
 ): void => {
   if (!client || !distinctId) return;
-  if (isEvalAnalyticsDistinctId(distinctId)) {
+  if (isEvalAnalyticsDistinctId(distinctId) || isEvalAnalyticsDistinctId(accountEmail ?? '')) {
     console.debug('[eval] skipped PostHog capture:', event);
     return;
   }
@@ -82,7 +82,10 @@ export const captureServer = (
     return;
   }
   try {
-    client.capture({ distinctId, event, properties });
+    client.capture({
+      distinctId, event,
+      properties: accountEmail === undefined ? properties : { ...properties, user_id: distinctId },
+    });
   } catch (error) {
     console.error('PostHog capture error:', error);
   }

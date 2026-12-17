@@ -39,7 +39,12 @@ function getCookie(name: string): string {
   const match = document.cookie.match(
     new RegExp('(?:^|; )' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '=([^;]*)'),
   );
-  return match ? decodeURIComponent(match[1]) : '';
+  try {
+    return match ? decodeURIComponent(match[1]) : '';
+  } catch {
+    // Ignore malformed cookies so the query string and interview still work.
+    return '';
+  }
 }
 
 function setCookie(name: string, value: string): void {
@@ -58,8 +63,12 @@ export function readAttribution(): AttributionMap {
   const stored = new URLSearchParams(getCookie(ATTRIBUTION_COOKIE));
   const fromUrl = new URLSearchParams(window.location.search);
   const result: AttributionMap = {};
+  // An ad ID alone identifies a creative, not a replacement campaign.
+  const isCampaign = (key: string) => key.startsWith('utm_') || key === 'campaign_id';
+  const newCampaign = ATTRIBUTION_KEYS.some((key) => isCampaign(key) && sanitize(fromUrl.get(key)));
   for (const key of ATTRIBUTION_KEYS) {
-    const value = sanitize(fromUrl.get(key) || stored.get(key));
+    const value = sanitize(fromUrl.get(key))
+      ?? (newCampaign && (isCampaign(key) || key === 'ad_id') ? undefined : sanitize(stored.get(key)));
     if (value) result[key] = value;
   }
   if (!result.oppref) {
@@ -106,25 +115,20 @@ export function restoreAttributionToUrl(): AttributionMap {
   return attrs;
 }
 
-export function attributionForLead(): {
-  utmSource: string | null;
-  utmMedium: string | null;
-  utmCampaign: string | null;
-} {
-  const attrs = persistAttribution();
+export function attributionForLead(attrs = persistAttribution()) {
   return {
     utmSource: attrs.utm_source ?? null,
     utmMedium: attrs.utm_medium ?? null,
     utmCampaign: attrs.utm_campaign ?? attrs.campaign_id ?? null,
+    utmContent: attrs.utm_content ?? null,
+    utmTerm: attrs.utm_term ?? null,
+    utmId: attrs.utm_id ?? null,
   };
 }
 
-export interface OpenAiAdsContext {
+export interface OpenAiAdsContext extends ReturnType<typeof attributionForLead> {
   oppref?: string;
   obref?: string;
-  utmSource?: string;
-  utmMedium?: string;
-  utmCampaign?: string;
   eventSourceUrl?: string;
 }
 
@@ -140,9 +144,7 @@ export function readOpenAiAdsContext(): OpenAiAdsContext {
   return {
     oppref: attrs.oppref,
     obref,
-    utmSource: attrs.utm_source,
-    utmMedium: attrs.utm_medium,
-    utmCampaign: attrs.utm_campaign ?? attrs.campaign_id,
+    ...attributionForLead(attrs),
     eventSourceUrl,
   };
 }

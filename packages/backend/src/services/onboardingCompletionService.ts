@@ -9,17 +9,19 @@
  * bounce them back to `/criar-conta` when they tried to "organize on the
  * computer".
  *
- * Only `onboarding_completed_at` is set. `onboarding_journey_completed_at`
+ * The first task ID is saved with completion. `onboarding_journey_completed_at`
  * stays null on purpose: the first time they open the web chat, the backend
  * still walks them through prazo/horário/lembrete of those first tasks.
  */
 import { getDatabase, getPool, isPostgreSQL } from '../database';
+import { campaignForAccount, campaignProperties } from './onboardingAttribution';
 import { captureServer } from './posthogService';
 
 export interface MarkOnboardingCompletedInput {
   userId: string;
-  /** PostHog distinct_id (email). */
+  /** Used to exclude eval accounts. */
   email?: string | null;
+  taskId?: string;
   taskCount?: number;
   now?: Date;
 }
@@ -32,41 +34,42 @@ export async function markOnboardingCompletedViaWhatsapp(
   input: MarkOnboardingCompletedInput,
 ): Promise<boolean> {
   const nowIso = (input.now ?? new Date()).toISOString();
-  let changed = false;
+  const taskIds = input.taskId ? JSON.stringify([input.taskId]) : null;
+  type Account = { email: string; signup_attribution_json: string | null };
+  const account = isPostgreSQL()
+    ? (await getPool().query<Account>(
+        `UPDATE users SET onboarding_completed_at = $1, updated_at = $1, onboarding_task_ids_json = $3
+         WHERE id = $2 AND onboarding_completed_at IS NULL
+         RETURNING email, signup_attribution_json`,
+        [nowIso, input.userId, taskIds],
+      )).rows[0]
+    : await getDatabase().get<Account>(
+        `UPDATE users SET onboarding_completed_at = ?, updated_at = ?, onboarding_task_ids_json = ?
+         WHERE id = ? AND onboarding_completed_at IS NULL
+         RETURNING email, signup_attribution_json`,
+        [nowIso, nowIso, taskIds, input.userId],
+      );
+  if (!account) return false;
 
-  if (isPostgreSQL()) {
-    const result = await getPool().query(
-      `UPDATE users SET onboarding_completed_at = $1, updated_at = $1
-       WHERE id = $2 AND onboarding_completed_at IS NULL`,
-      [nowIso, input.userId],
-    );
-    changed = (result.rowCount ?? 0) > 0;
-  } else {
-    const result = await getDatabase().run(
-      `UPDATE users SET onboarding_completed_at = ?, updated_at = ?
-       WHERE id = ? AND onboarding_completed_at IS NULL`,
-      [nowIso, nowIso, input.userId],
-    );
-    changed = (result.changes ?? 0) > 0;
-  }
-
-  if (!changed) return false;
-
-  if (input.email) {
-    // Same events the wizard emits, so the funnel in PostHog closes for
-    // rescued accounts too (`step_index` 5 = first_tasks in ONBOARDING_STEPS).
-    captureServer(input.email, 'onboarding_step_completed', {
-      step: 'first_tasks',
-      step_index: 5,
-      step_count: 6,
-      source: 'whatsapp',
-    });
-    captureServer(input.email, 'onboarding_completed', {
-      task_count: input.taskCount ?? 1,
-      d1_reminder_scheduled: false,
-      source: 'whatsapp',
-    });
-  }
+  const context = {
+    source: 'whatsapp',
+    ...campaignProperties(campaignForAccount(account.signup_attribution_json)),
+  };
+  const email = account.email || input.email;
+  // Match the wizard's last step and use the attribution saved at signup.
+  captureServer(input.userId, 'onboarding_step_completed', {
+    step: 'first_tasks',
+    step_index: 5,
+    step_count: 6,
+    ...context,
+  }, email);
+  captureServer(input.userId, 'onboarding_completed', {
+    task_count: input.taskCount ?? 1,
+    has_created_tasks: (input.taskCount ?? 1) > 0,
+    skipped_steps: [],
+    d1_reminder_scheduled: false,
+    ...context,
+  }, email);
 
   return true;
 }

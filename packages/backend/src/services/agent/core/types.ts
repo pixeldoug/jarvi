@@ -309,7 +309,7 @@ export interface AgentContext {
    * adapter. Missing = pt-BR (see core/locale.ts).
    */
   locale?: Locale;
-  /** PostHog distinct_id — the user's email. Optional so tests can omit it. */
+  /** Used for evaluation exclusions. Optional so tests can omit it. */
   email?: string;
   /** User's display name for personalization (first name only). */
   preferredName: string;

@@ -73,8 +73,175 @@ async function checkTitleComposition(field) {
   assert.ok(await field.evaluate(el => el === document.activeElement));
 }
 
+async function checkOnboarding(browser) {
+  const page = await browser.newPage({ locale: 'pt-BR', reducedMotion: 'reduce' });
+  page.setDefaultTimeout(8000);
+  const submissions = [];
+  // With analytics disabled, the web helper logs each attempted capture.
+  const browserEvents = [];
+  page.on('console', message => {
+    if (/skipped PostHog capture: (onboarding_|user_registered|task_created)/.test(message.text())) {
+      browserEvents.push(message.text());
+    }
+  });
+  const actionIds = new Set();
+  const steps = [];
+  await page.route('**/*', route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/api/auth/profile')) {
+      return route.fulfill({ json: { ...user, authProvider: 'email', onboardingCompletedAt: null } });
+    }
+    if (path.endsWith('/api/tasks')) return route.fulfill({ json: [] });
+    if (path.endsWith('/api/onboarding/step')) {
+      const body = request.postDataJSON();
+      assert.match(body.actionId, /^[a-zA-Z0-9_-]{1,96}$/);
+      assert.ok(!actionIds.has(body.actionId));
+      actionIds.add(body.actionId);
+      steps.push(body);
+      return route.fulfill({ json: { success: true } });
+    }
+    if (path.endsWith('/api/onboarding/complete')) {
+      const payload = request.postDataJSON();
+      submissions.push(payload);
+      return route.fulfill({ json: {
+        onboardingCompletedAt: today, taskCount: payload.firstTasks.length, hasCreatedTasks: payload.firstTasks.length > 0,
+      } });
+    }
+    return mockApp(route);
+  });
+  await page.routeWebSocket('**/*', socket => socket.close());
+  await page.addInitScript(() => localStorage.setItem('jarvi_token', 'local-test'));
+  const button = name => page.getByRole('button', { name, exact: true });
+  const skip = button('Pular');
+  const create = button('Criar minhas tarefas');
+  const input = page.getByRole('textbox', { name: 'Nova tarefa', exact: true });
+  const campaign = {
+    utmSource: 'local', utmMedium: 'cpc', utmCampaign: 'mock', utmContent: 'card', utmTerm: 'agenda', utmId: '123',
+  };
+  const assertCampaign = body => {
+    for (const [key, value] of Object.entries(campaign)) assert.equal(body[key], value, key);
+  };
+  const trail = () => steps.map(({ step, action }) => [step, action]);
+  const waitStep = () => page.waitForResponse(res => new URL(res.url()).pathname.endsWith('/api/onboarding/step'));
+  // Leave during the interview, then return without query parameters.
+  await Promise.all([waitStep(), page.goto(origin + '/criar-conta?utm_source=local&utm_medium=cpc&utm_campaign=mock&utm_content=card&utm_term=agenda&utm_id=123')]);
+  await Promise.all([waitStep(), skip.click()]);
+  assert.deepEqual(trail(), [['name', 'started'], ['name', 'skipped']]);
+  assert.equal(submissions.length, 0);
+  steps.forEach(assertCampaign);
+
+  const start = async (continueBlank = false) => {
+    steps.length = 0;
+    await Promise.all([waitStep(), page.goto(origin + '/criar-conta')]);
+    for (let i = 0; i < 4; i++) {
+      const action = i === 3 && continueBlank ? button('Continuar') : skip;
+      await Promise.all([waitStep(), action.click()]);
+    }
+    await input.waitFor();
+    assert.deepEqual(trail(), [
+      ['name', 'started'], ['name', 'skipped'], ['tracking', 'skipped'],
+      ['pain', 'skipped'], ['open', continueBlank ? 'completed' : 'skipped'],
+    ]);
+    steps.forEach(assertCampaign);
+  };
+  const finish = async (action, titles) => {
+    const count = submissions.length;
+    await action();
+    await page.waitForURL(origin + '/');
+    assert.equal(submissions.length, count + 1);
+    assert.equal(steps.length, 5); // final step belongs only to /complete
+    const body = submissions.at(-1);
+    assertCampaign(body);
+    assert.deepEqual(body.firstTasks.map(task => task.title), titles);
+    assert.equal(body.firstTasksText, titles.join('\n'));
+    return body;
+  };
+
+  await start(true);
+  await input.fill('  Comprar leite  ');
+  const single = await finish(() => create.click(), ['Comprar leite']);
+  assert.deepEqual(single.skippedSteps, ['name', 'tracking', 'pain']);
+
+  await start();
+  await input.fill('Comprar leite');
+  await input.press('Enter');
+  assert.equal(await input.inputValue(), '');
+  await finish(() => create.click(), ['Comprar leite']);
+
+  await start();
+  await input.fill('Comprar leite');
+  await input.press('Enter');
+  await input.fill(' comprar LEITE ');
+  await input.press('Enter');
+  await input.fill('Ligar para Ana');
+  await button('Precisa de ideias?').press('Enter');
+  await page.getByRole('dialog').waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  await finish(() => create.press('Enter'), ['Comprar leite', 'Ligar para Ana']);
+
+  await page.setViewportSize({ width: 360, height: 680 });
+  await start();
+  await input.fill('   ');
+  await create.click();
+  await page.getByRole('alert').waitFor();
+  // Simulate an interrupted handoff in the same tab, under a different account.
+  await page.evaluate(() => sessionStorage.setItem('jarvi_onboarding_chat', JSON.stringify({
+    userId: 'previous', createdTasks: [], followUpMessage: 'Previous account only',
+  })));
+  const empty = await finish(() => skip.press('Enter'), []);
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('jarvi_onboarding_chat')), null);
+  assert.equal(await page.getByText('Previous account only').count(), 0);
+  assert.deepEqual(empty.skippedSteps, ['name', 'tracking', 'pain', 'open', 'first_tasks']);
+  assert.equal(empty.name, '');
+  assert.equal(empty.memorySeedText, '');
+  assert.deepEqual(empty.trackingMethods, []);
+  assert.deepEqual(empty.painPoints, []);
+  assert.equal(empty.idealOutcomeText, '');
+  await page.getByText('Nada por aqui ainda', { exact: true }).waitFor();
+
+  // An ad-only redirect must not erase acquisition, even on the following visit.
+  await Promise.all([waitStep(), page.goto(origin + '/criar-conta?ad_id=creative')]);
+  assertCampaign(steps.at(-1));
+  await Promise.all([waitStep(), page.goto(origin + '/criar-conta')]);
+  assertCampaign(steps.at(-1));
+
+  // A new partial campaign replaces the old one as a unit.
+  await Promise.all([waitStep(), page.goto(origin + '/criar-conta?utm_source=other')]);
+  const next = steps.at(-1);
+  assert.equal(next.utmSource, 'other');
+  for (const key of Object.keys(campaign)) {
+    if (key !== 'utmSource') assert.equal(next[key], null, key);
+  }
+  assert.deepEqual(browserEvents, [], 'Only the backend should emit funnel events');
+  await page.close();
+  console.log('check:interactions OK onboarding');
+}
+
+async function checkChatOwnership(browser) {
+  const page = await browser.newPage({ locale: 'pt-BR', reducedMotion: 'reduce' });
+  page.setDefaultTimeout(8000);
+  await page.route('**/*', mockApp);
+  await page.routeWebSocket('**/*', socket => socket.close());
+  await page.addInitScript(() => {
+    localStorage.setItem('jarvi_token', 'local-test');
+    const seed = { userId: 'other', createdTasks: [], followUpMessage: 'Previous account only' };
+    sessionStorage.setItem('jarvi_onboarding_chat', JSON.stringify(seed));
+    history.replaceState({ usr: { onboardingChat: seed }, key: 'test', idx: 0 }, '', location.href);
+  });
+  await page.goto(origin + '/');
+  await page.waitForFunction(() => sessionStorage.getItem('jarvi_onboarding_chat') === null);
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('jarvi_onboarding_chat_consumed')), null);
+  assert.equal(await page.getByText('Previous account only').count(), 0);
+  await page.close();
+  console.log('check:interactions OK chat ownership');
+}
+
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 try {
+  await checkOnboarding(browser);
+  await checkChatOwnership(browser);
   for (const fallback of [false, true]) {
     const page = await browser.newPage({ locale: 'pt-BR', timezoneId: 'UTC', reducedMotion: 'reduce' });
     page.setDefaultTimeout(10000);

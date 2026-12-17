@@ -14,6 +14,7 @@ import {
   readOpenAiClickIdsFromBody,
   sendOpenAiRegistrationCompleted,
 } from '../services/openaiCapiService';
+import { campaignProperties, signupAttributionJson } from '../services/onboardingAttribution';
 import { identifyServer, captureServer } from '../services/posthogService';
 import { allowsAdConversionEvents, clientPlatformProperties } from '../utils/clientPlatform';
 import { notifyNewAccountCreated, persistOnboardingLead } from './earlyAccessController';
@@ -413,8 +414,8 @@ const completeProviderSignIn = async (req: Request, res: Response, profile: Prov
     isNewUser = true;
     const userId = uuidv4();
     await dbRun(
-      `INSERT INTO users (id, email, name, password, avatar, auth_provider, has_password, email_verified, subscription_status, trial_ends_at, meta_fbc, meta_fbp, created_at, updated_at, overdue_recap_enabled, locale, apple_user_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, ?, ?)`,
+      `INSERT INTO users (id, email, name, password, avatar, auth_provider, has_password, email_verified, subscription_status, trial_ends_at, meta_fbc, meta_fbp, created_at, updated_at, overdue_recap_enabled, locale, apple_user_id, signup_attribution_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, ?, ?, ?)`,
       [
         userId,
         email,
@@ -432,6 +433,7 @@ const completeProviderSignIn = async (req: Request, res: Response, profile: Prov
         now,
         signupLocale(req),
         appleUserId ?? null,
+        signupAttributionJson(req.body),
       ]
     );
     user = await dbGet('SELECT * FROM users WHERE id = ?', [userId]);
@@ -495,17 +497,18 @@ const completeProviderSignIn = async (req: Request, res: Response, profile: Prov
 
   // PostHog server-side: identify on every sign-in; capture registration only
   // for brand-new accounts.
-  identifyServer(user.email, {
+  identifyServer(user.id, {
     email: user.email,
     name: user.name,
     user_id: user.id,
   });
   if (isNewUser) {
-    captureServer(user.email, 'user_registered', {
+    captureServer(user.id, 'user_registered', {
       method: provider,
       source: 'backend',
+      ...campaignProperties(req.body),
       ...clientPlatformProperties(req.headers['user-agent']),
-    });
+    }, user.email);
   }
 
   // Meta CAPI: a provider account is created already verified, so it counts
@@ -711,9 +714,9 @@ export const register = async (
 
         // Create new user with email_verified = false
         await client.query(
-          `INSERT INTO users (id, email, name, password, auth_provider, has_password, email_verified, email_verification_token, email_verification_expires, subscription_status, trial_ends_at, meta_fbc, meta_fbp, meta_event_id, created_at, updated_at, overdue_recap_enabled, locale)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, FALSE, $17)`,
-          [userId, normalizedEmail, name, hashedPassword, 'email', true, false, verificationToken, tokenExpires, 'trialing', trialEndsAt, metaFbc, metaFbp, metaEventId, now, now, newUserLocale]
+          `INSERT INTO users (id, email, name, password, auth_provider, has_password, email_verified, email_verification_token, email_verification_expires, subscription_status, trial_ends_at, meta_fbc, meta_fbp, meta_event_id, created_at, updated_at, overdue_recap_enabled, locale, signup_attribution_json)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, FALSE, $17, $18)`,
+          [userId, normalizedEmail, name, hashedPassword, 'email', true, false, verificationToken, tokenExpires, 'trialing', trialEndsAt, metaFbc, metaFbp, metaEventId, now, now, newUserLocale, signupAttributionJson(req.body)]
         );
 
         const result = await client.query('SELECT * FROM users WHERE id = $1', [userId]);
@@ -734,9 +737,9 @@ export const register = async (
 
       // Create new user with email_verified = false
       await db.run(
-        `INSERT INTO users (id, email, name, password, auth_provider, has_password, email_verified, email_verification_token, email_verification_expires, subscription_status, trial_ends_at, meta_fbc, meta_fbp, meta_event_id, created_at, updated_at, overdue_recap_enabled, locale)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, ?)`,
-        [userId, normalizedEmail, name, hashedPassword, 'email', true, false, verificationToken, tokenExpires, 'trialing', trialEndsAt, metaFbc, metaFbp, metaEventId, now, now, newUserLocale]
+        `INSERT INTO users (id, email, name, password, auth_provider, has_password, email_verified, email_verification_token, email_verification_expires, subscription_status, trial_ends_at, meta_fbc, meta_fbp, meta_event_id, created_at, updated_at, overdue_recap_enabled, locale, signup_attribution_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, ?, ?)`,
+        [userId, normalizedEmail, name, hashedPassword, 'email', true, false, verificationToken, tokenExpires, 'trialing', trialEndsAt, metaFbc, metaFbp, metaEventId, now, now, newUserLocale, signupAttributionJson(req.body)]
       );
 
       newUser = await db.get('SELECT * FROM users WHERE id = ?', [userId]);
@@ -763,18 +766,19 @@ export const register = async (
 
     // PostHog server-side: garante que o cadastro apareça mesmo se o SDK do
     // navegador estiver bloqueado (ad blocker) ou não carregar.
-    identifyServer(normalizedEmail, {
+    identifyServer(newUser.id, {
       email: normalizedEmail,
       ...(hasName ? { name } : {}),
       user_id: newUser.id,
       subscription_status: 'trialing',
     });
-    captureServer(normalizedEmail, 'user_registered', {
+    captureServer(newUser.id, 'user_registered', {
       method: 'email',
       pending_verification: true,
       source: 'backend',
+      ...campaignProperties(req.body),
       ...clientPlatformProperties(req.headers['user-agent']),
-    });
+    }, normalizedEmail);
 
     // Meta CAPI: account submitted (pending verification). Mirrors the browser
     // Pixel "RegistrationSubmitted" event via the shared eventId for dedup.

@@ -59,7 +59,8 @@
 .titleInput {
   width: 100%;
   min-width: 0;
-  padding: 0;
+  min-height: 44px;
+  padding: 0 var(--sizes-2);
   border: none;
   background: transparent;
   outline: none;
@@ -73,8 +74,14 @@
   color: var(--semantic-content-primary);
 }
 
+.titleInput:focus-visible {
+  outline: 2px solid var(--semantic-control-focusring);
+  outline-offset: -2px;
+  border-radius: var(--radius-sm);
+}
+
 .titleInput::placeholder {
-  color: var(--semantic-control-content-placeholder);
+  color: var(--semantic-content-secondary);
 }
 
 .removeButton {

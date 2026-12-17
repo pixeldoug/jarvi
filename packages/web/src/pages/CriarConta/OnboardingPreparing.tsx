@@ -12,6 +12,8 @@ const WORK_STEPS = [
   'preparing.steps.nextSteps',
 ] as const;
 
+const SETUP_STEPS = ['preparing.steps.agent'] as const;
+
 const STEP_DELAY_MS = 1200;
 const READY_HOLD_MS = 900;
 
@@ -29,12 +31,14 @@ function delay(ms: number, signal: { cancelled: boolean }): Promise<void> {
 }
 
 export interface OnboardingPreparingProps {
+  hasTasks: boolean;
   isBackendReady: boolean;
   onReady: () => void;
 }
 
-export function OnboardingPreparing({ isBackendReady, onReady }: OnboardingPreparingProps) {
+export function OnboardingPreparing({ hasTasks, isBackendReady, onReady }: OnboardingPreparingProps) {
   const { t } = useTranslation('onboarding');
+  const steps = hasTasks ? WORK_STEPS : SETUP_STEPS;
   const [visibleCount, setVisibleCount] = useState(0);
   const [showReady, setShowReady] = useState(false);
   const backendReadyRef = useRef(isBackendReady);
@@ -50,7 +54,7 @@ export function OnboardingPreparing({ isBackendReady, onReady }: OnboardingPrepa
       const reduced = prefersReducedMotion();
 
       if (reduced) {
-        setVisibleCount(WORK_STEPS.length);
+        setVisibleCount(steps.length);
         while (!backendReadyRef.current && !signal.cancelled) {
           await delay(80, signal);
         }
@@ -61,7 +65,7 @@ export function OnboardingPreparing({ isBackendReady, onReady }: OnboardingPrepa
         return;
       }
 
-      for (let i = 0; i < WORK_STEPS.length; i += 1) {
+      for (let i = 0; i < steps.length; i += 1) {
         if (signal.cancelled) return;
         setVisibleCount(i + 1);
         await delay(STEP_DELAY_MS, signal);
@@ -83,7 +87,7 @@ export function OnboardingPreparing({ isBackendReady, onReady }: OnboardingPrepa
     return () => {
       signal.cancelled = true;
     };
-  }, []);
+  }, [steps]);
 
   const titleKey = showReady ? 'preparing.readyTitle' : 'preparing.title';
 
@@ -111,7 +115,7 @@ export function OnboardingPreparing({ isBackendReady, onReady }: OnboardingPrepa
 
       <ul className={styles.preparingList}>
         <AnimatePresence initial={false}>
-          {WORK_STEPS.slice(0, visibleCount).map((step, index) => {
+          {steps.slice(0, visibleCount).map((step, index) => {
             const isCurrent = !showReady && index === visibleCount - 1;
             return (
               <motion.li

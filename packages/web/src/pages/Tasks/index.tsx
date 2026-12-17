@@ -13,6 +13,7 @@ import { MOBILE_BREAKPOINT } from '../../components/layout/MainLayout/MainLayout
 import { BottomSheet, SegmentedControl, type SegmentedControlItem } from '../../components/ui';
 import { ArrowsInLineVertical, ArrowsOutLineVertical, FunnelSimple, Checks, Kanban, CalendarDots, CardsThree, Tray } from '@phosphor-icons/react';
 import { useIsFetching, useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '../../contexts/AuthContext';
 import { useTasks, Task } from '../../contexts/TaskContext';
 import type { ToolCallData, ChatAttachment, ChatMessageData } from '../../hooks/useChatStream';
 import { consumeOnboardingChatSeed, buildOnboardingChatMessages } from '../../lib/onboardingChatSeed';
@@ -412,6 +413,7 @@ const CENTER_CARD_VARIANTS = {
 };
 
 export function Tasks() {
+  const { user } = useAuth();
   const { t } = useTranslation(['tasks', 'common']);
   const { weekStartsOn, formatDate } = useFormat();
   const location = useLocation();
@@ -778,8 +780,8 @@ export function Tasks() {
   }, []);
 
   useEffect(() => {
-    if (onboardingChatOpenedRef.current) return;
-    const seed = consumeOnboardingChatSeed(location.state);
+    if (!user?.id || onboardingChatOpenedRef.current) return;
+    const seed = consumeOnboardingChatSeed(user.id, location.state);
     if (!seed) return;
     onboardingChatOpenedRef.current = true;
     setOnboardingChatReveal(true);
@@ -793,7 +795,7 @@ export function Tasks() {
     setIsChatOpen(true);
     setOpenSections((prev) => ({ ...prev, 'sem-data': true }));
     void queryClient.invalidateQueries({ queryKey: ['tasks'] });
-  }, [location.state, queryClient]);
+  }, [user?.id, location.state, queryClient]);
 
   // `{ openTaskId }` router state (a note's "Tarefa" marker): once tasks are
   // loaded, open that task's details like a row click, then drop the state so

@@ -4,8 +4,7 @@
  * pending, MCP, or a note's next steps). Recurrence copies are NOT tracked:
  * those are system-generated, not a user creating a task.
  *
- * distinct_id is the user's email, matching `posthogService` / the browser
- * SDK so the same person is not split across profiles.
+ * Account ID stays the same across channels and email changes.
  */
 
 import { captureServer } from './posthogService';
@@ -13,6 +12,7 @@ import { captureServer } from './posthogService';
 export type TaskCreatedSource = 'web' | 'agent_web' | 'whatsapp' | 'gmail' | 'mcp' | 'notes' | 'watch';
 
 export interface TaskCreatedTelemetryInput {
+  userId: string;
   email: string;
   source: TaskCreatedSource;
   taskId: string;
@@ -24,8 +24,7 @@ export interface TaskCreatedTelemetryInput {
 }
 
 export function recordTaskCreated(input: TaskCreatedTelemetryInput): void {
-  if (!input.email) return;
-  captureServer(input.email, 'task_created', {
+  captureServer(input.userId, 'task_created', {
     source: input.source,
     task_id: input.taskId,
     priority: input.priority ?? null,
@@ -33,7 +32,7 @@ export function recordTaskCreated(input: TaskCreatedTelemetryInput): void {
     has_category: input.hasCategory,
     is_important: input.isImportant ?? false,
     has_recurrence: input.hasRecurrence,
-  });
+  }, input.email);
 }
 
 /** Map a pending_tasks.source column onto the analytics `source` property. */

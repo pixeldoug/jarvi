@@ -42,7 +42,11 @@ function getCookie(name: string): string {
   const match = document.cookie.match(
     new RegExp('(?:^|; )' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '=([^;]*)'),
   );
-  return match ? decodeURIComponent(match[1]) : '';
+  try {
+    return match ? decodeURIComponent(match[1]) : '';
+  } catch {
+    return '';
+  }
 }
 
 function setCookie(name: string, value: string): void {
@@ -61,8 +65,12 @@ export function readAttribution(): AttributionMap {
   const fromUrl =
     typeof window === 'undefined' ? new URLSearchParams() : new URLSearchParams(window.location.search);
   const result: AttributionMap = {};
+  // An ad ID alone identifies a creative, not a replacement campaign.
+  const isCampaign = (key: string) => key.startsWith('utm_') || key === 'campaign_id';
+  const newCampaign = ATTRIBUTION_KEYS.some((key) => isCampaign(key) && sanitize(fromUrl.get(key)));
   for (const key of ATTRIBUTION_KEYS) {
-    const value = sanitize(fromUrl.get(key) || stored.get(key));
+    const value = sanitize(fromUrl.get(key))
+      ?? (newCampaign && (isCampaign(key) || key === 'ad_id') ? undefined : sanitize(stored.get(key)));
     if (value) result[key] = value;
   }
   if (!result.oppref) {
@@ -96,9 +104,14 @@ export function getAttributionPersistSnippet(): string {
   try{
     var stored=new URLSearchParams(getCookie('${ATTRIBUTION_COOKIE}')||'');
     var incoming=new URLSearchParams(location.search);
+    var campaignKeys=KEYS.filter(function(k){return k.indexOf('utm_')===0||k==='campaign_id';});
+    if(campaignKeys.some(function(k){return (incoming.get(k)||'').trim();})){
+      campaignKeys.forEach(function(k){stored.delete(k);});
+      stored.delete('ad_id');
+    }
     var changed=false;
     KEYS.forEach(function(k){
-      var v=incoming.get(k);
+      var v=(incoming.get(k)||'').trim();
       if(v){stored.set(k,String(v).slice(0,${MAX_VALUE_LENGTH}));changed=true;}
     });
     if(changed){

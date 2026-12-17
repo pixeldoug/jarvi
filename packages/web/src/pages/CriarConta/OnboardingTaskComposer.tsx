@@ -17,7 +17,9 @@ export interface OnboardingDraftTask {
 }
 
 interface OnboardingTaskComposerProps {
+  /** The last row is editable immediately. Enter only adds the next row. */
   tasks: OnboardingDraftTask[];
+  invalid?: boolean;
   onChange: (tasks: OnboardingDraftTask[]) => void;
   /** Full task row (checkbox + date) or a simple idea input */
   mode?: 'task' | 'idea';
@@ -77,12 +79,15 @@ export function serializeDraftTasks(tasks: OnboardingDraftTask[], locale?: Local
     .join('\n');
 }
 
-export function parseDraftTasks(text: string): OnboardingDraftTask[] {
-  return text
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((title) => createDraftTask(title));
+/** Keep the first occurrence, matching the backend's title comparison. */
+export function collectDraftTasks(tasks: OnboardingDraftTask[]): OnboardingDraftTask[] {
+  const seen = new Set<string>();
+  return tasks.filter(({ title }) => {
+    const key = title.trim().toLocaleLowerCase('pt-BR');
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 function TaskRow({
@@ -91,6 +96,7 @@ function TaskRow({
   time,
   placeholder,
   autoFocus,
+  invalid,
   onTitleChange,
   onDateChange,
   onTimeChange,
@@ -103,6 +109,7 @@ function TaskRow({
   time: string | null;
   placeholder: string;
   autoFocus?: boolean;
+  invalid?: boolean;
   onTitleChange: (title: string) => void;
   onDateChange: (dueDate: string | null) => void;
   onTimeChange: (time: string | null) => void;
@@ -117,7 +124,7 @@ function TaskRow({
   const dateLabel = formatDraftDate(dueDate, time, locale);
 
   return (
-    <div className={styles.row} data-skip-form-enter="true">
+    <div className={styles.row}>
       <div className={styles.content}>
         {!simple && (
           <TaskCheckbox
@@ -153,8 +160,11 @@ function TaskRow({
           )}
           <input
             className={styles.titleInput}
+            name={autoFocus ? 'newTask' : 'draftTask'}
             value={title}
-            aria-label={placeholder}
+            aria-label={autoFocus ? t('composer.newTask') : t('composer.draftAria', { title })}
+            aria-invalid={invalid || undefined}
+            aria-describedby={invalid ? 'first-task-error' : undefined}
             autoFocus={autoFocus}
             placeholder={placeholder}
             onChange={(e) => onTitleChange(e.target.value)}
@@ -176,13 +186,10 @@ function TaskRow({
   );
 }
 
-export function OnboardingTaskComposer({ tasks, onChange, mode = 'task' }: OnboardingTaskComposerProps) {
+export function OnboardingTaskComposer({ tasks, onChange, invalid, mode = 'task' }: OnboardingTaskComposerProps) {
   const { t } = useTranslation('onboarding');
   const simple = mode === 'idea';
   const placeholder = t('composer.placeholder');
-  const [composerTitle, setComposerTitle] = useState('');
-  const [composerDueDate, setComposerDueDate] = useState<string | null>(null);
-  const [composerTime, setComposerTime] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -191,13 +198,9 @@ export function OnboardingTaskComposer({ tasks, onChange, mode = 'task' }: Onboa
     list.scrollTop = list.scrollHeight;
   }, [tasks.length]);
 
-  const commitComposer = () => {
-    const title = composerTitle.trim();
-    if (!title) return;
-    onChange([...tasks, createDraftTask(title, composerDueDate, composerTime)]);
-    setComposerTitle('');
-    setComposerDueDate(null);
-    setComposerTime(null);
+  const addRow = () => {
+    if (!tasks[tasks.length - 1].title.trim()) return;
+    onChange([...collectDraftTasks(tasks), createDraftTask()]);
   };
 
   const updateTask = (id: string, patch: Partial<OnboardingDraftTask>) => {
@@ -207,36 +210,26 @@ export function OnboardingTaskComposer({ tasks, onChange, mode = 'task' }: Onboa
   return (
     <Card className={styles.card} padding="sm" shadow="none" rounded="none" border={false}>
       <div ref={listRef} className={styles.list}>
-        {tasks.map((task) => (
-          <TaskRow
-            key={task.id}
-            title={task.title}
-            dueDate={task.dueDate}
-            time={task.time}
-            placeholder={placeholder}
-            simple={simple}
-            onTitleChange={(title) => updateTask(task.id, { title })}
-            onDateChange={(dueDate) => updateTask(task.id, { dueDate, time: dueDate ? task.time : null })}
-            onTimeChange={(time) => updateTask(task.id, { time })}
-            onCommit={commitComposer}
-            onRemove={() => onChange(tasks.filter((item) => item.id !== task.id))}
-          />
-        ))}
-        <TaskRow
-          title={composerTitle}
-          dueDate={composerDueDate}
-          time={composerTime}
-          placeholder={placeholder}
-          simple={simple}
-          autoFocus
-          onTitleChange={setComposerTitle}
-          onDateChange={(dueDate) => {
-            setComposerDueDate(dueDate);
-            if (!dueDate) setComposerTime(null);
-          }}
-          onTimeChange={setComposerTime}
-          onCommit={commitComposer}
-        />
+        {tasks.map((task, index) => {
+          const isLast = index === tasks.length - 1;
+          return (
+            <TaskRow
+              key={task.id}
+              title={task.title}
+              dueDate={task.dueDate}
+              time={task.time}
+              placeholder={placeholder}
+              simple={simple}
+              autoFocus={isLast}
+              invalid={isLast && invalid}
+              onTitleChange={(title) => updateTask(task.id, { title })}
+              onDateChange={(dueDate) => updateTask(task.id, { dueDate, time: dueDate ? task.time : null })}
+              onTimeChange={(time) => updateTask(task.id, { time })}
+              onCommit={addRow}
+              onRemove={isLast ? undefined : () => onChange(tasks.filter((item) => item.id !== task.id))}
+            />
+          );
+        })}
       </div>
     </Card>
   );

@@ -782,6 +782,7 @@ async function executeCreateTaskAsActive(
   if (source === 'whatsapp' && ctx.onboardingIncomplete) {
     try {
       const flipped = await markOnboardingCompletedViaWhatsapp({
+        taskId,
         userId: ctx.userId,
         email: ctx.email,
         now: new Date(now),
@@ -793,6 +794,7 @@ async function executeCreateTaskAsActive(
   }
 
   recordTaskCreated({
+    userId: ctx.userId,
     email: ctx.email ?? '',
     source: source === 'whatsapp' ? 'whatsapp' : 'agent_web',
     taskId,

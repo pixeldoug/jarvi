@@ -195,6 +195,7 @@ export const createTask = async (
     }
 
     recordTaskCreated({
+      userId,
       email: req.user?.email ?? '',
       source: 'web',
       taskId,

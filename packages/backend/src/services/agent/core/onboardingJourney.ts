@@ -2,8 +2,8 @@
  * Onboarding journey (the post-wizard "first tasks" chat) — decided by the
  * backend, not by the model.
  *
- * The journey walks the FIRST tasks (the ones the wizard created, created_at
- * order, capped) through the tríade state machine (`nextQuestion.ts`). It is
+ * The journey walks the FIRST tasks (in the order saved by the wizard,
+ * capped) through the tríade state machine (`nextQuestion.ts`). It is
  * a conversation the person can step out of at any time, so after each tríade
  * transition the step depends on whether the journey is ACTIVE this turn —
  * the person was answering one of ITS questions (or tapped "Continuar"):
@@ -40,11 +40,7 @@ import type {
 
 export const ONBOARDING_JOURNEY_TASK_CAP = 5;
 
-/**
- * Tasks created this long after `onboarding_completed_at` still count as
- * first tasks (the wizard stamps the user row and inserts the tasks in the
- * same request; clocks and transactions are not instantaneous).
- */
+// Only legacy accounts without a saved task list use the old time window.
 const FIRST_TASKS_SLACK_MS = 120_000;
 
 /** The resume action the nudge offers (pt-BR; see `journeyResumeLabel`). */
@@ -63,63 +59,60 @@ function toIsoCutoff(value: unknown): string | null {
   return new Date(date.getTime() + FIRST_TASKS_SLACK_MS).toISOString();
 }
 
-async function firstTasksCutoff(userId: string): Promise<string | null> {
-  const row = isPostgreSQL()
-    ? ((await getPool().query('SELECT onboarding_completed_at FROM users WHERE id = $1', [userId]))
-        .rows[0] as { onboarding_completed_at?: unknown } | undefined)
-    : await getDatabase().get<{ onboarding_completed_at?: unknown }>(
-        'SELECT onboarding_completed_at FROM users WHERE id = ?',
-        [userId],
-      );
-  return toIsoCutoff(row?.onboarding_completed_at);
+interface OnboardingSnapshot {
+  onboarding_completed_at?: string | Date | null;
+  onboarding_task_ids_json?: string | null;
 }
 
-/**
- * The first tasks: open tasks created by the wizard (up to the moment the
- * wizard finished), oldest first. Tasks the person creates later in the chat
- * are NOT part of the journey — they get their own tríade when created, but
- * finishing them never drags the person back into the queue.
- */
-export async function fetchOnboardingJourneyTasks(userId: string): Promise<TaskRow[]> {
-  const columns = 'id, user_id, title, due_date, time, completed, agent_triad_skips, created_at';
-  const cutoff = await firstTasksCutoff(userId);
-  if (isPostgreSQL()) {
-    const result = cutoff
-      ? await getPool().query(
-          `SELECT ${columns}
-           FROM tasks
-           WHERE user_id = $1 AND (completed = FALSE OR completed IS NULL) AND created_at <= $2
-           ORDER BY created_at ASC
-           LIMIT $3`,
-          [userId, cutoff, ONBOARDING_JOURNEY_TASK_CAP],
-        )
-      : await getPool().query(
-          `SELECT ${columns}
-           FROM tasks
-           WHERE user_id = $1 AND (completed = FALSE OR completed IS NULL)
-           ORDER BY created_at ASC
-           LIMIT $2`,
-          [userId, ONBOARDING_JOURNEY_TASK_CAP],
-        );
-    return result.rows as TaskRow[];
+/** Shared by the wizard replay and the chat. [] means explicitly no tasks.
+ * Only old completions without a snapshot use the timestamp fallback. */
+export async function readOnboardingTasks(
+  userId: string,
+  row: OnboardingSnapshot,
+  limit: number,
+  transaction?: import('pg').PoolClient,
+): Promise<TaskRow[]> {
+  const args: (string | number)[] = [userId];
+  let filter = '';
+  let ids: string[] | undefined;
+  if (row.onboarding_task_ids_json != null) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(row.onboarding_task_ids_json);
+    } catch {
+      // Corrupt snapshots must not include unrelated tasks or block the chat.
+      return [];
+    }
+    if (!Array.isArray(parsed) || !parsed.length || !parsed.every((id) => typeof id === 'string')) return [];
+    ids = parsed;
+    filter = ' AND id IN (' + ids.map(() => '?').join(', ') + ')';
+    args.push(...ids);
+  } else {
+    const cutoff = toIsoCutoff(row.onboarding_completed_at);
+    if (cutoff) {
+      filter = ' AND created_at <= ?';
+      args.push(cutoff);
+    }
+    filter += ' ORDER BY created_at ASC LIMIT ?';
+    args.push(limit);
   }
-  return cutoff
-    ? getDatabase().all<TaskRow[]>(
-        `SELECT ${columns}
-         FROM tasks
-         WHERE user_id = ? AND (completed = 0 OR completed IS NULL) AND created_at <= ?
-         ORDER BY created_at ASC
-         LIMIT ?`,
-        [userId, cutoff, ONBOARDING_JOURNEY_TASK_CAP],
-      )
-    : getDatabase().all<TaskRow[]>(
-        `SELECT ${columns}
-         FROM tasks
-         WHERE user_id = ? AND (completed = 0 OR completed IS NULL)
-         ORDER BY created_at ASC
-         LIMIT ?`,
-        [userId, ONBOARDING_JOURNEY_TASK_CAP],
-      );
+  const sql = `SELECT id, user_id, title, due_date, time, completed, agent_triad_skips, created_at
+    FROM tasks WHERE user_id = ? AND (completed = FALSE OR completed IS NULL)${filter}`;
+  let index = 0;
+  const tasks = isPostgreSQL()
+    ? (await (transaction ?? getPool()).query<TaskRow>(sql.replace(/\?/g, () => '$' + ++index), args)).rows
+    : await getDatabase().all<TaskRow[]>(sql, args);
+  if (!ids) return tasks;
+  const byId = new Map(tasks.map((task) => [task.id, task]));
+  return ids.map((id) => byId.get(id)).filter((task): task is TaskRow => !!task).slice(0, limit);
+}
+
+export async function fetchOnboardingJourneyTasks(userId: string): Promise<TaskRow[]> {
+  const sql = 'SELECT onboarding_completed_at, onboarding_task_ids_json FROM users WHERE id = ';
+  const row = isPostgreSQL()
+    ? (await getPool().query<OnboardingSnapshot>(sql + '$1', [userId])).rows[0]
+    : await getDatabase().get<OnboardingSnapshot>(sql + '?', [userId]);
+  return row ? readOnboardingTasks(userId, row, ONBOARDING_JOURNEY_TASK_CAP) : [];
 }
 
 /** True when `taskId` is one of the first tasks (a question about it is a journey question). */

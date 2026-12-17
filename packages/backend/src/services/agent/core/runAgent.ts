@@ -363,12 +363,12 @@ export async function runAgent(
     environment: process.env.NODE_ENV ?? 'development',
     model,
     ...options.traceProperties,
+    user_id: ctx.userId,
   };
   const buildPosthogCallParams = (iteration: number): PosthogCallParams =>
     observabilityEnabled
       ? {
-          posthogDistinctId:
-            ctx.email && !isEvalAnalyticsDistinctId(ctx.email) ? ctx.email : undefined,
+          posthogDistinctId: ctx.userId,
           posthogTraceId: traceId,
           posthogProperties: { ...baseTraceProperties, iteration },
         }
@@ -966,8 +966,8 @@ export async function runAgent(
 
       // One $ai_span per executed tool, attached to this turn's trace so
       // tools show up nested under the generation in AI observability.
-      if (ctx.email) {
-        captureServer(ctx.email, '$ai_span', {
+      if (observabilityEnabled) {
+        captureServer(ctx.userId, '$ai_span', {
           $ai_trace_id: traceId,
           $ai_span_id: randomUUID(),
           $ai_span_name: tc.name,
@@ -981,7 +981,7 @@ export async function runAgent(
           reliable_execution: reliable,
           rejected_by_validation: rejected,
           ...baseTraceProperties,
-        });
+        }, ctx.email ?? null);
       }
 
       // What the model sees. `entity`/`changes` are internal — the model gets

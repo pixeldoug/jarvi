@@ -41,6 +41,7 @@ const getOpenAIClient = (): OpenAI => {
 };
 
 interface PosthogCallParams {
+  posthogDistinctId?: string;
   posthogTraceId?: string;
   posthogProperties?: Record<string, unknown>;
 }
@@ -54,6 +55,7 @@ function buildMemoryPosthogParams(
   // Seeded eval user in helpers.ts — never bill eval memory calls to prod LLM analytics.
   if (userId === 'eval-user') return {};
   return {
+    posthogDistinctId: userId,
     posthogTraceId: randomUUID(),
     posthogProperties: {
       span,
@@ -72,7 +74,7 @@ export interface UserProfile {
   memory: string;
   timezone: string;
   preferredName: string;
-  /** PostHog distinct_id convention (email), used to attribute AI cost telemetry. */
+  /** Used to exclude evaluation accounts and resolve model access. */
   email: string;
   /** Raw `users.subscription_status` (e.g. 'active' | 'trialing' | 'none'), for cost-by-plan segmentation. */
   subscriptionStatus: string;

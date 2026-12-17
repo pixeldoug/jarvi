@@ -38,6 +38,7 @@
     "openLabel": "Como seria a Jarvi ideal para você",
     "optional": "Opcional",
     "progress": "Passo {{current}} de {{total}}",
+    "skip": "Pular",
     "createTasks": "Criar minhas tarefas"
   },
   "validation": {
@@ -116,8 +117,7 @@
     "name": "Você se chama {{name}}.",
     "tracking": "Hoje você registra tarefas usando: {{list}}.",
     "pain": "Os principais desafios atuais são: {{list}}.",
-    "idealOutcome": "A Jarvi ideal no dia a dia: {{text}}",
-    "empty": "Conte um pouco sobre sua rotina para a Jarvi te ajudar melhor."
+    "idealOutcome": "A Jarvi ideal no dia a dia: {{text}}"
   },
   "chatSeed": {
     "welcome": "Bem-vindo!",

@@ -38,6 +38,7 @@
     "openLabel": "What the perfect Jarvi looks like for you",
     "optional": "Optional",
     "progress": "Step {{current}} of {{total}}",
+    "skip": "Skip",
     "createTasks": "Create my tasks"
   },
   "validation": {
@@ -116,8 +117,7 @@
     "name": "You go by {{name}}.",
     "tracking": "Right now you keep track of tasks using: {{list}}.",
     "pain": "Your main challenges right now: {{list}}.",
-    "idealOutcome": "What the ideal Jarvi looks like in your day: {{text}}",
-    "empty": "Tell Jarvi a bit about your routine so it can help you better."
+    "idealOutcome": "What the ideal Jarvi looks like in your day: {{text}}"
   },
   "chatSeed": {
     "welcome": "Welcome!",
