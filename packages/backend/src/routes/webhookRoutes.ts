@@ -7,6 +7,7 @@ import {
   getUserByEmail,
   getUserById,
   syncSubscriptionFromStripe,
+  findLiveSubscription,
 } from '../services/stripeService';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
 import { verifyCheckoutReference } from '../services/checkoutReference';
@@ -446,6 +447,26 @@ async function handlePaymentSucceeded(invoice: Stripe.Invoice): Promise<void> {
     return;
   }
 
+  // A payment of another subscription than the linked one. While the linked
+  // one is running, it stays (a second subscription says nothing about it).
+  // Once it has ended, the paid one is the user's: link it, or the next sync
+  // with Stripe reads the ended one and turns the user back to Grátis.
+  const row = await getUserById(user.id);
+  const linkedSubscriptionId = row?.stripe_subscription_id;
+  const paidSubscriptionId = invoiceSubscriptionId(invoice);
+  if (linkedSubscriptionId && !isLinkedSubscription(linkedSubscriptionId, paidSubscriptionId)) {
+    if (['active', 'trialing'].includes(row?.subscription_status ?? '')) {
+      console.log(`↪️ invoice.payment_succeeded for another subscription of ${user.email}: ignored`);
+      return;
+    }
+    console.log(`💰 Payment succeeded for ${user.email} on ${paidSubscriptionId}: linked in place of ${linkedSubscriptionId}`);
+    await updateUserSubscription(user.id, {
+      stripeSubscriptionId: paidSubscriptionId as string,
+      subscriptionStatus: 'active',
+    });
+    return;
+  }
+
   console.log(`💰 Payment succeeded for user ${user.email}`);
 
   // Update subscription status to active
@@ -508,6 +529,18 @@ async function handleSubscriptionDeleted(subscription: Stripe.Subscription): Pro
   const linkedSubscriptionId = (await getUserById(user.id))?.stripe_subscription_id;
   if (linkedSubscriptionId && !isLinkedSubscription(linkedSubscriptionId, subscription.id)) {
     console.log(`↪️ customer.subscription.deleted for another subscription of ${user.email}: ignored`);
+    return;
+  }
+
+  // The customer may still pay another subscription (a double purchase): keep
+  // that one instead of canceling a paying user.
+  const other = await findLiveSubscription(customerId, subscription.id);
+  if (other) {
+    console.log(`🔁 Subscription ${subscription.id} of ${user.email} ended; ${other.id} (${other.status}) is still live: linked`);
+    await updateUserSubscription(user.id, {
+      stripeSubscriptionId: other.id,
+      subscriptionStatus: other.status,
+    });
     return;
   }
 
