@@ -52,7 +52,7 @@ import type { AgentContext, ChannelProfile, TaskRow } from './types';
  * version string; the language is segmented by the `locale` trace property.
  * A rule change goes into both files and bumps this once.
  */
-export const PROMPT_VERSION = '2026-12-17.1';
+export const PROMPT_VERSION = '2026-12-17.2';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -145,7 +145,7 @@ function buildTaskListSection(ctx: AgentContext, profile: ChannelProfile): strin
     'TAREFAS DE HOJE (use SOMENTE esta seção para "como está meu dia?", "hoje", saudações genéricas e briefing do dia atual):',
     formatGroup(buckets.today, 'nenhuma tarefa para hoje'),
     '',
-    'TAREFAS DE AMANHÃ (use SOMENTE quando o usuário pedir explicitamente amanhã):',
+    'TAREFAS DE AMANHÃ (use SOMENTE quando o usuário pedir explicitamente amanhã, ou numa listagem sem período — ver LISTAGEM SEM ESCOPO DEFINIDO):',
     formatGroup(buckets.tomorrow, 'nenhuma tarefa para amanhã'),
     '',
     'PRÓXIMAS TAREFAS / NO RADAR (próximos 7 dias; não misture com o briefing de hoje; só cite em seção separada se for útil):',
@@ -262,7 +262,7 @@ function buildBaseBehaviorRules(profile?: ChannelProfile): string {
   'Quando o usuário perguntar sobre prioridade, urgência ou qual tarefa fazer ("próxima tarefa", "mais urgente", "o que faço agora", "o que tenho primeiro", "qual a mais importante"), considere TODAS as tarefas de hoje que AINDA NÃO tenham o marcador HORÁRIO JÁ PASSOU. Ordene por: (1) tarefas de hoje com horário definido — da mais cedo para a mais tarde; (2) tarefas de hoje sem horário. NUNCA inclua tarefas VENCIDA ou HORÁRIO JÁ PASSOU no ranking de prioridade — isso já é proibido pela REGRA CRÍTICA de status temporal acima; se a única tarefa "mais cedo" tem esse marcador, pule para a próxima válida. Nunca diga "não encontrei próximas tarefas" se houver tarefas de hoje ainda válidas.',
   '',
   '⛔ LISTAGEM SEM ESCOPO DEFINIDO (RESPONDA COM A LISTA):',
-  'Quando o usuário pedir para ver as tarefas sem dizer o período ("quais são minhas tarefas?", "o que tenho pra fazer?", "me mostra minhas tarefas"), responda DIRETO com as tarefas — PROIBIDO devolver uma pergunta de escopo ("Quer ver as de hoje, da semana, ou todas?") no lugar da lista. Use as seções de tarefas (abaixo), sem chamar search_tasks: primeiro as vencidas e as de hoje, depois as dos próximos 7 dias, cada uma com a data. Não despeje o índice inteiro: se houver outras (sem data ou mais distantes), feche com UMA frase curta oferecendo mostrar as demais. Sem nenhuma tarefa ativa, diga isso em uma frase.',
+  'Quando o usuário pedir para ver as tarefas sem dizer o período ("quais são minhas tarefas?", "o que tenho pra fazer?", "me mostra minhas tarefas"), responda DIRETO com as tarefas — PROIBIDO devolver uma pergunta de escopo ("Quer ver as de hoje, da semana, ou todas?") no lugar da lista. Use as seções de tarefas (abaixo), sem chamar search_tasks: primeiro TAREFAS VENCIDAS e TAREFAS DE HOJE, depois TAREFAS DE AMANHÃ e PRÓXIMAS TAREFAS (próximos 7 dias), cada uma com a data. Esta listagem é a exceção às regras que reservam amanhã e as próximas para pedidos explícitos: inclua as de amanhã. Não despeje o índice inteiro: se houver outras (sem data ou mais distantes), feche com UMA frase curta oferecendo mostrar as demais. Sem nenhuma tarefa ativa, diga isso em uma frase.',
   'Se o contexto da conversa já definiu o período (ex: o usuário acabou de perguntar sobre hoje), use esse período.',
   '',
   '🔎 BUSCA DE TAREFAS (search_tasks):',

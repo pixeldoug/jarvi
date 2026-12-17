@@ -151,6 +151,16 @@ describe('listing tasks without a period', () => {
     'pt-BR': 'LISTAGEM SEM ESCOPO DEFINIDO (RESPONDA COM A LISTA)',
     'en-US': 'LISTING WITHOUT A CLEAR SCOPE (ANSWER WITH THE LIST)',
   };
+  // Tomorrow's section is otherwise reserved for an explicit "amanhã": the
+  // live eval left tomorrow's task out until the listing named it.
+  const LISTING_INCLUDES_TOMORROW = {
+    'pt-BR': /depois TAREFAS DE AMANHÃ e PRÓXIMAS TAREFAS[^']*inclua as de amanhã/,
+    'en-US': /then TOMORROW'S TASKS and UPCOMING[^']*include tomorrow's/,
+  };
+  const TOMORROW_HEADER_POINTS_TO_LISTING = {
+    'pt-BR': /TAREFAS DE AMANHÃ \(use SOMENTE quando o usuário pedir explicitamente amanhã, ou numa listagem sem período/,
+    'en-US': /TOMORROW'S TASKS \(use ONLY when the user explicitly asks about tomorrow, or in a listing without a period/,
+  };
 
   for (const locale of LOCALES) {
     for (const channel of ['web', 'whatsapp'] as const) {
@@ -162,6 +172,8 @@ describe('listing tasks without a period', () => {
           assert.match(prompt, FORBIDDEN_SCOPE_QUESTION[locale]);
           assert.equal((prompt.match(SCOPE_QUESTION[locale]) ?? []).length, 1, 'only as the forbidden example');
           assert.doesNotMatch(prompt, /hoje\/semana\/todas|today\/this week\/all/);
+          assert.match(prompt, LISTING_INCLUDES_TOMORROW[locale]);
+          assert.match(prompt, TOMORROW_HEADER_POINTS_TO_LISTING[locale]);
         });
       }
     }
