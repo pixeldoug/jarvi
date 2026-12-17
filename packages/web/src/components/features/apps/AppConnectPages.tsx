@@ -14,6 +14,7 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { formatWhatsAppPhone } from '../../../lib/whatsappPhone';
 import { consumeUrlSecret } from '../../../lib/urlSecrets';
 import { i18n } from '../../../i18n';
+import googleCalendarIcon from '../../../assets/icons/google-calendar.png';
 import styles from './AppConnectPages.module.css';
 
 // ============================================================================
@@ -83,7 +84,7 @@ export const APPS: AppDefinition[] = [
   { id: 'gmail', icon: '/icons/apps/gmail.svg', available: false },
   { id: 'outlook-mail', icon: '/icons/apps/outlook.svg', available: false },
   // Available once the backend has its Google OAuth settings (see AppsListView)
-  { id: 'google-calendar', icon: '/icons/apps/google-calendar.svg', available: true },
+  { id: 'google-calendar', icon: googleCalendarIcon, available: true },
   { id: 'alexa', icon: '/icons/apps/alexa.svg', available: false },
   { id: 'siri', icon: '/icons/apps/siri.png', available: false },
 ];

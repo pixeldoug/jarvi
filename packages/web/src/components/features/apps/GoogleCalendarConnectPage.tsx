@@ -17,6 +17,7 @@ import { useFormat } from '../../../i18n';
 import { consumeUrlSecret } from '../../../lib/urlSecrets';
 import { readCalendarSyncWait, refreshCalendarSyncWait, type CalendarSyncWait } from './calendarSyncWait';
 import { API_URL, parseApiPayload } from './AppConnectPages';
+import googleCalendarIcon from '../../../assets/icons/google-calendar.png';
 import styles from './AppConnectPages.module.css';
 
 // ============================================================================
@@ -320,7 +321,7 @@ export function GoogleCalendarConnectPage() {
       <div className={styles.subPageAppHeader}>
         <div className={styles.iconContainer}>
           <img
-            src="/icons/apps/google-calendar.svg"
+            src={googleCalendarIcon}
             alt={t('googleCalendar.title')}
             className={styles.appIcon}
             draggable={false}
