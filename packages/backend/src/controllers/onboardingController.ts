@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { v4 as uuidv4 } from 'uuid';
+import { onboardingCompletedAtIso } from '../utils/onboardingTimestamp';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
 import { generateToken } from '../middleware/auth';
 import { sendVerificationCode, sendOnboardingWelcomeTemplate } from '../services/whatsappService';
@@ -234,9 +235,6 @@ const mapOnboardingTaskRow = (row: {
   time: typeof row.time === 'string' && TIME_RE.test(row.time.slice(0, 5)) ? row.time.slice(0, 5) : null,
 });
 
-const completedAtIso = (value: string | Date): string =>
-  value instanceof Date ? value.toISOString() : String(value);
-
 const buildOnboardingCompletePayload = async (params: {
   user: OnboardingUserRow;
   createdTasks: CreatedOnboardingTask[];
@@ -252,7 +250,7 @@ const buildOnboardingCompletePayload = async (params: {
   const result = {
     success: true,
     alreadyCompleted: params.alreadyCompleted,
-    onboardingCompletedAt: completedAtIso(params.completedAt),
+    onboardingCompletedAt: onboardingCompletedAtIso(params.completedAt),
     taskCount: params.createdTasks.length,
     hasCreatedTasks: params.hasCreatedTasks ?? false,
     taskTitles: params.createdTasks.map((task) => task.title),
@@ -375,7 +373,7 @@ const finalizeOnboardingTasks = async (params: {
       }
 
       if (lockedUser.onboarding_completed_at) {
-        const completedAt = completedAtIso(lockedUser.onboarding_completed_at);
+        const completedAt = onboardingCompletedAtIso(lockedUser.onboarding_completed_at);
         const existing = await readOnboardingTasks(params.userId, lockedUser, ONBOARDING_TASK_CAP, client);
         await client.query('COMMIT');
         return {
@@ -442,7 +440,7 @@ const finalizeOnboardingTasks = async (params: {
     }
 
     if (lockedUser.onboarding_completed_at) {
-      const completedAt = completedAtIso(lockedUser.onboarding_completed_at);
+      const completedAt = onboardingCompletedAtIso(lockedUser.onboarding_completed_at);
       const existing = await readOnboardingTasks(params.userId, lockedUser, ONBOARDING_TASK_CAP);
       await db.exec('COMMIT');
       return {

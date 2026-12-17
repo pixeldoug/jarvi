@@ -301,13 +301,29 @@ describe('completeOnboarding', () => {
     assert.equal(events.length, 3);
   });
 
+  it('reads the PostgreSQL completion clock as UTC in the public profile', async () => {
+    const { toPublicUser } = await import('./authController');
+    const pgTimestamp = new Date(2026, 11, 17, 23, 40, 12, 345);
+    const user = { id: 'clock', email: 'clock@jarvi.test', name: 'Ana' };
+    const expected = '2026-12-17T23:40:12.345Z';
+    assert.equal(toPublicUser({ ...user, onboarding_completed_at: pgTimestamp }).onboardingCompletedAt, expected);
+    assert.equal(toPublicUser({ ...user, onboarding_completed_at: expected }).onboardingCompletedAt, expected);
+    assert.equal(toPublicUser(user).onboardingCompletedAt, null);
+  });
+
   it('supports replay of accounts created before task snapshots', async () => {
     await addUser('legacy');
     const db = getDatabase();
     const now = new Date().toISOString();
     await db.run("UPDATE users SET onboarding_completed_at = ? WHERE id = 'legacy'", [now]);
     await db.run("INSERT INTO tasks (id, user_id, title, created_at) VALUES ('before','legacy','Ler', ?)", [now]);
-    assert.deepEqual((await complete('legacy', {})).data.taskTitles, ['Ler']);
+    const later = new Date(Date.parse(now) + 180_000).toISOString();
+    await db.run("INSERT INTO tasks (id, user_id, title, created_at) VALUES ('after','legacy','Depois', ?)", [later]);
+    const { data } = await complete('legacy', {});
+    assert.equal(data.onboardingCompletedAt, now);
+    assert.deepEqual(data.taskTitles, ['Ler']);
+    const { fetchOnboardingJourneyTasks } = await import('../services/agent/core/onboardingJourney');
+    assert.deepEqual((await fetchOnboardingJourneyTasks('legacy')).map(task => task.title), ['Ler']);
   });
 
   it('records WhatsApp rescue once with no implied interview skips', async (t) => {

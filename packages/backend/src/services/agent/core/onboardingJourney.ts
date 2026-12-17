@@ -24,6 +24,7 @@
  * could not follow. Nothing here needs a tool call or a prompt rule.
  */
 
+import { onboardingCompletedAtIso } from '../../../utils/onboardingTimestamp';
 import { getDatabase, getPool, isPostgreSQL } from '../../../database';
 import { t } from '../../../i18n';
 import { agentLocale, type Locale } from './locale';
@@ -54,7 +55,7 @@ const hasTimestamp = (value: unknown): boolean => value != null && String(value)
 
 function toIsoCutoff(value: unknown): string | null {
   if (!hasTimestamp(value)) return null;
-  const date = value instanceof Date ? value : new Date(String(value));
+  const date = new Date(value instanceof Date ? onboardingCompletedAtIso(value) : String(value));
   if (Number.isNaN(date.getTime())) return null;
   return new Date(date.getTime() + FIRST_TASKS_SLACK_MS).toISOString();
 }

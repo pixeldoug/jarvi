@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { OAuth2Client } from 'google-auth-library';
 import crypto from 'crypto';
+import { onboardingCompletedAtIso } from '../utils/onboardingTimestamp';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
 import { generateToken } from '../middleware/auth';
 import { v4 as uuidv4 } from 'uuid';
@@ -116,15 +117,6 @@ const normalizeEmail = (value: string): string => value.trim().toLowerCase();
 
 const parseDbBoolean = (value: unknown): boolean =>
   value === true || value === 1 || value === '1';
-
-const toIsoOrNull = (value: unknown): string | null => {
-  if (!value) return null;
-  if (value instanceof Date) {
-    return Number.isNaN(value.getTime()) ? null : value.toISOString();
-  }
-  const asString = String(value).trim();
-  return asString ? asString : null;
-};
 
 export const WHATSAPP_PLACEHOLDER_EMAIL_SUFFIX = '@users.jarvi.internal';
 
@@ -247,7 +239,7 @@ export const toPublicUser = (user: {
     preferred_name: user.preferred_name ?? undefined,
     authProvider,
     hasPassword: Boolean(user.has_password),
-    onboardingCompletedAt: toIsoOrNull(user.onboarding_completed_at),
+    onboardingCompletedAt: user.onboarding_completed_at ? onboardingCompletedAtIso(user.onboarding_completed_at) : null,
     whatsappVerified: parseDbBoolean(user.whatsapp_verified),
     whatsappPhone: parseDbBoolean(user.whatsapp_verified) ? whatsappPhone : undefined,
     emailVerified: Boolean(email) && parseDbBoolean(user.email_verified),
