@@ -162,7 +162,15 @@ app.use(localeMiddleware);
 
 // Google sends channel headers without a user JWT. Authenticate the
 // channel before body parsing and the per-IP limiter shared by app users.
-app.post(CALENDAR_NOTIFICATION_PATH, receiveCalendarNotification);
+app.post(CALENDAR_NOTIFICATION_PATH, rateLimit({
+  // Google can deliver bursts from a shared IP. Keep a separate counter
+  // from authenticated traffic and bound lookups even for bogus channels.
+  windowMs: 60_000,
+  max: 1200,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: localizedRateLimitHandler('errors.rateLimited'),
+}), receiveCalendarNotification);
 
 // Webhooks need raw body (Stripe JSON) - must be before express.json()
 app.use(
@@ -254,4 +262,4 @@ initializeDatabase()
   .catch((error) => {
     console.error('Failed to initialize database:', error);
     process.exit(1);
-  }); 
+  });

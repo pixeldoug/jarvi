@@ -40,6 +40,67 @@ async function mockApp(route) {
   return route.abort();
 }
 
+// Exercise the nested weekend and undated columns with a known weekday.
+async function checkCalendar(page, visit) {
+  await page.clock.setFixedTime(new Date('2026-12-16T12:00:00Z'));
+  const task = { ...tasks[2], due_date: '2026-12-16', time: '09:00' };
+  await page.route('**/api/tasks', route => route.fulfill({ json: [task] }));
+  const moves = [];
+  await page.route('**/api/tasks/2', route => {
+    const patch = route.request().postDataJSON();
+    moves.push(patch);
+    return route.fulfill({ json: { ...task, due_date: patch.dueDate } });
+  });
+  await visit('/tasks');
+  await page.getByText(task.title, { exact: true }).first().waitFor();
+  await page.getByRole('radio', { name: 'Semana', exact: true }).click();
+  const weekend = page.locator('[class*="bottomGrid"] > [class*="weekColumn"]');
+  for (const index of [0, 1]) {
+    const saved = page.waitForResponse('**/api/tasks/2');
+    await weekend.nth(index).evaluate((column, id) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.setData('text/plain', id);
+      column.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }));
+    }, task.id);
+    await saved;
+  }
+  assert.deepEqual(moves, [{ dueDate: '2026-12-19' }, { dueDate: '2026-12-20' }]);
+
+  let email = 'original@example.test';
+  await page.route('**/api/google-calendar/status', route =>
+    route.fulfill({ json: { configured: true, connected: true, email } }));
+  await visit('/apps?app=google-calendar');
+  const sync = page.getByRole('button', { name: 'Sincronizar agora' });
+  const disconnect = page.getByRole('button', { name: 'Desconectar' });
+  await sync.waitFor();
+  await page.route('**/api/google-calendar/sync', route => route.fulfill({ json: { status: 'continuing' } }));
+  const pending = Promise.withResolvers();
+  await page.route('**/api/tasks', async route => {
+    await pending.promise;
+    await route.fulfill({ json: [task] });
+  });
+  try {
+    const manual = page.waitForRequest('**/api/google-calendar/sync');
+    const refetch = page.waitForRequest('**/api/tasks');
+    await sync.click();
+    assert.equal((await manual).postDataJSON().supportsContinuation, true);
+    await refetch;
+    await page.getByText(/A sincronização continua/).waitFor();
+    assert.ok(await sync.isEnabled());
+    assert.ok(await disconnect.isEnabled());
+  } finally {
+    pending.resolve();
+  }
+  email = 'replacement@example.test';
+  await page.route('**/api/google-calendar/disconnect', route =>
+    route.fulfill({ status: 409, json: { code: 'GOOGLE_CALENDAR_CONNECTION_CHANGED' } }));
+  await disconnect.click();
+  await page.getByText(email, { exact: true }).waitFor();
+  assert.equal(await page.getByText('Google Calendar desconectado.').count(), 0);
+  await page.unroute('**/api/tasks');
+  await page.clock.setFixedTime(new Date(today));
+}
+
 async function confirmComposition(field) {
   const value = await field.inputValue();
   await field.focus();
@@ -160,6 +221,7 @@ try {
     await saved;
     assert.deepEqual(savedTitles, ['Título lateral', 'Título final']);
 
+    if (!fallback) await checkCalendar(page, visit);
     await visit('/chats');
     assert.ok(await bar.evaluate(el => el.inert));
     await bar.locator('textarea').evaluate(el => el.focus());

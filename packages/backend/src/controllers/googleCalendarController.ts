@@ -8,7 +8,7 @@
  */
 import { Request, Response } from 'express';
 import { sendError } from '../i18n/http';
-import { prepareChannelStop } from '../services/googleCalendar/push';
+import { channelRetirement } from '../services/googleCalendar/push';
 import { getGmailTokens } from '../services/gmailService';
 import {
   buildCalendarAuthUrl,
@@ -235,12 +235,11 @@ export const googleCalendarComplete = async (req: Request, res: Response): Promi
     }
 
     const userId = req.user.id;
-    const previous = await getConnection(userId);
-    const retire = previous ? await prepareChannelStop(userId, previous.connectedAt) : null;
+    const retirement = channelRetirement(userId);
     await serializeCalendarChange(userId, () =>
-      saveConnection(userId, { accessToken: handoff.at, refreshToken: handoff.rt }, handoff.em),
+      saveConnection(userId, { accessToken: handoff.at, refreshToken: handoff.rt }, handoff.em, retirement.capture),
     );
-    if (retire) void retire();
+    void retirement.stopAfterCommit();
     // First sync in the background: the response doesn't wait for Google.
     void syncUserCalendar(userId);
 
@@ -338,6 +337,11 @@ export const googleCalendarSyncNow = async (req: Request, res: Response): Promis
       return;
     }
 
+    // Older clients treat any successful response as a completed sync.
+    if (result.status === 'continuing' && req.body?.supportsContinuation !== true) {
+      sendError(res, req, 409, 'GOOGLE_CALENDAR_SYNC_PENDING', 'errors.googleCalendar.syncPending');
+      return;
+    }
     if (result.status === 'not_connected') {
       sendError(res, req, 400, 'GOOGLE_CALENDAR_NOT_CONNECTED', 'errors.googleCalendar.notConnected');
       return;
@@ -377,19 +381,22 @@ export const googleCalendarDisconnect = async (req: Request, res: Response): Pro
       return;
     }
     const tokens = isGoogleCalendarConfigured() ? await getConnectionTokens(userId).catch(() => null) : null;
-    const retire = await prepareChannelStop(userId, connection.connectedAt);
+    const retirement = channelRetirement(userId);
     // Atomically fence the worker and remove open mirrors. A newer OAuth
     // grant supersedes this request, including any remote revocation.
-    const removedTasks = await serializeCalendarChange(userId, () => deleteConnection(userId, connection.connectedAt));
-    if (removedTasks !== null) {
-      await retire();
-      // With Gmail connected, revoking would disconnect it too.
-      if (tokens && !(await getGmailTokens(userId)) && !(await getConnection(userId))) {
-        void revokeGrant(tokens.refreshToken, 'disconnect');
-      }
+    const removedTasks = await serializeCalendarChange(userId, () =>
+      deleteConnection(userId, connection.connectedAt, retirement.capture));
+    if (removedTasks === null) {
+      sendError(res, req, 409, 'GOOGLE_CALENDAR_CONNECTION_CHANGED', 'errors.googleCalendar.connectionChanged');
+      return;
+    }
+    await retirement.stopAfterCommit();
+    // With Gmail connected, revoking would disconnect it too.
+    if (tokens && !(await getGmailTokens(userId)) && !(await getConnection(userId))) {
+      void revokeGrant(tokens.refreshToken, 'disconnect');
     }
 
-    res.json({ success: true, removedTasks: removedTasks ?? 0 });
+    res.json({ success: true, removedTasks });
   } catch (error) {
     console.error('[googleCalendarController] disconnect error:', error);
     sendError(res, req, 500, 'GOOGLE_CALENDAR_DISCONNECT_FAILED', 'errors.googleCalendar.disconnectFailed');

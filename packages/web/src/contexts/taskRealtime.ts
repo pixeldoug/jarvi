@@ -34,6 +34,11 @@ export async function refreshTaskList(client: QueryClient, isActive?: () => bool
   await client.invalidateQueries(taskList);
 }
 
+// The server write is final even if the follow-up GET stalls or fails.
+export function refreshTaskListInBackground(client: QueryClient): void {
+  void refreshTaskList(client).catch(() => console.warn('Could not refresh the task list'));
+}
+
 // Capture the optimistic rows before sending a PUT or PATCH. A socket GET
 // can finish first, making both an old response and a rollback unsafe.
 export function trackTaskChanges<T extends { id: string }>(client: QueryClient, ids: ReadonlySet<string>) {
@@ -43,7 +48,7 @@ export function trackTaskChanges<T extends { id: string }>(client: QueryClient, 
     const current = rows().filter(row => ids.has(row.id));
     if (current.length !== optimistic.size || current.some(row => optimistic.get(row.id) !== row)) {
       // One fresh read reconciles the entire batch, including recurrences.
-      return refreshTaskList(client);
+      return refreshTaskListInBackground(client);
     }
     applyConfirmedTaskChange<T>(client, apply);
   };
@@ -59,26 +64,43 @@ export async function saveTaskEdit<T extends { id: string }>(
 
 // A reconnect can read the old order while a drag is being saved. Keep
 // only the pending ranks over incoming rows, so other changes still show.
-export function createTaskOrderQueue<T extends { id: string; sort_order?: number | null }>(client: QueryClient) {
-  const ranks = new Map<string, number>();
+export function createTaskOrderQueue<T extends { id: string; sort_order?: number | null; due_date?: string | null }>(client: QueryClient) {
+  const ranks = new Map<string, {
+    rank: number; owner: symbol; group: string; groupOf: (task: T) => string;
+  }>();
   let tail = Promise.resolve();
 
   function withPendingOrder(tasks: T[]): T[] {
     if (!ranks.size) return tasks;
     return tasks.map(task => {
-      const rank = ranks.get(task.id);
-      return rank === undefined ? task : { ...task, sort_order: rank };
+      const pending = ranks.get(task.id);
+      if (!pending || pending.groupOf(task) !== pending.group) return task;
+      return { ...task, sort_order: pending.rank };
     });
   }
 
-  async function save(ids: string[], persist: () => Promise<void>): Promise<void> {
-    ids.forEach((id, index) => ranks.set(id, index));
+  async function save(
+    ids: string[], persist: () => Promise<void>,
+    groupOf: (task: T) => string = task => task.due_date?.split('T')[0] ?? '',
+  ): Promise<void> {
+    const owner = Symbol();
+    const rows = new Map(client.getQueryData<T[]>(taskList.queryKey)?.map(task => [task.id, task]));
+    ids.forEach((id, rank) => {
+      const task = rows.get(id);
+      if (task) ranks.set(id, { rank, owner, group: groupOf(task), groupOf });
+    });
     client.setQueryData<T[]>(taskList.queryKey, old => withPendingOrder(old ?? []));
 
     const write = tail.catch(() => undefined).then(persist);
     tail = write;
     try {
       await write;
+    } catch (error) {
+      for (const id of ids) {
+        if (ranks.get(id)?.owner === owner) ranks.delete(id);
+      }
+      if (tail !== write) refreshTaskListInBackground(client);
+      throw error;
     } finally {
       // Only the last drag reconciles the whole list, including earlier
       // changes to other groups and partially successful chunked writes.

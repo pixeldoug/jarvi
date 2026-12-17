@@ -73,11 +73,9 @@ async function runTransaction<T>(tx: CalendarTransaction, work: () => Promise<T>
   }
 
   // SQLite only has one writer. Use a dedicated handle so other requests
-  // cannot accidentally commit/roll back with this transaction. An in-memory
-  // database exists solely on its original handle.
+  // cannot accidentally commit/roll back with this transaction.
   return serializeSqliteWrite(async () => {
-    const shared = getDatabase();
-    const sqlite = shared.config.filename === ':memory:' ? shared : await open(shared.config);
+    const sqlite = await open(getDatabase().config);
     tx.sqlite = sqlite;
     try {
       await sqlite.exec('BEGIN IMMEDIATE');
@@ -88,7 +86,7 @@ async function runTransaction<T>(tx: CalendarTransaction, work: () => Promise<T>
       await sqlite.exec('ROLLBACK').catch(() => undefined);
       throw error;
     } finally {
-      if (sqlite !== shared) await sqlite.close();
+      await sqlite.close();
     }
   });
 }
@@ -151,7 +149,12 @@ export async function withCalendarWriteLock<T>(userId: string, work: () => Promi
   try {
     return await work();
   } finally {
-    await exec('DELETE FROM google_calendar_write_locks WHERE user_id = $1 AND owner_id = $2', [userId, owner]);
+    try {
+      await exec('DELETE FROM google_calendar_write_locks WHERE user_id = $1 AND owner_id = $2', [userId, owner]);
+    } catch {
+      // The reservation expires. Do not replace a committed result or the original failure.
+      console.warn('[googleCalendar] write lock release failed, awaiting expiration');
+    }
   }
 }
 
@@ -249,9 +252,11 @@ export async function saveConnection(
   userId: string,
   tokens: CalendarTokens,
   email: string | null,
+  capture?: (connectedAt: string) => Promise<void>,
 ): Promise<number> {
   return calendarTransaction(userId, async () => {
     const previous = await getConnection(userId);
+    if (previous) await capture?.(previous.connectedAt);
     // Even reauthorizations within a single millisecond get distinct versions.
     const previousMs = Date.parse(previous?.connectedAt ?? '') || 0;
     const now = new Date(Math.max(Date.now(), previousMs + 1)).toISOString();
@@ -397,9 +402,14 @@ export async function clearImportState(userId: string): Promise<void> {
   await exec('DELETE FROM google_calendar_imports WHERE user_id = $1', [userId]);
 }
 
-export async function deleteConnection(userId: string, expectedGrant?: string): Promise<number | null> {
+export async function deleteConnection(
+  userId: string, expectedGrant?: string, capture?: (connectedAt: string) => Promise<void>,
+): Promise<number | null> {
   return calendarTransaction(userId, async () => {
-    if (expectedGrant && (await getConnection(userId))?.connectedAt !== expectedGrant) return null;
+    const current = await getConnection(userId);
+    if (!current) return 0;
+    if (expectedGrant && current.connectedAt !== expectedGrant) return null;
+    await capture?.(current.connectedAt);
     await clearImportState(userId);
     const removed = await removeOpenImportedTasksKeepingHistory(userId);
     await deleteLinks(userId, 'export');

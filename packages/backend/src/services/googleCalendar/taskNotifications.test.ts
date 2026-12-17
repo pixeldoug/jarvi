@@ -56,7 +56,7 @@ it('rolls back the cursor when pg_notify fails and emits only once after a succe
   assert.deepEqual(log, ['BEGIN', 'lock', 'cursor', 'COMMIT', 'release']);
 });
 
-it('refreshes connected local sockets once, only after LISTEN succeeds again', async (t) => {
+it('refreshes connected sockets after the initial LISTEN and each successful reconnect', async (t) => {
   const log: string[] = [];
   const clients: EventEmitter[] = [];
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -83,17 +83,17 @@ it('refreshes connected local sockets once, only after LISTEN succeeds again', a
   const listen = 'LISTEN jarvi_calendar_tasks';
   const message = { channel: 'jarvi_calendar_tasks', payload: JSON.stringify({ instanceId: 'remote', userId: 'ana' }) };
   await listenForCalendarTasks();
-  assert.deepEqual(log, [listen]);
+  assert.deepEqual(log.splice(0), [listen, 'local task:changed']);
   clients[0].emit('error', new Error('connection lost'));
   clients[0].emit('end');
   clients[0].emit('notification', message);
   t.mock.timers.tick(10_000);
   await setImmediate();
-  assert.deepEqual(log, [listen, 'released', listen, 'released']);
+  assert.deepEqual(log, ['released', listen, 'released']);
 
   t.mock.timers.tick(10_000);
   await setImmediate();
-  assert.deepEqual(log, [listen, 'released', listen, 'released', listen, 'local task:changed']);
+  assert.deepEqual(log, ['released', listen, 'released', listen, 'local task:changed']);
   clients[2].emit('notification', message);
   assert.equal(log.at(-1), 'user:ana task:changed');
   t.mock.timers.tick(10_000);

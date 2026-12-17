@@ -145,9 +145,17 @@ export async function continueImport(
 // Any notification since the first page must cause another pass, even if
 // the final page was fetched after the notification arrived.
 export async function commitImport(
-  lease: ImportLease, windowKey: string, token: string | null, revision = lease.revision,
+  lease: ImportLease, windowKey: string, token: string | null, revision = lease.revision, exportPending = false,
 ): Promise<void> {
-  const updated = await db.exec(
+  // Keep the lease and wake-up until the export outcome is recorded. If
+  // the worker dies, the next claim resumes from the committed cursor.
+  const updated = exportPending ? await db.exec(
+    `UPDATE google_calendar_imports
+     SET sync_token = $1, window_key = $2, attempts = 0, full_run = TRUE, retry_event_ids = NULL,
+         revision = CASE WHEN revision = $3 THEN 0 ELSE revision END
+     WHERE user_id = $4 AND lease_id = $5`,
+    [token, windowKey, revision, lease.user_id, lease.lease_id],
+  ) : await db.exec(
     `UPDATE google_calendar_imports
      SET sync_token = $1, window_key = $2, attempts = 0, full_run = FALSE, retry_event_ids = NULL,
          due_at = CASE WHEN revision = $3 THEN NULL ELSE due_at END,
@@ -159,6 +167,16 @@ export async function commitImport(
   if (updated && lease.checkpoint) {
     await db.exec('DELETE FROM google_calendar_import_pages WHERE user_id = $1', [lease.user_id]);
   }
+}
+
+export async function finishCalendarExport(lease: ImportLease): Promise<void> {
+  await db.exec(
+    `UPDATE google_calendar_imports
+     SET full_run = FALSE, lease_id = NULL, lease_until = 0,
+         due_at = CASE WHEN revision = 0 THEN NULL ELSE due_at END
+     WHERE user_id = $1 AND lease_id = $2`,
+    [lease.user_id, lease.lease_id],
+  );
 }
 
 // Only a failed request increments attempts. Release the lease and save

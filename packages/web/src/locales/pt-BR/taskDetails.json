@@ -97,6 +97,7 @@
     "createdViaWhatsapp": "Nova tarefa criada via WhatsApp."
   },
   "errors": {
+    "refreshTasks": "Não foi possível atualizar as tarefas. Mostrando a última lista disponível.",
     "fetchTasks": "Não foi possível carregar as tarefas.",
     "fetchCategories": "Não foi possível carregar as categorias."
   },

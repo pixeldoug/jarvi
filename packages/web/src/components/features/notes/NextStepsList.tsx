@@ -19,7 +19,7 @@ import { useTasks, type Task } from '../../../contexts/TaskContext';
 import { Button } from '../../ui';
 import { TaskItem } from '../tasks/TaskItem';
 import type { TasksNavigationState } from '../../layout/Sidebar';
-import type { SummaryStepPatch, SummaryTaskItem } from './summaryTasks';
+import { stepPatchFromTask, type SummaryStepPatch, type SummaryTaskItem } from './summaryTasks';
 import styles from './NextStepsList.module.css';
 
 export interface NextStepsListProps {
@@ -115,12 +115,7 @@ export function NextStepsList({
                     onToggleCompletion={(stepId) => onUpdateStep(stepId, { checked: !step.checked })}
                     onRemove={onRemoveStep}
                     onUpdateTask={async (stepId, data: { title?: string; dueDate?: string; time?: string; category?: string }) => {
-                      onUpdateStep(stepId, {
-                        text: data.title,
-                        dueDate: data.dueDate || null,
-                        time: data.dueDate ? data.time || null : null,
-                        category: data.category || null,
-                      });
+                      onUpdateStep(stepId, stepPatchFromTask(data));
                     }}
                     sortable={false}
                   />

@@ -11,7 +11,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../lib/apiClient';
 import { io } from 'socket.io-client';
 import { toast } from '../components/ui/Sonner';
-import { i18n } from '../i18n';
+import { i18n, useFormat } from '../i18n';
+import { taskDateGroup } from '../lib/taskDateGroup';
 import type { RecurrenceType, TaskReminder, TaskReminderDraft } from '@jarvi/shared';
 import {
   configuredReminderToApiPayload,
@@ -233,11 +234,14 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
   }, []);
 
   // ── React Query: tasks fetch ──────────────────────────────────────────────
+  const { weekStartsOn } = useFormat();
   const orderQueue = useMemo(() => createTaskOrderQueue<Task>(queryClient), [queryClient]);
   const {
     data: tasksData,
     isLoading: isQueryLoading,
     error: queryError,
+    isRefetchError,
+    errorUpdatedAt,
   } = useQuery<Task[]>({
     queryKey: ['tasks'],
     queryFn: async () => orderQueue.withPendingOrder(await apiClient.get<Task[]>('/api/tasks')),
@@ -252,7 +256,10 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
 
   const tasks = tasksData ?? [];
   const isLoading = isQueryLoading;
-  const error = queryError ? t('errors.fetchTasks') : null;
+  const error = queryError && tasksData === undefined ? t('errors.fetchTasks') : null;
+  useEffect(() => {
+    if (isRefetchError) toast.error(i18n.t('taskDetails:errors.refreshTasks'));
+  }, [isRefetchError, errorUpdatedAt]);
 
   const previousOnboardingCompletedAt = useRef(user?.onboardingCompletedAt);
   useEffect(() => {
@@ -592,8 +599,8 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
           offset,
         });
       }
-    });
-  }, [token, orderQueue]);
+    }, taskDateGroup(new Date(), weekStartsOn));
+  }, [token, orderQueue, weekStartsOn]);
 
   // ── Sub-task functions ────────────────────────────────────────────────────
 

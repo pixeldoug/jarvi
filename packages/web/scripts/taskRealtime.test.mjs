@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { it } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
+import { taskDateGroup } from '../src/lib/taskDateGroup.ts';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import {
   applyConfirmedTaskChange, createTaskOrderQueue, insertTaskIfMissing, refreshTaskList, saveTaskEdit, subscribeToTaskRefresh,
@@ -28,6 +29,75 @@ function observeTasks(t, queryFn) {
 
 const ranked = (...ids) => ids.map((id, sort_order) => ({ id, sort_order }));
 
+it('settles an edit before a stalled reconciliation and keeps the newer cache on failure', async t => {
+  const get = Promise.withResolvers();
+  const { client, tasks } = observeTasks(t, () => [{ id: 'a' }]);
+  await setImmediate();
+  t.mock.method(client, 'invalidateQueries', () => get.promise);
+  const warn = t.mock.method(console, 'warn', () => {});
+  let settled = false;
+  const edit = saveTaskEdit(client, 'a', async () => {
+    client.setQueryData(['tasks'], [{ id: 'a', title: 'newer' }]);
+    return { id: 'a', title: 'older' };
+  }, rows => rows).then(() => { settled = true; });
+  await setImmediate();
+  assert.equal(settled, true);
+  get.reject(new Error('offline'));
+  await edit;
+  await setImmediate();
+  assert.equal(warn.mock.callCount(), 1);
+  assert.equal(tasks()[0].title, 'newer');
+});
+
+it('reconciles a failed group immediately while preserving newer and unrelated ranks', async t => {
+  const first = Promise.withResolvers();
+  const last = Promise.withResolvers();
+  const rows = ranked('a', 'b', 'c', 'd');
+  const { orderQueue, tasks } = observeTasks(t, () => rows);
+  await setImmediate();
+  const failed = orderQueue.save(['b', 'a'], () => first.promise);
+  const next = orderQueue.save(['d', 'c', 'b'], () => last.promise);
+  first.reject(new Error('first failed'));
+  await assert.rejects(failed, /first failed/);
+  await setImmediate();
+  assert.deepEqual(tasks().map(row => row.sort_order), [0, 2, 1, 0]);
+  last.resolve();
+  await next;
+  assert.deepEqual(tasks(), rows);
+});
+
+it('keeps pending order inside a week but ignores it after a move to another group', async t => {
+  const pending = Promise.withResolvers();
+  const group = taskDateGroup(new Date(2026, 11, 15, 12), 1);
+  const today = new Date(2026, 11, 15).toISOString().split('T')[0];
+  let rows = ranked('a', 'b').map(row => ({ ...row, due_date: '2026-12-18' }));
+  const { orderQueue, tasks, socket } = observeTasks(t, () => rows);
+  await setImmediate();
+  const save = orderQueue.save(['b', 'a'], () => pending.promise, group);
+  rows = [{ ...rows[0], due_date: '2026-12-17' }, { ...rows[1], due_date: today, sort_order: 8 }];
+  socket.emit('task:changed');
+  await setImmediate();
+  assert.deepEqual(tasks().map(row => row.sort_order), [1, 8]);
+  pending.resolve();
+  await save;
+  assert.deepEqual(tasks(), rows);
+});
+
+it('keeps cached tasks, including an empty list, when a background GET fails', async t => {
+  for (const rows of [[], ranked('a')]) {
+    let fail = false;
+    const { client, tasks } = observeTasks(t, () => {
+      if (fail) throw new Error('offline');
+      return rows;
+    });
+    await setImmediate();
+    fail = true;
+    await refreshTaskList(client);
+    assert.equal(client.getQueryState(['tasks']).status, 'error');
+    assert.deepEqual(tasks(), rows);
+  }
+});
+
 for (const ids of [['a'], ['a', 'b']]) {
   it(`reconciles a late completion PATCH for ${ids.length} task(s) after a calendar move`, async t => {
     const before = ids.map(id => ({ id, title: id, time: '09:00', completed: false }));
@@ -44,6 +114,7 @@ for (const ids of [['a'], ['a', 'b']]) {
     assert.deepEqual(tasks(), rows);
     rows = [rows[0], ...response.slice(1), { id: 'next' }];
     await settle(() => response);
+    await setImmediate();
     assert.deepEqual(tasks(), rows);
     assert.equal(reads, 3);
   });

@@ -28,7 +28,7 @@ function handleMessage(message: Notification): void {
 }
 
 // LISTEN is connection-scoped. Keep one pool client until the session ends.
-export async function listenForCalendarTasks(recovering = false): Promise<void> {
+export async function listenForCalendarTasks(): Promise<void> {
   if (!isPostgreSQL()) return;
   let client: PoolClient | undefined;
   let closed = false;
@@ -38,7 +38,7 @@ export async function listenForCalendarTasks(recovering = false): Promise<void> 
     client?.removeListener('notification', handleMessage);
     client?.release(true);
     console.warn('[googleCalendar] reopening task notification listener');
-    setTimeout(() => void listenForCalendarTasks(true), 10_000).unref();
+    setTimeout(() => void listenForCalendarTasks(), 10_000).unref();
   };
   try {
     client = await getPool().connect();
@@ -46,10 +46,8 @@ export async function listenForCalendarTasks(recovering = false): Promise<void> 
     client.once('end', reconnect);
     client.on('notification', handleMessage);
     await client.query('LISTEN jarvi_calendar_tasks');
-    // PostgreSQL does not replay notifications missed during a connection
-    // break. The authenticated sockets on this instance may still be online.
-    // Subscribe first, then let each client refetch its own tasks once.
-    if (recovering && !closed && hasIO()) {
+    // Sockets can connect before the first LISTEN, or stay online through a reconnect.
+    if (!closed && hasIO()) {
       getIO().local.emit('task:changed', { source: GOOGLE_CALENDAR_TASK_SOURCE });
     }
   } catch {

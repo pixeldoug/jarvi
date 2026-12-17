@@ -5,7 +5,8 @@ import path from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
 
 import type { Request, Response } from 'express';
-import { googleCalendarSettings, googleCalendarSyncNow, revokeGoogleCalendarAccess } from '../../controllers/googleCalendarController';
+import * as store from './store';
+import { googleCalendarDisconnect, googleCalendarSettings, googleCalendarSyncNow, revokeGoogleCalendarAccess } from '../../controllers/googleCalendarController';
 import { updateTask } from '../../controllers/taskController';
 import * as oauth from './oauth';
 import * as ioManager from '../../utils/ioManager';
@@ -843,6 +844,66 @@ describe('Google Calendar sync', () => {
   });
 
   describe('grant and transaction boundaries', () => {
+    it('preserves both successful work and the original error if releasing the lock fails', async (t) => {
+      const db = getDatabase();
+      const warn = t.mock.method(console, 'warn', () => {});
+      await db.exec(`CREATE TRIGGER reject_release BEFORE DELETE ON google_calendar_write_locks
+        BEGIN SELECT RAISE(ABORT, 'release failed'); END`);
+      try {
+        assert.equal(await withCalendarWriteLock(USER, async () => 42), 42);
+        await db.run('UPDATE google_calendar_write_locks SET expires_at = 0');
+        const failure = new Error('original failure');
+        await assert.rejects(withCalendarWriteLock(USER, async () => { throw failure; }), error => error === failure);
+        assert.equal(warn.mock.callCount(), 2);
+      } finally {
+        await db.exec('DROP TRIGGER reject_release');
+      }
+    });
+
+    it('reports a superseded disconnect without removing the replacement grant', async (t) => {
+      t.mock.method(oauth, 'isGoogleCalendarConfigured', () => false);
+      const remove = store.deleteConnection;
+      t.mock.method(store, 'deleteConnection', async (...args: Parameters<typeof remove>) => {
+        await saveConnection(USER, { accessToken: 'new', refreshToken: 'new' }, 'other@example.com');
+        return remove(...args);
+      }, { times: 1 });
+      const disconnect = async () => {
+        let status = 200;
+        let data: { code?: string; success?: boolean } = {};
+        const response = {
+          status(value: number) { status = value; return this; },
+          json(value: typeof data) { data = value; },
+        };
+        await googleCalendarDisconnect({ user: { id: USER } } as Request, response as Response);
+        return { status, ...data };
+      };
+      const conflict = await disconnect();
+      assert.equal(conflict.status, 409);
+      assert.equal(conflict.code, 'GOOGLE_CALENDAR_CONNECTION_CHANGED');
+      assert.equal((await getConnection(USER))?.email, 'other@example.com');
+      assert.equal((await disconnect()).success, true);
+      assert.equal(await getConnection(USER), null);
+      assert.equal((await disconnect()).success, true);
+    });
+
+    it('does not count an update when its link transaction rolls back after the write', async (t) => {
+      await addTask('out', 'Enviar', '2026-12-16', '10:00');
+      await sync();
+      const original = (await listLinks(USER))[0].fingerprint;
+      await getDatabase().run("UPDATE tasks SET title = 'Edited' WHERE id = 'out'");
+      const transaction = store.calendarTransaction;
+      t.mock.method(store, 'calendarTransaction', (user: string, work: () => Promise<unknown>) =>
+        transaction(user, async () => {
+          const result = await work();
+          if ((await listLinks(USER))[0].fingerprint !== original) throw new Error('commit failed');
+          return result;
+        }));
+      const result = await sync({ scope: 'export' });
+      assert.equal(result.exportFailures, 1);
+      assert.equal(result.exportUpdated, 0);
+      assert.equal((await listLinks(USER))[0].fingerprint, original);
+    });
+
     it('serializes separate workers through the database and releases a failed write', async () => {
       const order: string[] = [];
       let competing!: Promise<void>;
@@ -1095,6 +1156,111 @@ describe('Google Calendar sync', () => {
     const state = () => getDatabase().get('SELECT * FROM google_calendar_imports WHERE user_id = ?', USER);
     const ready = () => getDatabase().run('UPDATE google_calendar_imports SET due_at = 0 WHERE due_at IS NOT NULL');
 
+    it('verifies a deferred cancellation on the final page even without a rollback', async () => {
+      calendar.add(meeting('restore', 'Original', '2026-12-16T12:00:00Z'));
+      await sync();
+      calendar.userDeletes('restore');
+      calendar.nextList = async () => ({
+        events: [{ id: 'restore', status: 'cancelled' }], complete: false, nextPageToken: 'second',
+      });
+      assert.equal((await sync()).status, 'continuing');
+      calendar.nextList = async () => ({ events: [], complete: false, nextPageToken: 'third' });
+      assert.equal((await sync({ scope: 'pendingImport' })).status, 'continuing');
+      assert.ok(!calendar.calls.includes('get:restore'));
+      calendar.add(meeting('restore', 'Restored', '2026-12-16T13:00:00Z'));
+      calendar.nextList = async () => ({ events: [], complete: true, nextSyncToken: 'final' });
+      const result = await sync({ scope: 'pendingImport' });
+      assert.deepEqual(calendar.queries.at(-1), { syncToken: 'cursor', pageToken: 'third' });
+      assert.equal(result.removed, 0);
+      assert.ok(calendar.calls.includes('get:restore'));
+      assert.deepEqual((await tasks()).map(task => task.title), ['Restored']);
+    });
+
+    it('stops a new Google watch if activation fails or loses the grant', async () => {
+      const db = getDatabase();
+      await db.exec(`CREATE TRIGGER reject_activation BEFORE UPDATE OF resource_id ON google_calendar_channels
+        BEGIN SELECT RAISE(ABORT, 'activation failed'); END`);
+      try {
+        assert.equal((await sync()).status, 'failed');
+        assert.deepEqual(calendar.stopped, [calendar.watches[0].id]);
+      } finally {
+        await db.exec('DROP TRIGGER reject_activation');
+      }
+      await elapseBackoff();
+      const register = calendar.watchEvents.bind(calendar);
+      calendar.watchEvents = async channel => {
+        const watch = await register(channel);
+        await disableImports();
+        return watch;
+      };
+      await sync();
+      assert.equal(calendar.watches.length, 2);
+      assert.deepEqual(calendar.stopped, calendar.watches.map(watch => watch.id));
+      assert.equal(await state(), undefined);
+    });
+
+    it('retires a channel activated just before opt-out acquires the grant lock', async (t) => {
+      await sync();
+      const db = getDatabase();
+      const id = calendar.watches[0].id;
+      await db.run('UPDATE google_calendar_channels SET resource_id = NULL WHERE channel_id = ?', id);
+      const transaction = store.calendarTransaction;
+      t.mock.method(store, 'calendarTransaction', async (user: string, work: () => Promise<unknown>) => {
+        await db.run('UPDATE google_calendar_channels SET resource_id = ? WHERE channel_id = ?', 'late-resource', id);
+        return transaction(user, work);
+      }, { times: 1 });
+      const stopped: string[][] = [];
+      t.mock.method(calendar, 'stopChannel', async (channel: string, resource: string) => {
+        stopped.push([channel, resource]);
+      });
+      await disableImports();
+      assert.deepEqual(stopped, [[id, 'late-resource']]);
+      assert.equal(await db.get('SELECT * FROM google_calendar_channels'), undefined);
+    });
+
+    it('starts a fresh listing after a legacy writer disables and re-enables imports', async () => {
+      calendar.add(meeting('same', 'Same', '2026-12-16T12:00:00Z'));
+      assert.equal((await sync()).imported, 1);
+      assert.equal((await state()).sync_token, 'cursor');
+      const db = getDatabase();
+      calendar.nextList = async () => ({ events: [], complete: false, nextPageToken: 'stale' });
+      assert.equal((await sync()).status, 'continuing');
+      await db.run('UPDATE google_calendar_connections SET import_events = FALSE WHERE user_id = ?', USER);
+      await store.calendarTransaction(USER, () => store.removeOpenImportedTasksKeepingHistory(USER));
+      assert.equal((await state()).sync_token, null);
+      assert.equal(await db.get('SELECT * FROM google_calendar_import_pages'), undefined);
+      assert.deepEqual(await tasks(), []);
+      await saveSettings(USER, { importEvents: true });
+      calendar.nextList = undefined;
+      assert.equal((await sync()).imported, 1);
+      assert.deepEqual(calendar.queries.at(-1), calendar.queries[0]);
+    });
+
+    it('recovers after the last import commit and retains pushes arriving during the owed export', async () => {
+      await sync();
+      await addTask('out', 'Enviar', '2026-12-16', '10:00');
+      const connection = await getConnection(USER);
+      assert.ok(connection);
+      const lease = await claimImport(connection, false);
+      assert.ok(lease);
+      await commitImport(lease, (await state()).window_key, 'committed', lease.revision, true);
+      assert.equal((await state()).full_run, 1);
+      await getDatabase().run('UPDATE google_calendar_imports SET lease_until = 0');
+      assert.deepEqual(await pendingImports(8), [USER]);
+      const insert = calendar.insertEvent.bind(calendar);
+      calendar.insertEvent = async event => {
+        await deliver();
+        return insert(event);
+      };
+      assert.equal((await sync({ scope: 'pendingImport' })).exported, 1);
+      assert.deepEqual(calendar.queries.at(-1), { syncToken: 'committed' });
+      assert.equal((await state()).full_run, 0);
+      await ready();
+      assert.deepEqual(await pendingImports(8), [USER]);
+      assert.equal((await sync({ scope: 'pendingImport' })).exported, 0);
+      assert.deepEqual(await pendingImports(8), []);
+    });
+
     it('uses connection defaults for nullable switches on backfill, push and full sync', async () => {
       const db = getDatabase();
       await db.run('UPDATE google_calendar_connections SET import_events = NULL, needs_reconnect = NULL');
@@ -1120,6 +1286,7 @@ describe('Google Calendar sync', () => {
       calendar.add(meeting('stay', 'Fica', '2026-12-16T12:00:00Z'));
       calendar.add(meeting('gone', 'Sai', '2026-12-16T13:00:00Z'));
       await sync();
+      calendar.userDeletes('gone');
       await deliver();
       await ready();
       const resume = () => sync({ scope: 'pendingImport' });
@@ -1303,6 +1470,7 @@ describe('Google Calendar sync', () => {
     it('pauses between pages for a quota recorded by another replica and resumes at the unread page', async () => {
       calendar.add(meeting('gone', 'Sai', '2026-12-16T12:00:00Z'));
       await sync();
+      calendar.userDeletes('gone');
       const connection = await getConnection(USER);
       assert.ok(connection);
       const fetched: (string | undefined)[] = [];
@@ -2280,6 +2448,29 @@ describe('Google Calendar sync', () => {
   // -------------------------------------------------------------------------
 
   describe('connection', () => {
+    it('requires explicit manual client support for successful intermediate responses', async (t) => {
+      t.mock.method(oauth, 'isGoogleCalendarConfigured', () => true);
+      let page = 0;
+      calendar.nextList = async () => ({ events: [], complete: false, nextPageToken: String(++page) });
+      const request = async (body: Record<string, boolean>) => {
+        let http = 200;
+        let data: { code?: string; status?: string } = {};
+        const res = {
+          status(value: number) { http = value; return this; },
+          json(value: typeof data) { data = value; },
+        };
+        await googleCalendarSyncNow({ user: { id: USER }, body } as Request, res as Response);
+        return { http, ...data };
+      };
+      const legacy = await request({});
+      assert.equal(legacy.http, 409);
+      assert.equal(legacy.code, 'GOOGLE_CALENDAR_SYNC_PENDING');
+      const current = await request({ supportsContinuation: true });
+      assert.equal(current.http, 200);
+      assert.equal(current.status, 'continuing');
+      assert.equal((await request({ auto: true })).status, 'continuing');
+    });
+
     it('asks for a new connection when Google refuses the tokens, and stops trying', async () => {
       calendar.add(meeting('ev-1', 'Reunião', '2026-12-16T13:00:00Z'));
       calendar.failWith = Object.assign(new Error('invalid_grant'), {

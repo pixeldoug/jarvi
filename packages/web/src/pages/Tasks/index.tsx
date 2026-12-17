@@ -68,54 +68,8 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { useDroppable } from '@dnd-kit/core';
+import { daysSinceWeekStart, getCurrentWeekUpcomingBounds, getNextWeekBounds, taskDateGroup } from '../../lib/taskDateGroup';
 import styles from './Tasks.module.css';
-
-/**
- * Weeks start on the locale's first weekday (`getWeekStartsOn`: Monday in
- * pt-BR, Sunday in en-US). `weekStartsOn` is 0 = Sunday … 6 = Saturday.
- */
-function daysSinceWeekStart(date: Date, weekStartsOn: number): number {
-  return (date.getDay() - weekStartsOn + 7) % 7;
-}
-
-/**
- * Calcula os limites da próxima semana do calendário.
- * "Semana que vem" = o próximo início de semana (segunda-feira em pt-BR)
- * até o fim dessa semana (inclusive).
- * Retorna strings no formato YYYY-MM-DD para comparação.
- */
-function getNextWeekBounds(today: Date, weekStartsOn: number): { start: string; end: string } {
-  // Se hoje é o primeiro dia da semana, o próximo início é em 7 dias
-  const daysUntilNextWeekStart = 7 - daysSinceWeekStart(today, weekStartsOn);
-
-  const nextWeekStart = new Date(today);
-  nextWeekStart.setDate(today.getDate() + daysUntilNextWeekStart);
-
-  // O início da semana seguinte, para comparação exclusiva (< endStr)
-  const weekStartAfterNextWeek = new Date(nextWeekStart);
-  weekStartAfterNextWeek.setDate(nextWeekStart.getDate() + 7);
-
-  return {
-    start: nextWeekStart.toISOString().split('T')[0],
-    end: weekStartAfterNextWeek.toISOString().split('T')[0],
-  };
-}
-
-/**
- * Calcula o intervalo de "esta semana" para tarefas futuras:
- * do dia depois de amanhã até antes do próximo início de semana.
- */
-function getCurrentWeekUpcomingBounds(today: Date, weekStartsOn: number): { start: string; end: string } {
-  const dayAfterTomorrow = new Date(today);
-  dayAfterTomorrow.setDate(today.getDate() + 2);
-
-  const { start: nextWeekStartStr } = getNextWeekBounds(today, weekStartsOn);
-
-  return {
-    start: dayAfterTomorrow.toISOString().split('T')[0],
-    end: nextWeekStartStr,
-  };
-}
 
 /**
  * Retorna o intervalo da semana atual (7 dias a partir do início da semana),
@@ -1215,17 +1169,7 @@ export function Tasks() {
 
   // Categorization based on due dates (following Figma structure)
   const categorizedTasks = useMemo(() => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const todayStr = today.toISOString().split('T')[0];
-    
-    const tomorrow = new Date(today);
-    tomorrow.setDate(today.getDate() + 1);
-    const tomorrowStr = tomorrow.toISOString().split('T')[0];
-
-    const { start: nextWeekStartStr, end: nextWeekEndStr } = getNextWeekBounds(today, weekStartsOn);
-    const { start: currentWeekStartStr, end: currentWeekEndStr } = getCurrentWeekUpcomingBounds(today, weekStartsOn);
-
+    const groupOf = taskDateGroup(new Date(), weekStartsOn);
     const categories = {
       vencidas: [] as Task[],
       hoje: [] as Task[],
@@ -1244,43 +1188,7 @@ export function Tasks() {
         return;
       }
 
-      // Check if task is completed and has today's date - keep it in "hoje" section
-      if (task.completed && task.due_date) {
-        const taskDateStr = task.due_date.split('T')[0];
-        if (taskDateStr === todayStr) {
-          // Keep completed tasks with today's date in "hoje" section
-          categories.hoje.push(task);
-          return;
-        }
-      }
-
-      // Separate other completed tasks
-      if (task.completed) {
-        categories.completadas.push(task);
-        return;
-      }
-
-      // Categorize incomplete tasks by due date
-      if (!task.due_date) {
-        categories.semData.push(task);
-        return;
-      }
-
-      const taskDateStr = task.due_date.split('T')[0];
-      
-      if (taskDateStr < todayStr) {
-        categories.vencidas.push(task);
-      } else if (taskDateStr === todayStr) {
-        categories.hoje.push(task);
-      } else if (taskDateStr === tomorrowStr) {
-        categories.amanha.push(task);
-      } else if (taskDateStr >= currentWeekStartStr && taskDateStr < currentWeekEndStr) {
-        categories.estaSemana.push(task);
-      } else if (taskDateStr >= nextWeekStartStr && taskDateStr < nextWeekEndStr) {
-        categories.proximaSemana.push(task);
-      } else if (taskDateStr >= nextWeekEndStr) {
-        categories.maisTarde.push(task);
-      }
+      categories[groupOf(task)].push(task);
     });
 
     // If a task is being moved, add it to the target section temporarily

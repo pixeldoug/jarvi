@@ -25,8 +25,13 @@ export const initializeDatabase = async (): Promise<void> => {
     console.log('🗄️ Initializing SQLite database...');
     const filename = databaseUrl.replace('sqlite:', '');
     
+    // A private :memory: handle cannot be reopened by a calendar transaction.
+    // Give each in-memory instance its own name and share only its database.
     db = await open({
-      filename,
+      ...(filename === ':memory:' ? {
+        filename: `file:jarvi-${uuidv4()}?mode=memory&cache=shared`,
+        mode: sqlite3.OPEN_READWRITE | sqlite3.OPEN_CREATE | sqlite3.OPEN_URI,
+      } : { filename }),
       driver: sqlite3.Database,
     });
   }
@@ -959,6 +964,33 @@ const runMigrations = async (): Promise<void> => {
     }
   }
   
+  // During a rolling deploy, older settings writers remove the task mirrors
+  // without touching the new cursor. Invalidate it on the switch itself.
+  const resetImport = `
+    DELETE FROM google_calendar_import_pages WHERE user_id = NEW.user_id;
+    UPDATE google_calendar_imports
+       SET sync_token = NULL, window_key = NULL, retry_event_ids = NULL,
+           lease_id = NULL, lease_until = 0, attempts = 0, full_run = FALSE, due_at = 0
+     WHERE user_id = NEW.user_id;`;
+  if (isPostgres) {
+    await pgPool.query(`
+      CREATE OR REPLACE FUNCTION reset_calendar_import_on_opt_out() RETURNS trigger AS $$
+      BEGIN
+        ${resetImport}
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+      CREATE OR REPLACE TRIGGER reset_calendar_import_on_opt_out
+        AFTER UPDATE OF import_events ON google_calendar_connections
+        FOR EACH ROW WHEN (COALESCE(OLD.import_events, TRUE) AND NEW.import_events = FALSE)
+        EXECUTE FUNCTION reset_calendar_import_on_opt_out();`);
+  } else {
+    await db.exec(`CREATE TRIGGER IF NOT EXISTS reset_calendar_import_on_opt_out
+      AFTER UPDATE OF import_events ON google_calendar_connections
+      WHEN COALESCE(OLD.import_events, TRUE) AND NEW.import_events = FALSE
+      BEGIN ${resetImport} END;`);
+  }
+
   // Migration: Add email verification columns to users table
   const emailVerificationMigrations = [
     'ALTER TABLE users ADD COLUMN email_verified BOOLEAN DEFAULT FALSE',

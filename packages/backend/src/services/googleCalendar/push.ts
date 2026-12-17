@@ -43,13 +43,20 @@ async function stop(api: CalendarApi, channel: Channel, reason: 'cleanup' | 'ren
   }
 }
 
-// Capture the previous credentials before replacing a grant. Stop the
-// remote channel only once its local invalidation has committed.
-export async function prepareChannelStop(userId: string, connectedAt: string): Promise<() => Promise<void>> {
-  const old = await channels(userId);
-  const api = old.length ? await getCalendarApi(userId, connectedAt).catch(() => null) : null;
-  return async () => {
-    if (api) await Promise.all(old.map((channel) => stop(api, channel)));
+// Capture under the same grant lock as activation and invalidation. Only
+// construct the client here. All network calls wait for a successful commit.
+export function channelRetirement(userId: string) {
+  let old: Channel[] = [];
+  let api: CalendarApi | null = null;
+  return {
+    async capture(connectedAt: string) {
+      old = await channels(userId);
+      if (old.length) api = await getCalendarApi(userId, connectedAt).catch(() => null);
+    },
+    async stopAfterCommit() {
+      const client = api;
+      if (client) await Promise.all(old.map(channel => stop(client, channel)));
+    },
   };
 }
 
@@ -84,12 +91,18 @@ export async function ensureWatch(api: CalendarApi, lease: ImportLease): Promise
     return;
   }
   const { resourceId, expiresAt } = watch;
-  const active = await db.exec(
-    `UPDATE google_calendar_channels SET resource_id = $1, expires_at = $2
-     WHERE channel_id = $3 AND EXISTS (
-       SELECT 1 FROM google_calendar_imports WHERE user_id = $4 AND lease_id = $5)`,
-    [resourceId, expiresAt, id, lease.user_id, lease.lease_id],
-  );
+  let active: number;
+  try {
+    active = await calendarTransaction(lease.user_id, () => db.exec(
+      `UPDATE google_calendar_channels SET resource_id = $1, expires_at = $2
+       WHERE channel_id = $3 AND EXISTS (
+         SELECT 1 FROM google_calendar_imports WHERE user_id = $4 AND lease_id = $5)`,
+      [resourceId, expiresAt, id, lease.user_id, lease.lease_id],
+    ));
+  } catch (error) {
+    await stop(api, { channel_id: id, resource_id: resourceId });
+    throw error;
+  }
   if (!active) {
     await stop(api, { channel_id: id, resource_id: resourceId });
     return;

@@ -36,10 +36,10 @@ import {
   type CalendarApi, type EventQuery,
 } from './api';
 import {
-  checkImport, claimImport, commitImport, continueImport, createImportDrainer,
+  checkImport, claimImport, commitImport, continueImport, createImportDrainer, finishCalendarExport,
   rescheduleImport, scheduleWatches, type ImportLease, type ImportProgress,
 } from './importQueue';
-import { ensureWatch, notificationAddress, prepareChannelStop } from './push';
+import { ensureWatch, notificationAddress, channelRetirement } from './push';
 import type { CalendarEvent } from './mapping';
 import {
   addDaysToDate,
@@ -228,16 +228,18 @@ async function importEvents(ctx: SyncContext, untitledTitle: string, lease: Impo
     : pageFailure === 'retry' ? retryDeadline(lease.attempts) : listing.pausedUntil;
   const delta = Boolean(cursor);
   const revision = page?.revision ?? lease.revision;
+  const exportPending = progress.fullRun && ctx.connection.exportTasks;
   const changed = new Map(events.map((event) => [event.id, event]));
   // A restart discards the page token, but an explicit cancellation from
   // the old listing still needs to be checked, even after local midnight.
   if (savedPage && !page) {
     for (const id of savedPage.cancelled) recheck.add(id);
   }
-  // A cancellation from a rolled-back attempt needs a fresh lookup. Never
-  // let the previous page's placeholder mask a restore during backoff.
-  for (const id of page?.cancelled ?? []) {
-    if (!changed.has(id) && !recheck.has(id)) changed.set(id, { id, status: 'cancelled' });
+  // A deferred cancellation may have been restored between batches.
+  // A fresh row wins, otherwise verify it before removing the task.
+  const deferred = (page?.cancelled ?? []).filter(id => !changed.has(id));
+  if (complete) {
+    for (const id of deferred) recheck.add(id);
   }
   // Only the links from the start of a snapshot can be missing. Subtract
   // each batch, so later turns never look up events already seen.
@@ -284,7 +286,7 @@ async function importEvents(ctx: SyncContext, untitledTitle: string, lease: Impo
   await calendarTransaction(userId, async () => {
     await checkImport(lease, 'commit');
     if (delta && complete && !changed.size && !absent.size) {
-      await commitImport(lease, windowKey, nextSyncToken ?? null, revision);
+      await commitImport(lease, windowKey, nextSyncToken ?? null, revision, exportPending);
       return;
     }
     const linkByEvent = new Map(ctx.links.map((link) => [link.event_id, link]));
@@ -387,7 +389,7 @@ async function importEvents(ctx: SyncContext, untitledTitle: string, lease: Impo
       }
 
       await deleteImportLinksBefore(userId, addDaysToDate(today, -LINK_RETENTION_DAYS));
-      await commitImport(lease, windowKey, canAdvance ? nextSyncToken ?? null : null, revision);
+      await commitImport(lease, windowKey, canAdvance ? nextSyncToken ?? null : null, revision, exportPending);
     } else {
       if (!nextPageToken || nextPageToken === page?.pageToken) throw new Error('Calendar listing did not advance');
       const cancelled = ctx.links
@@ -395,7 +397,8 @@ async function importEvents(ctx: SyncContext, untitledTitle: string, lease: Impo
           changed.has(link.event_id) && !present.has(link.event_id))
         .map((link) => link.event_id);
       await continueImport(lease, {
-        windowKey, syncToken: cursor, pageToken: nextPageToken, revision, fullRun: progress.fullRun, cancelled,
+        windowKey, syncToken: cursor, pageToken: nextPageToken, revision, fullRun: progress.fullRun,
+        cancelled: [...deferred, ...cancelled],
         missing: candidates.filter((id) => !changed.has(id)),
         recheck: [...recheck].filter((id) => !present.has(id)),
       }, resumeAt, pageFailure ? lease.attempts + 1 : 0);
@@ -523,8 +526,8 @@ async function exportTasks(ctx: SyncContext, eventDescription: string): Promise<
       await writeExportLink(connection, 'commit', async () => {
         if (outcome === 'gone') return tombstoneLink(userId, link.id);
         await updateLink(userId, link.id, { fingerprint, eventDate: null });
-        result.exportUpdated++;
       });
+      if (outcome !== 'gone') result.exportUpdated++;
     });
   }
 
@@ -617,6 +620,7 @@ async function runUserSync(userId: string, options: CalendarSyncOptions): Promis
   const pending = options.scope === 'pendingImport';
   const progress: ImportProgress = { fullRun: !pending && options.scope !== 'export' };
   let lease: ImportLease | null = null;
+  let exportLease: ImportLease | null = null;
   let failures = 0;
   try {
     if (pending && !connection.importEvents) return emptyResult('throttled');
@@ -644,6 +648,7 @@ async function runUserSync(userId: string, options: CalendarSyncOptions): Promis
     if (lease) {
       await ensureWatch(api, lease);
       await importEvents(ctx, t(locale, 'notifications.googleCalendar.untitledEvent'), lease, progress);
+      if (result.status === 'synced' && progress.fullRun && connection.exportTasks) exportLease = lease;
       lease = null;
       if (result.status === 'throttled' || result.status === 'failed') return result;
     }
@@ -663,12 +668,14 @@ async function runUserSync(userId: string, options: CalendarSyncOptions): Promis
     const finished = fullRun && result.status === 'synced' && !failures;
     // A successful one-way pass cannot clear the other direction's error.
     if (finished || failures) await markSynced(connection, failures ? 'partial' : null, finished, now);
+    if (exportLease) await finishCalendarExport(exportLease);
   } catch (error) {
     if (error instanceof CalendarQuotaPause && lease) {
       await rescheduleImport(lease, 'pause', error.retryAt, progress);
       return blockedSync(connection, options);
     }
     if (error instanceof ExportInterrupted) {
+      if (exportLease) await rescheduleImport(exportLease, 'pause');
       const { throttleReason, retryAfterSeconds } = await blockedSync(connection, options);
       return { ...result, status: 'throttled', throttleReason, retryAfterSeconds };
     }
@@ -684,12 +691,11 @@ async function runUserSync(userId: string, options: CalendarSyncOptions): Promis
         result.throttleReason = 'quota';
         result.retryAfterSeconds = retrySeconds(deadline - Date.now());
       }
-      if (lease) {
-        await rescheduleImport(lease, 'failure', deadline, progress).catch(() => undefined);
+      const outstanding = lease ?? exportLease;
+      if (outstanding) {
+        await rescheduleImport(outstanding, lease ? 'failure' : 'pause', deadline, lease ? progress : undefined).catch(() => undefined);
       }
-      await markSynced(connection, limited ? 'rate_limited' : 'sync_failed', false, now).catch(
-        () => undefined,
-      );
+      await markSynced(connection, limited ? 'rate_limited' : 'sync_failed', false, now).catch(() => undefined);
     }
     console.error(`[googleCalendar] sync failed for user ${userId}:`, {
       error: error instanceof Error ? error.message : String(error),
@@ -723,14 +729,15 @@ export const syncUserCalendar = (
 // publish leaves the old watch usable until the user retries the opt-out.
 export async function disableCalendarImports(connection: CalendarConnection, exportTasks?: boolean): Promise<number> {
   const { userId, connectedAt } = connection;
-  const retire = await prepareChannelStop(userId, connectedAt);
+  const retirement = channelRetirement(userId);
   const removed = await calendarTransaction(userId, async () => {
     if ((await getConnection(userId))?.connectedAt !== connectedAt) throw new Error('Calendar connection changed');
+    await retirement.capture(connectedAt);
     await saveSettings(userId, { importEvents: false, exportTasks });
     await clearImportState(userId);
     return removeOpenImportedTasksKeepingHistory(userId);
   });
-  await retire();
+  await retirement.stopAfterCommit();
   return removed;
 }
 
@@ -762,18 +769,12 @@ export const forgetCalendarData = (
  * The tasks themselves go with the account.
  */
 export async function purgeCalendarConnection(userId: string): Promise<void> {
-  const retire = await inUserQueue(userId, async () => {
-    // Capture the channels before deleteConnection clears the local queue.
-    // A failed or slow remote stop must not block the local deletion.
-    const connection = await getConnection(userId);
-    const stop = connection && await prepareChannelStop(userId, connection.connectedAt).catch(() => null);
-    await serializeCalendarChange(userId, async () => {
-      await deleteConnection(userId);
-      await deleteLinks(userId);
-    });
-    return stop;
-  });
-  await retire?.();
+  const retirement = channelRetirement(userId);
+  await inUserQueue(userId, () => serializeCalendarChange(userId, async () => {
+    await deleteConnection(userId, undefined, retirement.capture);
+    await deleteLinks(userId);
+  }));
+  await retirement.stopAfterCommit();
 }
 
 // ---------------------------------------------------------------------------

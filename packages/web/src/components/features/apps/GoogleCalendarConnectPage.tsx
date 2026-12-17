@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { CalendarCheck, CalendarPlus } from '@phosphor-icons/react';
 import { Button, ConnectionChip, ListCard, ListCardGroup, Switch } from '../../ui';
 import { useAuth } from '../../../contexts/AuthContext';
-import { refreshTaskList } from '../../../contexts/taskRealtime';
+import { refreshTaskListInBackground } from '../../../contexts/taskRealtime';
 import { useFormat } from '../../../i18n';
 import { consumeUrlSecret } from '../../../lib/urlSecrets';
 import { readCalendarSyncWait, refreshCalendarSyncWait, type CalendarSyncWait } from './calendarSyncWait';
@@ -130,6 +130,7 @@ export function GoogleCalendarConnectPage() {
   const { formatNumber } = useFormat();
 
   const [status, setStatus] = useState<CalendarStatus>(INITIAL_STATUS);
+  const [statusRevision, setStatusRevision] = useState(0);
   const [statusLoading, setStatusLoading] = useState(true);
   const [connectLoading, setConnectLoading] = useState(false);
   const [disconnectLoading, setDisconnectLoading] = useState(false);
@@ -201,7 +202,7 @@ export function GoogleCalendarConnectPage() {
     };
     // `t` is read when a message is set, not a reason to re-check the status.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token]);
+  }, [token, statusRevision]);
 
   const handleConnect = async () => {
     clearFeedback();
@@ -228,6 +229,9 @@ export function GoogleCalendarConnectPage() {
         headers: authHeaders,
       });
       const data = await parseApiPayload(res);
+      if (res.status === 409 && data.code === 'GOOGLE_CALENDAR_CONNECTION_CHANGED') {
+        setStatusRevision(value => value + 1);
+      }
       if (!res.ok) throw new Error(String(data.error || t('googleCalendar.errors.disconnect')));
       setStatus((current) => ({ ...INITIAL_STATUS, configured: current.configured, importDays: current.importDays }));
       setSuccessMsg(t('googleCalendar.success.disconnected'));
@@ -245,7 +249,7 @@ export function GoogleCalendarConnectPage() {
       const res = await fetch(`${API_URL}/api/google-calendar/sync`, {
         method: 'POST',
         headers: { ...authHeaders, 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ supportsContinuation: true }),
       });
       const data = await parseApiPayload(res);
       // A newly hit quota comes with an error response. Later requests
@@ -253,7 +257,7 @@ export function GoogleCalendarConnectPage() {
       const wait = readCalendarSyncWait(data);
       if (wait) {
         setSyncWait(wait);
-        void refreshTaskList(queryClient);
+        refreshTaskListInBackground(queryClient);
         return;
       }
       if (!res.ok) {
@@ -261,7 +265,7 @@ export function GoogleCalendarConnectPage() {
         throw new Error(String(data.error || t('googleCalendar.errors.sync')));
       }
       // A manual refresh also recovers updates missed while disconnected.
-      await refreshTaskList(queryClient);
+      refreshTaskListInBackground(queryClient);
       if (typeof data.exportFailures === 'number' && data.exportFailures > 0) {
         setError(t('googleCalendar.errors.partialExport'));
         return;

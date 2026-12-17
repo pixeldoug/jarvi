@@ -632,20 +632,20 @@ export function CalendarView({
               );
             };
             return (
-              <div
-                className={`${styles.bottomGrid} ${dropTargetKey === 'undated' ? styles.dropTarget : ''}`}
-                onDragEnter={() => setDropTargetKey('undated')}
-                onDragOver={(event) => {
-                  event.preventDefault();
-                  event.dataTransfer.dropEffect = 'move';
-                  setDropTargetKey('undated');
-                }}
-                onDragLeave={() => setDropTargetKey(null)}
-                onDrop={(event) => void handleDropOnUndated(event)}
-              >
+              <div className={styles.bottomGrid}>
                 {renderWeekDayColumn(weekDays[5], bottomSlots)}
                 {renderWeekDayColumn(weekDays[6], bottomSlots)}
-                <div className={styles.somedaySection}>
+                <div
+                  className={`${styles.somedaySection} ${dropTargetKey === 'undated' ? styles.dropTarget : ''}`}
+                  onDragEnter={() => setDropTargetKey('undated')}
+                  onDragOver={(event) => {
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = 'move';
+                    setDropTargetKey('undated');
+                  }}
+                  onDragLeave={() => setDropTargetKey(null)}
+                  onDrop={(event) => void handleDropOnUndated(event)}
+                >
                   <div className={styles.weekDayHeader}>
                     <span className={styles.weekDayNumber}>{t('common:time.noDate')}</span>
                   </div>
