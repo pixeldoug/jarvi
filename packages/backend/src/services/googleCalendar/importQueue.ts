@@ -34,6 +34,8 @@ export interface ImportLease {
   window_key: string | null;
   watch_due: string | number;
   checkpoint?: ImportCheckpoint;
+  /** Opt-out retired the listing. Only its outstanding export remains. */
+  exportOnly?: boolean;
 }
 
 // A single row holds the cursor, a durable wake-up and a lease across replicas.
@@ -41,6 +43,7 @@ export interface ImportLease {
 const LEASE_MS = 5 * 60_000;
 // Match toConnection for legacy nullable switches on both drivers.
 const canImport = 'COALESCE(c.import_events, TRUE) = TRUE AND COALESCE(c.needs_reconnect, FALSE) = FALSE';
+const canResumeExport = 'c.import_events = FALSE AND COALESCE(c.export_tasks, TRUE) = TRUE AND COALESCE(c.needs_reconnect, FALSE) = FALSE';
 
 // Only repair an orphan while holding the connection lock. A stale worker
 // can never reset the current grant's channel, cursor or retry deadline.
@@ -61,8 +64,10 @@ export async function claimImport(connection: CalendarConnection, pendingOnly: b
   const { userId, connectedAt } = connection;
   return calendarTransaction(userId, async () => {
     const current = await getConnection(userId);
-    if (!current?.importEvents || current.needsReconnect || current.connectedAt !== connectedAt) return null;
-    if (current.quotaRetryAt > Date.now()) return null;
+    if (!current || current.needsReconnect || current.connectedAt !== connectedAt) return null;
+    if (current.quotaRetryAt > Date.now() || current.importEvents !== connection.importEvents) return null;
+    const exportOnly = !current.importEvents;
+    if (exportOnly && (!pendingOnly || !current.exportTasks)) return null;
     if (!pendingOnly) await ensureImportRow(userId, connectedAt, null);
     const now = Date.now();
     const id = randomUUID();
@@ -72,6 +77,7 @@ export async function claimImport(connection: CalendarConnection, pendingOnly: b
       `UPDATE google_calendar_imports
        SET lease_id = $1, lease_until = $2, full_run = full_run OR $3, due_at = COALESCE(due_at, $4)
        WHERE user_id = $5 AND connected_at = $6 AND lease_until <= $7
+         ${exportOnly ? 'AND full_run = TRUE' : ''}
          AND ${pendingOnly ? 'due_at <= $8' : '(attempts = 0 OR due_at <= $8)'}`,
       [id, now + LEASE_MS, !pendingOnly, now, userId, connectedAt, now, now],
     );
@@ -84,6 +90,7 @@ export async function claimImport(connection: CalendarConnection, pendingOnly: b
     );
     if (!row) return null;
     const { continuation, retry_event_ids, ...lease } = row;
+    if (exportOnly) return { ...lease, exportOnly };
     if (continuation) lease.checkpoint = JSON.parse(continuation) as ImportCheckpoint;
     if (retry_event_ids) {
       const retryIds = JSON.parse(retry_event_ids) as string[];
@@ -103,7 +110,7 @@ export async function renewImportLease(lease: ImportLease, step: 'request' | 'co
        AND connected_at = $4 AND lease_until > $5
        AND EXISTS (SELECT 1 FROM google_calendar_connections c
          WHERE c.user_id = google_calendar_imports.user_id AND c.connected_at = google_calendar_imports.connected_at
-           AND ${canImport})
+           AND ${lease.exportOnly ? canResumeExport : canImport})
        ${step === 'request' ? `AND NOT EXISTS (SELECT 1 FROM google_calendar_quota q
          WHERE q.user_id = google_calendar_imports.user_id AND q.connected_at = google_calendar_imports.connected_at
            AND q.retry_at > $6)` : ''}`,
@@ -174,6 +181,18 @@ export async function commitImport(
 }
 
 export async function finishCalendarExport(lease: ImportLease): Promise<void> {
+  if (lease.exportOnly) {
+    // If import was re-enabled during the last write, preserve its fresh listing.
+    await calendarTransaction(lease.user_id, async () => {
+      if ((await getConnection(lease.user_id))?.importEvents) {
+        await rescheduleImport(lease, 'pause', 0);
+        return;
+      }
+      await db.exec('DELETE FROM google_calendar_imports WHERE user_id = $1 AND lease_id = $2',
+        [lease.user_id, lease.lease_id]);
+    });
+    return;
+  }
   await db.exec(
     `UPDATE google_calendar_imports
      SET full_run = FALSE, lease_id = NULL, lease_until = 0,
@@ -231,7 +250,8 @@ export async function pendingImports(limit: number): Promise<string[]> {
   const rows = await db.many<{ user_id: string }>(
     `SELECT i.user_id FROM google_calendar_imports i
      JOIN google_calendar_connections c ON c.user_id = i.user_id AND c.connected_at = i.connected_at
-     WHERE i.due_at <= $1 AND i.lease_until <= $2 AND ${canImport}
+     WHERE i.due_at <= $1 AND i.lease_until <= $2
+       AND ((${canImport}) OR (i.full_run = TRUE AND ${canResumeExport}))
        AND NOT EXISTS (SELECT 1 FROM google_calendar_quota q
          WHERE q.user_id = i.user_id AND q.connected_at = i.connected_at AND q.retry_at > $3)
      ORDER BY CASE WHEN i.revision > 0 THEN 0 ELSE 1 END, i.due_at, i.user_id LIMIT $4`,

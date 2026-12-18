@@ -1196,6 +1196,9 @@ describe('Google Calendar sync', () => {
       await sync();
       assert.equal(calendar.watches.length, 2);
       assert.deepEqual(calendar.stopped, calendar.watches.map(watch => watch.id));
+      assert.equal(await db.get('SELECT * FROM google_calendar_channels'), undefined);
+      // Wait for the queued export to finish before checking that its row is gone.
+      await sync({ scope: 'pendingImport' });
       assert.equal(await state(), undefined);
     });
 
@@ -1273,6 +1276,28 @@ describe('Google Calendar sync', () => {
       assert.equal(result.imported, 1);
       assert.equal(result.exported, 1);
       assert.deepEqual(calendar.queries.at(-1), calendar.queries[0]);
+    });
+
+    it('rejects late push deliveries after a legacy opt-out and registers a fresh watch on re-enable', async () => {
+      await sync();
+      const old = calendar.watches[0];
+      const db = getDatabase();
+      await db.run('UPDATE google_calendar_connections SET import_events = FALSE WHERE user_id = ?', USER);
+      const revision = (await state()).revision;
+      assert.equal(await deliver({}, old), 204);
+      assert.equal((await state()).revision, revision);
+      assert.deepEqual(await db.get('SELECT expires_at, token_hash FROM google_calendar_channels'),
+        { expires_at: 0, token_hash: '' });
+      assert.deepEqual(await pendingImports(8), []);
+
+      await saveSettings(USER, { importEvents: true });
+      await sync();
+      assert.equal(calendar.watches.length, 2);
+      assert.deepEqual(calendar.stopped, [old.id]);
+      await deliver({ 'X-Goog-Message-Number': '3' }, old);
+      assert.equal((await state()).revision, 0);
+      await deliver({}, calendar.watches[1]);
+      assert.equal((await state()).revision, 1);
     });
 
     it('starts a fresh listing after a legacy writer disables and re-enables imports', async () => {
@@ -2369,14 +2394,67 @@ describe('Google Calendar sync', () => {
           return result;
         };
         assert.equal((await sync()).status, 'throttled');
-        // Wait behind any export-only handoff without starting an export ourselves.
-        await sync({ scope: 'pendingImport' });
+        // An immediate handoff runs first. There should be nothing left for the worker.
+        assert.equal((await sync({ scope: 'pendingImport' })).exported, 0);
         assert.equal(calendar.writes().length, keepExport ? 2 : 1);
         if (keepExport) assert.equal([...calendar.events.values()][1].summary, 'Latest');
         assert.equal(calendar.queries.length, 1);
         assert.equal(await getDatabase().get('SELECT * FROM google_calendar_imports'), undefined);
       });
     }
+
+    it('recovers an export after exit between opt-out commit and dispatch, even after lease expiry', async t => {
+      await addTask('out', 'Before', '2099-12-16', '10:00');
+      const connection = await getConnection(USER);
+      assert.ok(connection);
+      const original = await claimImport(connection, false);
+      assert.ok(original);
+      const transaction = store.calendarTransaction;
+      t.mock.method(store, 'calendarTransaction', async (...args: Parameters<typeof transaction>) => {
+        await transaction(...args);
+        throw new Error('exit after commit');
+      }, { times: 1 });
+      await assert.rejects(disableImports(), /exit after commit/);
+      assert.deepEqual(await pendingImports(8), [USER]);
+      const disabled = await getConnection(USER);
+      assert.ok(disabled && !disabled.importEvents);
+      const abandoned = await claimImport(disabled, true);
+      assert.ok(abandoned);
+      assert.equal(await claimImport(disabled, true), null);
+      await getDatabase().run('UPDATE google_calendar_imports SET lease_until = 0');
+      await getDatabase().run("UPDATE tasks SET title = 'Latest' WHERE id = 'out'");
+      assert.deepEqual(await pendingImports(8), [USER]);
+      assert.equal((await sync({ scope: 'pendingImport' })).exported, 1);
+      assert.equal(calendar.events.get(exportEventId('out'))?.summary, 'Latest');
+      assert.equal(calendar.queries.length, 0);
+      assert.deepEqual(await pendingImports(8), []);
+      assert.equal((await sync({ scope: 'pendingImport' })).exported, 0);
+      assert.equal(calendar.writes().length, 1);
+    });
+
+    it('retains the export handoff through shared quota and a second 429 without importing', async () => {
+      await addTask('out', 'Export', '2099-12-16', '10:00');
+      const connection = await getConnection(USER);
+      assert.ok(connection);
+      assert.ok(await claimImport(connection, false));
+      await recordQuotaLimit(connection);
+      await disableImports();
+      const retry = () => sync({ scope: 'pendingImport' });
+      assert.equal((await retry()).throttleReason, 'quota');
+      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(calendar.calls, []);
+      await elapseBackoff();
+      assert.deepEqual(await pendingImports(8), [USER]);
+      calendar.failWith = Object.assign(new Error('quota'), { code: 429 });
+      assert.equal((await retry()).throttleReason, 'quota');
+      assert.deepEqual(await pendingImports(8), []);
+      calendar.failWith = null;
+      await elapseBackoff();
+      assert.deepEqual(await pendingImports(8), [USER]);
+      assert.equal((await retry()).exported, 1);
+      assert.equal(calendar.queries.length, 0);
+      assert.deepEqual(await pendingImports(8), []);
+    });
 
     it('does not hand the interrupted export to a replacement Google account', async () => {
       await addTask('out', 'Original account only', '2099-12-16', '10:00');

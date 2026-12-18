@@ -561,7 +561,7 @@ async function exportTasks(
 // ---------------------------------------------------------------------------
 
 export interface CalendarSyncOptions {
-  /** Task writes only export. A queued Google change only imports. */
+  /** Task writes only export. Queued work can include a full run's remaining export. */
   scope?: 'all' | 'export' | 'pendingImport';
   /** An interrupted export belongs only to the grant that requested it. */
   expectedGrant?: string;
@@ -621,16 +621,12 @@ async function blockedSync(connection: CalendarConnection, options: CalendarSync
 }
 
 async function runUserSync(userId: string, options: CalendarSyncOptions): Promise<CalendarSyncResult> {
-  // Let the previous replica finish or release its in-flight link reservation
-  // before taking the handoff snapshot, even when our local queue was empty.
-  const connection = options.expectedGrant
-    ? await serializeCalendarChange(userId, () => getConnection(userId))
-    : await getConnection(userId);
+  const connection = await getConnection(userId);
   if (!connection || (options.expectedGrant && connection.connectedAt !== options.expectedGrant)) {
     return emptyResult('not_connected');
   }
   if (connection.needsReconnect) return emptyResult('needs_reconnect');
-  if (options.expectedGrant && !connection.exportTasks) return emptyResult('throttled');
+  if (options.expectedGrant && (connection.importEvents || !connection.exportTasks)) return emptyResult('throttled');
   const delay = syncDelay(connection, options);
   if (delay) return delay;
 
@@ -643,8 +639,12 @@ async function runUserSync(userId: string, options: CalendarSyncOptions): Promis
   let exportLease: ImportLease | null = null;
   let failures = 0;
   try {
-    if (pending && !connection.importEvents) return emptyResult('throttled');
-    if (connection.importEvents && options.scope !== 'export') {
+    if (pending && !connection.importEvents) {
+      // Let the previous replica release its in-flight link reservation before
+      // taking a fresh snapshot. Only an outstanding export can be claimed.
+      exportLease = await serializeCalendarChange(userId, () => claimImport(connection, true));
+      if (!exportLease) return emptyResult('throttled');
+    } else if (connection.importEvents && options.scope !== 'export') {
       lease = await claimImport(connection, pending);
       if (!lease) return pending ? emptyResult('throttled') : blockedSync(connection, options);
       progress.fullRun ||= Boolean(lease.full_run || lease.checkpoint?.fullRun);
@@ -675,7 +675,7 @@ async function runUserSync(userId: string, options: CalendarSyncOptions): Promis
     // A full run owes one export after the last page. A push-only listing
     // never exports, and an explicit export doesn't wait for the import.
     const { fullRun } = progress;
-    const exportDue = fullRun || options.scope === 'export';
+    const exportDue = fullRun || options.scope === 'export' || exportLease?.exportOnly;
     if (connection.exportTasks && exportDue && result.status !== 'continuing') {
       if (connection.importEvents && fullRun) ctx.links = await listLinks(userId);
       ({ failures } = await exportTasks(ctx, t(locale, 'notifications.googleCalendar.eventDescription'), exportLease));
@@ -689,7 +689,8 @@ async function runUserSync(userId: string, options: CalendarSyncOptions): Promis
     const finished = fullRun && result.status === 'synced' && !failures;
     // A successful one-way pass cannot clear the other direction's error.
     if (finished || failures) await markSynced(connection, failures ? 'partial' : null, finished, now);
-    if (exportLease) await finishCalendarExport(exportLease);
+    if (exportLease?.exportOnly && failures) await rescheduleImport(exportLease, 'failure');
+    else if (exportLease) await finishCalendarExport(exportLease);
   } catch (error) {
     if (error instanceof CalendarQuotaPause && lease) {
       await rescheduleImport(lease, 'pause', error.retryAt, progress);
@@ -762,10 +763,20 @@ export async function disableCalendarImports(connection: CalendarConnection, exp
     await retirement.capture(connectedAt);
     await saveSettings(userId, { importEvents: false, exportTasks });
     await clearImportState(userId);
-    return { removed: await removeOpenImportedTasksKeepingHistory(userId), resumeExport };
+    const removed = await removeOpenImportedTasksKeepingHistory(userId);
+    if (resumeExport) {
+      // Keep only the grant and its outstanding work. The regular worker can
+      // recover this row after a restart, a quota pause or an expired lease.
+      await calendarDb.exec(
+        `INSERT INTO google_calendar_imports (user_id, connected_at, full_run, due_at)
+         VALUES ($1, $2, TRUE, $3)`,
+        [userId, connectedAt, Date.now()],
+      );
+    }
+    return { removed, resumeExport };
   }, 'afterCommit');
   // Start a fresh pass behind any local work, never reuse the old snapshot.
-  if (resumeExport) void syncUserCalendar(userId, { scope: 'export', expectedGrant: connectedAt });
+  if (resumeExport) void syncUserCalendar(userId, { scope: 'pendingImport', expectedGrant: connectedAt });
   await retirement.stopAfterCommit();
   return removed;
 }

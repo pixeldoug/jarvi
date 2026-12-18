@@ -967,12 +967,17 @@ const runMigrations = async (): Promise<void> => {
   // Legacy writers commit opt-out before removing active links. A re-enable
   // can install a new cursor in between, so fence both operations. Cleanup
   // must preserve any full run owed by the newly enabled connection.
+  // Reject callbacks immediately. Keep the IDs so an upgraded writer can
+  // still call channels.stop during account deletion or watch replacement.
+  const retireChannels = `
+    UPDATE google_calendar_channels SET expires_at = 0, token_hash = '' WHERE user_id = OLD.user_id;`;
   const resetImport = (optOut: boolean) => `
     UPDATE google_calendar_imports
        SET sync_token = NULL, window_key = NULL, retry_event_ids = NULL,
-           lease_id = NULL, lease_until = 0, attempts = 0, ${optOut ? 'full_run = FALSE, ' : ''}due_at = 0
+           lease_id = NULL, lease_until = 0, attempts = 0, ${optOut ? 'full_run = FALSE, watch_due = 0, ' : ''}due_at = 0
      WHERE user_id = OLD.user_id;
-    DELETE FROM google_calendar_import_pages WHERE user_id = OLD.user_id;`;
+    DELETE FROM google_calendar_import_pages WHERE user_id = OLD.user_id;
+    ${optOut ? retireChannels : ''}`;
   const activeImport = "OLD.direction = 'import' AND OLD.removed_at IS NULL";
   if (isPostgres) {
     await pgPool.query(`
@@ -1007,13 +1012,17 @@ const runMigrations = async (): Promise<void> => {
         FOR EACH ROW WHEN (${activeImport})
         EXECUTE FUNCTION reset_calendar_import_on_cleanup();`);
   } else {
-    await db.exec(`CREATE TRIGGER IF NOT EXISTS reset_calendar_import_on_opt_out
+    // Upgrade the trigger on existing SQLite databases as well.
+    await db.exec(`BEGIN IMMEDIATE;
+    DROP TRIGGER IF EXISTS reset_calendar_import_on_opt_out;
+    CREATE TRIGGER reset_calendar_import_on_opt_out
       AFTER UPDATE OF import_events ON google_calendar_connections
       WHEN COALESCE(OLD.import_events, TRUE) AND NEW.import_events = FALSE
       BEGIN ${resetImport(true)} END;
     CREATE TRIGGER IF NOT EXISTS reset_calendar_import_on_cleanup
       AFTER DELETE ON google_calendar_links WHEN ${activeImport}
-      BEGIN ${resetImport(false)} END;`);
+      BEGIN ${resetImport(false)} END;
+    COMMIT;`);
   }
 
   // Migration: Add email verification columns to users table
