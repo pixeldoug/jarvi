@@ -3,23 +3,112 @@
  * engine can be tested without Google (`__setCalendarApiFactoryForTesting`).
  * Everything runs on the user's primary calendar.
  */
-import { google } from 'googleapis';
+import { google, type calendar_v3 } from 'googleapis';
 import type { CalendarEvent } from './mapping';
 import { createCalendarOAuthClient, GOOGLE_REQUEST_TIMEOUT_MS } from './oauth';
-import { getConnectionTokens, saveRefreshedTokens } from './store';
+import { getCalendarGrant, saveRefreshedTokens } from './store';
 
 const CALENDAR_ID = 'primary';
 const PAGE_SIZE = 250;
-/** 10 pages of 250: beyond that the listing is reported as incomplete. */
+/** Bound one worker turn. The next turn resumes at the saved page. */
 const MAX_PAGES = 10;
 
+export interface EventListing {
+  events: CalendarEvent[];
+  complete: boolean;
+  nextPageToken?: string;
+  nextSyncToken?: string;
+  /** This request failed after at least one successful page. */
+  pageFailure?: 'quota' | 'retry';
+  /** Another worker has already scheduled this cooldown. */
+  pausedUntil?: number;
+}
+
+/** Another worker has already recorded the quota error for this grant. */
+export class CalendarQuotaPause extends Error {
+  constructor(readonly retryAt: number) {
+    super('Calendar quota cooldown in progress');
+  }
+}
+
+/** A rejected continuation invalidates the listing. Keep only IDs for a fresh lookup. */
+export class CalendarPageRejected extends Error {
+  constructor(readonly code: 400 | 410, readonly eventIds: string[]) {
+    super('Calendar page rejected');
+  }
+}
+
+export type EventQuery = ({ timeMin: string; timeMax: string } | { syncToken: string }) & { pageToken?: string };
+
+const transportCodes = new Set([
+  'ETIMEDOUT', 'ESOCKETTIMEDOUT', 'ECONNRESET', 'ECONNABORTED', 'ECONNREFUSED',
+  'EAI_AGAIN', 'ENOTFOUND', 'ENETUNREACH', 'EHOSTUNREACH', 'EPIPE', 'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'UND_ERR_SOCKET',
+]);
+
+function retryablePageFailure(error: unknown): boolean {
+  const status = googleErrorStatus(error);
+  // DOMException also has a numeric code (e.g. 23 for TimeoutError).
+  if (status !== null && status >= 100) return status === 408 || status >= 500;
+  // Transport errors can be wrapped by the HTTP client without a response.
+  const cause = error as { cause?: unknown; error?: unknown } | null;
+  return [error, cause?.cause, cause?.error].some(item => {
+    const e = item as { code?: string; name?: string; type?: string } | null;
+    return transportCodes.has(e?.code ?? '') || e?.name === 'TimeoutError' ||
+      e?.name === 'AbortError' || e?.type === 'request-timeout';
+  });
+}
+
+export async function listEventBatch(
+  query: EventQuery,
+  fetchPage: (pageToken?: string) => Promise<calendar_v3.Schema$Events>,
+  beforePage: () => Promise<void>,
+): Promise<EventListing> {
+  const events: CalendarEvent[] = [];
+  let pageToken = query.pageToken;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    try {
+      await beforePage();
+    } catch (error) {
+      // A failed lease check must never be mistaken for a Google timeout.
+      if (page === 0 || !(error instanceof CalendarQuotaPause)) throw error;
+      return { events, complete: false, nextPageToken: pageToken, pausedUntil: error.retryAt };
+    }
+    let data: calendar_v3.Schema$Events;
+    try {
+      data = await fetchPage(pageToken);
+    } catch (error) {
+      // The first failed page is still unread. Let the caller persist earlier
+      // pages and their cancellations without advancing the sync token.
+      if (page === 0 || isAuthRevoked(error)) throw error;
+      const partial = { events, complete: false, nextPageToken: pageToken };
+      if (isRateLimited(error)) return { ...partial, pageFailure: 'quota' };
+      if (retryablePageFailure(error)) return { ...partial, pageFailure: 'retry' };
+      const status = googleErrorStatus(error);
+      if (status === 400 || status === 410) {
+        throw new CalendarPageRejected(status, events.flatMap(event => event.id ? [event.id] : []));
+      }
+      throw error;
+    }
+    events.push(...(data.items ?? []));
+    pageToken = data.nextPageToken ?? undefined;
+    if (!pageToken) return { events, complete: true, nextSyncToken: data.nextSyncToken ?? undefined };
+  }
+  return { events, complete: false, nextPageToken: pageToken };
+}
+
 export interface CalendarApi {
+  watchEvents(channel: { id: string; token: string; address: string }): Promise<{
+    resourceId: string;
+    expiresAt: number;
+  }>;
+  stopChannel(id: string, resourceId: string): Promise<void>;
   /**
-   * Events between the two instants, recurring ones expanded into their
+   * Initial window or changed events, recurring ones expanded into their
    * occurrences. `complete` is false when the listing was cut short: the
    * caller must not read "missing" as "deleted".
    */
-  listEvents(range: { timeMin: string; timeMax: string }): Promise<{ events: CalendarEvent[]; complete: boolean }>;
+  listEvents(query: EventQuery, beforePage: () => Promise<void>): Promise<EventListing>;
   /**
    * One event, as Google has it now (a deleted one may come back as
    * `cancelled`). Null when Google no longer has it at all.
@@ -87,16 +176,17 @@ const isGone = (error: unknown): boolean => {
 // googleapis implementation
 // ---------------------------------------------------------------------------
 
-const createGoogleCalendarApi = async (userId: string): Promise<CalendarApi> => {
-  const tokens = await getConnectionTokens(userId);
+const createGoogleCalendarApi = async (userId: string, expectedGrant?: string): Promise<CalendarApi> => {
+  const tokens = await getCalendarGrant(userId);
   if (!tokens) throw new CalendarAuthError(`No Google Calendar tokens for user ${userId}`);
+  if (expectedGrant && tokens.connectedAt !== expectedGrant) throw new Error('Calendar connection changed');
 
   const auth = createCalendarOAuthClient();
   auth.setCredentials({ access_token: tokens.accessToken, refresh_token: tokens.refreshToken });
   // Persist refreshed tokens, so the next sync doesn't start from an expired one.
   auth.on('tokens', (fresh) => {
     if (!fresh.access_token) return;
-    saveRefreshedTokens(userId, {
+    saveRefreshedTokens(userId, tokens.connectedAt, {
       accessToken: fresh.access_token,
       refreshToken: fresh.refresh_token ?? tokens.refreshToken,
     }).catch((error) => console.error('[googleCalendar] could not save refreshed tokens:', error));
@@ -105,25 +195,40 @@ const createGoogleCalendarApi = async (userId: string): Promise<CalendarApi> => 
   const calendar = google.calendar({ version: 'v3', auth, timeout: GOOGLE_REQUEST_TIMEOUT_MS });
 
   return {
-    async listEvents({ timeMin, timeMax }) {
-      const events: CalendarEvent[] = [];
-      let pageToken: string | undefined;
-      for (let page = 0; page < MAX_PAGES; page++) {
+    async watchEvents(channel) {
+      const { data } = await calendar.events.watch({
+        calendarId: CALENDAR_ID,
+        requestBody: { ...channel, type: 'web_hook' },
+      });
+      const expiresAt = Number(data.expiration);
+      if (!data.resourceId || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+        throw new Error('Invalid Google Calendar channel');
+      }
+      return { resourceId: data.resourceId, expiresAt };
+    },
+
+    async stopChannel(id, resourceId) {
+      try {
+        await calendar.channels.stop({ requestBody: { id, resourceId } });
+      } catch (error) {
+        if (!isGone(error)) throw error;
+      }
+    },
+
+    async listEvents(query, beforePage) {
+      return listEventBatch(query, async (pageToken) => {
         const response = await calendar.events.list({
           calendarId: CALENDAR_ID,
-          timeMin,
-          timeMax,
+          // Only the initial listing is bounded. A delta must not send
+          // timeMin, timeMax, orderBy or showDeleted=false.
+          ...query,
           singleEvents: true,
-          showDeleted: false,
-          orderBy: 'startTime',
+          showDeleted: true,
           maxResults: PAGE_SIZE,
           pageToken,
         });
-        events.push(...(response.data.items ?? []));
-        pageToken = response.data.nextPageToken ?? undefined;
-        if (!pageToken) return { events, complete: true };
-      }
-      return { events, complete: false };
+        return response.data;
+      }, beforePage);
     },
 
     async getEvent(eventId) {
@@ -173,11 +278,11 @@ const createGoogleCalendarApi = async (userId: string): Promise<CalendarApi> => 
 // Factory
 // ---------------------------------------------------------------------------
 
-export type CalendarApiFactory = (userId: string) => Promise<CalendarApi>;
+export type CalendarApiFactory = (userId: string, expectedGrant?: string) => Promise<CalendarApi>;
 
 let factory: CalendarApiFactory = createGoogleCalendarApi;
 
-export const getCalendarApi = (userId: string): Promise<CalendarApi> => factory(userId);
+export const getCalendarApi: CalendarApiFactory = (userId, expectedGrant) => factory(userId, expectedGrant);
 
 export function __setCalendarApiFactoryForTesting(testFactory: CalendarApiFactory | null): void {
   factory = testFactory ?? createGoogleCalendarApi;

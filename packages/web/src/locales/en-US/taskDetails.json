@@ -97,6 +97,7 @@
     "createdViaWhatsapp": "New task added from WhatsApp."
   },
   "errors": {
+    "refreshTasks": "Couldn't refresh your tasks. Showing the last available list.",
     "fetchTasks": "Couldn't load your tasks.",
     "fetchCategories": "Couldn't load your categories."
   },

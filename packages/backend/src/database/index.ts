@@ -25,8 +25,13 @@ export const initializeDatabase = async (): Promise<void> => {
     console.log('🗄️ Initializing SQLite database...');
     const filename = databaseUrl.replace('sqlite:', '');
     
+    // A private :memory: handle cannot be reopened by a calendar transaction.
+    // Give each in-memory instance its own name and share only its database.
     db = await open({
-      filename,
+      ...(filename === ':memory:' ? {
+        filename: `file:jarvi-${uuidv4()}?mode=memory&cache=shared`,
+        mode: sqlite3.OPEN_READWRITE | sqlite3.OPEN_CREATE | sqlite3.OPEN_URI,
+      } : { filename }),
       driver: sqlite3.Database,
     });
   }
@@ -589,6 +594,53 @@ const createTables = async (): Promise<void> => {
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );`,
     `CREATE INDEX IF NOT EXISTS idx_google_calendar_links_task ON google_calendar_links (task_id);`,
+
+    // Grant transitions and outbound requests share one short-lived reservation.
+    // A first OAuth connection has a user but no calendar connection yet.
+    `CREATE TABLE IF NOT EXISTS google_calendar_write_locks (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      owner_id TEXT NOT NULL,
+      expires_at BIGINT NOT NULL
+    );`,
+
+    // Shared by both directions, including connections with import disabled.
+    `CREATE TABLE IF NOT EXISTS google_calendar_quota (
+      user_id TEXT PRIMARY KEY REFERENCES google_calendar_connections(user_id) ON DELETE CASCADE,
+      connected_at TEXT NOT NULL,
+      retry_at BIGINT NOT NULL,
+      attempts INTEGER NOT NULL
+    );`,
+
+    // One primary calendar per connection. A pending import survives restarts.
+    `CREATE TABLE IF NOT EXISTS google_calendar_imports (
+      user_id TEXT PRIMARY KEY REFERENCES google_calendar_connections(user_id) ON DELETE CASCADE,
+      connected_at TEXT NOT NULL,
+      full_run BOOLEAN NOT NULL DEFAULT FALSE,
+      retry_event_ids TEXT,
+      sync_token TEXT,
+      window_key TEXT,
+      revision BIGINT NOT NULL DEFAULT 0,
+      due_at BIGINT,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      lease_id TEXT,
+      lease_until BIGINT NOT NULL DEFAULT 0,
+      watch_due BIGINT NOT NULL DEFAULT 0
+    );`,
+    `CREATE INDEX IF NOT EXISTS idx_google_calendar_imports_due ON google_calendar_imports (due_at);`,
+    `CREATE TABLE IF NOT EXISTS google_calendar_import_pages (
+      user_id TEXT PRIMARY KEY REFERENCES google_calendar_imports(user_id) ON DELETE CASCADE,
+      continuation TEXT NOT NULL
+    );`,
+    // Old and new channels can overlap while the replacement is being opened.
+    `CREATE TABLE IF NOT EXISTS google_calendar_channels (
+      channel_id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES google_calendar_imports(user_id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL,
+      resource_id TEXT,
+      expires_at BIGINT NOT NULL,
+      last_message TEXT
+    );`,
+    `CREATE INDEX IF NOT EXISTS idx_google_calendar_channels_user ON google_calendar_channels (user_id);`,
   ];
   
   if (isPostgres) {
@@ -903,7 +955,84 @@ const runCategoryBackfillMigrationSqlite = async (): Promise<void> => {
 const runMigrations = async (): Promise<void> => {
   const databaseUrl = process.env.DATABASE_URL || 'sqlite:./jarvi.db';
   const isPostgres = databaseUrl.startsWith('postgres://') || databaseUrl.startsWith('postgresql://');
+
+  // Retry state must survive a failure to write the page JSON. Existing
+  // continuations are still read until their last page commits.
+  if (isPostgres) {
+    await pgPool.query(`ALTER TABLE google_calendar_imports
+      ADD COLUMN IF NOT EXISTS full_run BOOLEAN NOT NULL DEFAULT FALSE,
+      ADD COLUMN IF NOT EXISTS retry_event_ids TEXT`);
+  } else {
+    const columns = await db.all<{ name: string }[]>("SELECT name FROM pragma_table_info('google_calendar_imports')");
+    if (!columns.some(column => column.name === 'full_run')) {
+      await db.exec('ALTER TABLE google_calendar_imports ADD COLUMN full_run BOOLEAN NOT NULL DEFAULT FALSE');
+    }
+    if (!columns.some(column => column.name === 'retry_event_ids')) {
+      await db.exec('ALTER TABLE google_calendar_imports ADD COLUMN retry_event_ids TEXT');
+    }
+  }
   
+  // Legacy writers commit opt-out before removing active links. A re-enable
+  // can install a new cursor in between, so fence both operations. Cleanup
+  // must preserve any full run owed by the newly enabled connection.
+  // Reject callbacks immediately. Keep the IDs so an upgraded writer can
+  // still call channels.stop during account deletion or watch replacement.
+  const retireChannels = `
+    UPDATE google_calendar_channels SET expires_at = 0, token_hash = '' WHERE user_id = OLD.user_id;`;
+  const resetImport = (optOut: boolean) => `
+    UPDATE google_calendar_imports
+       SET sync_token = NULL, window_key = NULL, retry_event_ids = NULL,
+           lease_id = NULL, lease_until = 0, attempts = 0, ${optOut ? 'full_run = FALSE, watch_due = 0, ' : ''}due_at = 0
+     WHERE user_id = OLD.user_id;
+    DELETE FROM google_calendar_import_pages WHERE user_id = OLD.user_id;
+    ${optOut ? retireChannels : ''}`;
+  const activeImport = "OLD.direction = 'import' AND OLD.removed_at IS NULL";
+  if (isPostgres) {
+    await pgPool.query(`
+      CREATE TABLE IF NOT EXISTS google_calendar_task_notifications (
+        user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        payload TEXT NOT NULL
+      );
+
+      CREATE OR REPLACE FUNCTION reset_calendar_import_on_opt_out() RETURNS trigger AS $$
+      BEGIN
+        ${resetImport(true)}
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+      -- PostgreSQL 12/13 lack CREATE OR REPLACE for triggers. Both statements
+      -- run in the same implicit transaction as the function definition.
+      DROP TRIGGER IF EXISTS reset_calendar_import_on_opt_out ON google_calendar_connections;
+      CREATE TRIGGER reset_calendar_import_on_opt_out
+        AFTER UPDATE OF import_events ON google_calendar_connections
+        FOR EACH ROW WHEN (COALESCE(OLD.import_events, TRUE) AND NEW.import_events = FALSE)
+        EXECUTE FUNCTION reset_calendar_import_on_opt_out();
+
+      CREATE OR REPLACE FUNCTION reset_calendar_import_on_cleanup() RETURNS trigger AS $$
+      BEGIN
+        ${resetImport(false)}
+        RETURN OLD;
+      END;
+      $$ LANGUAGE plpgsql;
+      DROP TRIGGER IF EXISTS reset_calendar_import_on_cleanup ON google_calendar_links;
+      CREATE TRIGGER reset_calendar_import_on_cleanup
+        AFTER DELETE ON google_calendar_links
+        FOR EACH ROW WHEN (${activeImport})
+        EXECUTE FUNCTION reset_calendar_import_on_cleanup();`);
+  } else {
+    // Upgrade the trigger on existing SQLite databases as well.
+    await db.exec(`BEGIN IMMEDIATE;
+    DROP TRIGGER IF EXISTS reset_calendar_import_on_opt_out;
+    CREATE TRIGGER reset_calendar_import_on_opt_out
+      AFTER UPDATE OF import_events ON google_calendar_connections
+      WHEN COALESCE(OLD.import_events, TRUE) AND NEW.import_events = FALSE
+      BEGIN ${resetImport(true)} END;
+    CREATE TRIGGER IF NOT EXISTS reset_calendar_import_on_cleanup
+      AFTER DELETE ON google_calendar_links WHEN ${activeImport}
+      BEGIN ${resetImport(false)} END;
+    COMMIT;`);
+  }
+
   // Migration: Add email verification columns to users table
   const emailVerificationMigrations = [
     'ALTER TABLE users ADD COLUMN email_verified BOOLEAN DEFAULT FALSE',

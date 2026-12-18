@@ -46,6 +46,15 @@ export interface SummaryStepPatch {
   category?: string | null;
 }
 
+export function stepPatchFromTask(data: { title?: string; dueDate?: string; time?: string; category?: string }): SummaryStepPatch {
+  const patch: SummaryStepPatch = {};
+  if (data.title !== undefined) patch.text = data.title;
+  if (data.dueDate !== undefined) patch.dueDate = data.dueDate || null;
+  if (data.time !== undefined) patch.time = data.time || null;
+  if (data.category !== undefined) patch.category = data.category || null;
+  return patch;
+}
+
 export interface SummaryTaskLink {
   stepId: string;
   taskId: string;

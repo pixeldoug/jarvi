@@ -8,6 +8,7 @@
  */
 import { Request, Response } from 'express';
 import { sendError } from '../i18n/http';
+import { channelRetirement } from '../services/googleCalendar/push';
 import { getGmailTokens } from '../services/gmailService';
 import {
   buildCalendarAuthUrl,
@@ -29,10 +30,10 @@ import {
   saveSettings,
 } from '../services/googleCalendar/store';
 import {
-  forgetCalendarData,
+  disableCalendarImports,
   importWindowDays,
   purgeCalendarConnection,
-  removeImportedTasks,
+  serializeCalendarChange,
   syncUserCalendar,
 } from '../services/googleCalendar/sync';
 
@@ -53,15 +54,29 @@ const requireConfigured = (req: Request, res: Response): boolean => {
  * OAuth client, shared by every token issued to it, so revoking here would
  * also cut a Gmail connection made with the same client: callers skip it then.
  */
-const revokeGrant = (refreshToken: string, context: string): void => {
-  createCalendarOAuthClient()
-    .revokeToken(refreshToken)
-    .catch((error) =>
-      console.error(`[googleCalendarController] revoke (${context}) failed:`, {
-        error: error instanceof Error ? error.message : String(error),
-      }),
-    );
+const revokeGrant = async (refreshToken: string, context: string): Promise<void> => {
+  try {
+    await createCalendarOAuthClient().revokeToken(refreshToken);
+  } catch (error) {
+    console.error(`[googleCalendarController] revoke (${context}) failed:`, {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
 };
+
+async function removeAccountCalendar(userId: string): Promise<void> {
+  // Read the token before deleting it. Once captured, revocation is
+  // independent of the switches, local cleanup and remote channel stop.
+  const tokens = isGoogleCalendarConfigured() ? await getConnectionTokens(userId).catch(error => {
+    console.error('[googleCalendarController] token lookup before deletion failed:', error);
+    return null;
+  }) : null;
+  const revoke = tokens && revokeGrant(tokens.refreshToken, 'account deletion');
+  await saveSettings(userId, { importEvents: false, exportTasks: false }).catch(error => {
+    console.error('[googleCalendarController] disabling sync before deletion failed:', error);
+  });
+  await Promise.all([revoke, purgeCalendarConnection(userId)]);
+}
 
 /**
  * Best-effort: drops the user's calendar grant at Google and the connection
@@ -69,22 +84,20 @@ const revokeGrant = (refreshToken: string, context: string): void => {
  * nothing else needs the grant).
  */
 export const revokeGoogleCalendarAccess = async (userId: string): Promise<void> => {
+  let timer: NodeJS.Timeout | undefined;
   try {
-    if (!isGoogleCalendarConfigured()) return;
-    const tokens = await getConnectionTokens(userId);
-    if (tokens) revokeGrant(tokens.refreshToken, 'account deletion');
-  } catch (error) {
-    console.error('[googleCalendarController] revoke before deletion failed:', error);
-  }
-  try {
-    // After any sync that is running: it must not write tasks or links for an
-    // account that is going away. Bounded, so a slow sync can't hold the deletion.
+    // One deadline for the entire cleanup, including both remote calls.
     await Promise.race([
-      purgeCalendarConnection(userId),
-      new Promise<void>((resolve) => setTimeout(resolve, 10_000).unref?.()),
+      removeAccountCalendar(userId),
+      new Promise<void>(resolve => {
+        timer = setTimeout(resolve, 10_000);
+        timer.unref?.();
+      }),
     ]);
   } catch (error) {
     console.error('[googleCalendarController] cleanup before deletion failed:', error);
+  } finally {
+    clearTimeout(timer);
   }
 };
 
@@ -216,19 +229,17 @@ export const googleCalendarComplete = async (req: Request, res: Response): Promi
       const inUse =
         (await getConnection(userId).catch(() => null)) !== null ||
         (await getGmailTokens(userId).catch(() => null)) !== null;
-      if (!inUse) revokeGrant(handoff.rt, 'account mismatch');
+      if (!inUse) void revokeGrant(handoff.rt, 'account mismatch');
       sendError(res, req, 403, 'ACCOUNT_MISMATCH', 'errors.googleCalendar.accountMismatch');
       return;
     }
 
     const userId = req.user.id;
-    const previous = await getConnection(userId);
-    // A different Google account: what was mirrored from the old one goes away first.
-    if (previous?.email && handoff.em && previous.email !== handoff.em) {
-      await forgetCalendarData(userId);
-    }
-
-    await saveConnection(userId, { accessToken: handoff.at, refreshToken: handoff.rt }, handoff.em);
+    const retirement = channelRetirement(userId);
+    await serializeCalendarChange(userId, () =>
+      saveConnection(userId, { accessToken: handoff.at, refreshToken: handoff.rt }, handoff.em, retirement.capture),
+    );
+    void retirement.stopAfterCommit();
     // First sync in the background: the response doesn't wait for Google.
     void syncUserCalendar(userId);
 
@@ -268,16 +279,20 @@ export const googleCalendarSettings = async (req: Request, res: Response): Promi
       importEvents: typeof importEvents === 'boolean' ? importEvents : connection.importEvents,
       exportTasks: typeof exportTasks === 'boolean' ? exportTasks : connection.exportTasks,
     };
-    await saveSettings(userId, {
-      importEvents: typeof importEvents === 'boolean' ? importEvents : undefined,
-      exportTasks: typeof exportTasks === 'boolean' ? exportTasks : undefined,
-    });
+    const exportSetting = typeof exportTasks === 'boolean' ? exportTasks : undefined;
+    if (importEvents === false) {
+      await disableCalendarImports(connection, exportSetting);
+    } else {
+      await saveSettings(userId, { importEvents: importEvents === true ? true : undefined, exportTasks: exportSetting });
+    }
 
-    // Import off: the mirrored tasks leave the list. Anything turned on: catch up now.
-    if (connection.importEvents && !next.importEvents) await removeImportedTasks(userId);
-    const turnedOn =
-      (!connection.importEvents && next.importEvents) || (!connection.exportTasks && next.exportTasks);
-    if (turnedOn) void syncUserCalendar(userId);
+    // An import-only retry must not delay newly enabled exports. The
+    // account-wide quota guard still applies to both directions.
+    if (!connection.importEvents && next.importEvents) {
+      void syncUserCalendar(userId);
+    } else if (!connection.exportTasks && next.exportTasks) {
+      void syncUserCalendar(userId, { scope: 'export' });
+    }
 
     res.json({ success: true, ...next });
   } catch (error) {
@@ -322,6 +337,11 @@ export const googleCalendarSyncNow = async (req: Request, res: Response): Promis
       return;
     }
 
+    // Older clients treat any successful response as a completed sync.
+    if (result.status === 'continuing' && req.body?.supportsContinuation !== true) {
+      sendError(res, req, 409, 'GOOGLE_CALENDAR_SYNC_PENDING', 'errors.googleCalendar.syncPending');
+      return;
+    }
     if (result.status === 'not_connected') {
       sendError(res, req, 400, 'GOOGLE_CALENDAR_NOT_CONNECTED', 'errors.googleCalendar.notConnected');
       return;
@@ -331,7 +351,9 @@ export const googleCalendarSyncNow = async (req: Request, res: Response): Promis
       return;
     }
     if (result.status === 'failed') {
-      sendError(res, req, 502, 'GOOGLE_CALENDAR_SYNC_FAILED', 'errors.googleCalendar.syncFailed');
+      sendError(res, req, 502, 'GOOGLE_CALENDAR_SYNC_FAILED', 'errors.googleCalendar.syncFailed', undefined, {
+        throttleReason: result.throttleReason, retryAfterSeconds: result.retryAfterSeconds,
+      });
       return;
     }
     res.json(result);
@@ -353,14 +375,26 @@ export const googleCalendarDisconnect = async (req: Request, res: Response): Pro
     }
 
     const userId = req.user.id;
+    const connection = await getConnection(userId);
+    if (!connection) {
+      res.json({ success: true, removedTasks: 0 });
+      return;
+    }
     const tokens = isGoogleCalendarConfigured() ? await getConnectionTokens(userId).catch(() => null) : null;
-
-    // Connection first: a sync that starts meanwhile finds nothing to do.
-    await deleteConnection(userId);
-    const removedTasks = await forgetCalendarData(userId, { keepImportHistory: true });
-
-    // See revokeGrant: with Gmail connected, revoking would disconnect it too.
-    if (tokens && !(await getGmailTokens(userId))) revokeGrant(tokens.refreshToken, 'disconnect');
+    const retirement = channelRetirement(userId);
+    // Atomically fence the worker and remove open mirrors. A newer OAuth
+    // grant supersedes this request, including any remote revocation.
+    const removedTasks = await serializeCalendarChange(userId, () =>
+      deleteConnection(userId, connection.connectedAt, retirement.capture));
+    if (removedTasks === null) {
+      sendError(res, req, 409, 'GOOGLE_CALENDAR_CONNECTION_CHANGED', 'errors.googleCalendar.connectionChanged');
+      return;
+    }
+    await retirement.stopAfterCommit();
+    // With Gmail connected, revoking would disconnect it too.
+    if (tokens && !(await getGmailTokens(userId)) && !(await getConnection(userId))) {
+      void revokeGrant(tokens.refreshToken, 'disconnect');
+    }
 
     res.json({ success: true, removedTasks });
   } catch (error) {

@@ -7,12 +7,17 @@
  */
 
 import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { CalendarCheck, CalendarPlus } from '@phosphor-icons/react';
 import { Button, ConnectionChip, ListCard, ListCardGroup, Switch } from '../../ui';
 import { useAuth } from '../../../contexts/AuthContext';
+import { refreshTaskListInBackground } from '../../../contexts/taskRealtime';
+import { useFormat } from '../../../i18n';
 import { consumeUrlSecret } from '../../../lib/urlSecrets';
+import { readCalendarSyncWait, refreshCalendarSyncWait, type CalendarSyncWait } from './calendarSyncWait';
 import { API_URL, parseApiPayload } from './AppConnectPages';
+import googleCalendarIcon from '../../../assets/icons/google-calendar.png';
 import styles from './AppConnectPages.module.css';
 
 // ============================================================================
@@ -121,8 +126,11 @@ type CalendarSetting = 'importEvents' | 'exportTasks';
 export function GoogleCalendarConnectPage() {
   const { t } = useTranslation(['apps', 'common']);
   const { token } = useAuth();
+  const queryClient = useQueryClient();
+  const { formatNumber } = useFormat();
 
   const [status, setStatus] = useState<CalendarStatus>(INITIAL_STATUS);
+  const [statusRevision, setStatusRevision] = useState(0);
   const [statusLoading, setStatusLoading] = useState(true);
   const [connectLoading, setConnectLoading] = useState(false);
   const [disconnectLoading, setDisconnectLoading] = useState(false);
@@ -130,8 +138,16 @@ export function GoogleCalendarConnectPage() {
   const [savingSetting, setSavingSetting] = useState<CalendarSetting | null>(null);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const [syncWait, setSyncWait] = useState<CalendarSyncWait | null>(null);
+
+  useEffect(() => {
+    if (!syncWait) return;
+    const timer = window.setTimeout(() => setSyncWait(refreshCalendarSyncWait(syncWait)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [syncWait]);
 
   const clearFeedback = () => {
+    setSyncWait(null);
     setError('');
     setSuccessMsg('');
   };
@@ -186,7 +202,7 @@ export function GoogleCalendarConnectPage() {
     };
     // `t` is read when a message is set, not a reason to re-check the status.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token]);
+  }, [token, statusRevision]);
 
   const handleConnect = async () => {
     clearFeedback();
@@ -213,6 +229,9 @@ export function GoogleCalendarConnectPage() {
         headers: authHeaders,
       });
       const data = await parseApiPayload(res);
+      if (res.status === 409 && data.code === 'GOOGLE_CALENDAR_CONNECTION_CHANGED') {
+        setStatusRevision(value => value + 1);
+      }
       if (!res.ok) throw new Error(String(data.error || t('googleCalendar.errors.disconnect')));
       setStatus((current) => ({ ...INITIAL_STATUS, configured: current.configured, importDays: current.importDays }));
       setSuccessMsg(t('googleCalendar.success.disconnected'));
@@ -230,12 +249,34 @@ export function GoogleCalendarConnectPage() {
       const res = await fetch(`${API_URL}/api/google-calendar/sync`, {
         method: 'POST',
         headers: { ...authHeaders, 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ supportsContinuation: true }),
       });
       const data = await parseApiPayload(res);
+      // A newly hit quota comes with an error response. Later requests
+      // return the same deadline as a throttled result.
+      const wait = readCalendarSyncWait(data);
+      if (wait) {
+        setSyncWait(wait);
+        refreshTaskListInBackground(queryClient);
+        return;
+      }
       if (!res.ok) {
         if (data.code === 'GOOGLE_CALENDAR_RECONNECT') setStatus((current) => ({ ...current, needsReconnect: true }));
         throw new Error(String(data.error || t('googleCalendar.errors.sync')));
+      }
+      // A manual refresh also recovers updates missed while disconnected.
+      refreshTaskListInBackground(queryClient);
+      if (typeof data.exportFailures === 'number' && data.exportFailures > 0) {
+        setError(t('googleCalendar.errors.partialExport'));
+        return;
+      }
+      if (data.status === 'continuing') {
+        setSuccessMsg(t('googleCalendar.syncContinuing'));
+        return;
+      }
+      if (data.status === 'throttled') {
+        setSuccessMsg(t('googleCalendar.syncRecent'));
+        return;
       }
       const count = (...keys: string[]) =>
         keys.reduce((sum, key) => sum + (typeof data[key] === 'number' ? (data[key] as number) : 0), 0);
@@ -276,6 +317,7 @@ export function GoogleCalendarConnectPage() {
 
   const busy = disconnectLoading || syncLoading || connectLoading;
   const connected = status.connected && !status.needsReconnect;
+  const waitTime = syncWait && formatNumber(syncWait.seconds, { style: 'unit', unit: 'second', unitDisplay: 'long' });
 
   return (
     <div className={styles.subPageWrapper}>
@@ -283,7 +325,7 @@ export function GoogleCalendarConnectPage() {
       <div className={styles.subPageAppHeader}>
         <div className={styles.iconContainer}>
           <img
-            src="/icons/apps/google-calendar.svg"
+            src={googleCalendarIcon}
             alt={t('googleCalendar.title')}
             className={styles.appIcon}
             draggable={false}
@@ -297,6 +339,15 @@ export function GoogleCalendarConnectPage() {
       {/* Feedback */}
       {statusLoading && <p className={styles.pageSubtitle}>{t('common:status.loading')}</p>}
       {error && <p className={styles.feedbackError}>{error}</p>}
+      {syncWait && (
+        <p className={styles.helperText}>
+          {syncWait.reason === 'quota'
+            ? t('googleCalendar.syncQuota', { wait: waitTime })
+            : syncWait.reason === 'retry'
+              ? t('googleCalendar.syncRetry', { wait: waitTime })
+              : t('googleCalendar.syncCooldown', { wait: waitTime })}
+        </p>
+      )}
       {successMsg && <p className={styles.feedbackSuccess}>{successMsg}</p>}
 
       {/* ── NOT AVAILABLE ON THIS SERVER ──────────────────────────── */}

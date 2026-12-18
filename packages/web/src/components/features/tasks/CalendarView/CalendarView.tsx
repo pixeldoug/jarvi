@@ -437,16 +437,8 @@ export function CalendarView({
     const currentDate = getTaskDateKey(task);
     if ((currentDate ?? undefined) === dueDate) return;
 
-    await onUpdateTask(task.id, {
-      title: task.title,
-      description: task.description,
-      priority: task.priority,
-      category: task.category,
-      completed: task.completed,
-      // '' clears the date (undefined would keep it); no time without a date
-      dueDate: dueDate ?? '',
-      time: dueDate ? task.time : '',
-    }, false);
+    // Moving a task keeps its current time. Removing the date clears both.
+    await onUpdateTask(task.id, dueDate ? { dueDate } : { dueDate: '', time: '' }, false);
   };
 
   const getDraggedTaskId = (event: DragEvent) =>
@@ -640,20 +632,20 @@ export function CalendarView({
               );
             };
             return (
-              <div
-                className={`${styles.bottomGrid} ${dropTargetKey === 'undated' ? styles.dropTarget : ''}`}
-                onDragEnter={() => setDropTargetKey('undated')}
-                onDragOver={(event) => {
-                  event.preventDefault();
-                  event.dataTransfer.dropEffect = 'move';
-                  setDropTargetKey('undated');
-                }}
-                onDragLeave={() => setDropTargetKey(null)}
-                onDrop={(event) => void handleDropOnUndated(event)}
-              >
+              <div className={styles.bottomGrid}>
                 {renderWeekDayColumn(weekDays[5], bottomSlots)}
                 {renderWeekDayColumn(weekDays[6], bottomSlots)}
-                <div className={styles.somedaySection}>
+                <div
+                  className={`${styles.somedaySection} ${dropTargetKey === 'undated' ? styles.dropTarget : ''}`}
+                  onDragEnter={() => setDropTargetKey('undated')}
+                  onDragOver={(event) => {
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = 'move';
+                    setDropTargetKey('undated');
+                  }}
+                  onDragLeave={() => setDropTargetKey(null)}
+                  onDrop={(event) => void handleDropOnUndated(event)}
+                >
                   <div className={styles.weekDayHeader}>
                     <span className={styles.weekDayNumber}>{t('common:time.noDate')}</span>
                   </div>

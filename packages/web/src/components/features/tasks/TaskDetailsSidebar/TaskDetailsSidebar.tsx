@@ -5,7 +5,7 @@
  * Following JarviDS design system from Figma
  */
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Calendar, ClockCounterClockwise, Hash, Fire, Sparkle, Bell, Repeat, Trash } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
 import type { RecurrenceType, TaskReminderDraft } from '@jarvi/shared';
@@ -59,7 +59,12 @@ export interface TaskDetailsSidebarProps {
   showNavigation?: boolean;
 }
 
-export function TaskDetailsSidebar({
+export function TaskDetailsSidebar(props: TaskDetailsSidebarProps) {
+  // Keep drafts across refreshes of this task, never across task switches.
+  return <TaskDetails key={props.task?.id} {...props} />;
+}
+
+function TaskDetails({
   isOpen,
   task,
   onClose,
@@ -83,15 +88,13 @@ export function TaskDetailsSidebar({
   const mergedTaskCategories = useMergedTaskCategories();
   const { remindersByTaskId, fetchReminders, replaceReminders } = useTasks();
   const reminders = task ? (remindersByTaskId[task.id] ?? []) : [];
-  const [title, setTitle] = useState('');
   const [isEditingTitle, setIsEditingTitle] = useState(false);
-  const [titleDraft, setTitleDraft] = useState('');
-  const [description, setDescription] = useState('');
-  const descriptionRef = useRef(description);
-  descriptionRef.current = description;
+  const [editedTitle, setEditedTitle] = useState<string | null>(null);
+  const titleDraft = editedTitle ?? task?.title ?? '';
+  const [descriptionDraft, setDescriptionDraft] = useState<string | null>(null);
+  const description = descriptionDraft ?? task?.description ?? '';
+  const pendingDescription = useRef<{ id: string; value: string; saving: boolean } | null>(null);
   const descSaveTimerRef = useRef<number | null>(null);
-  const handleDescriptionSaveRef = useRef<(() => Promise<void>) | null>(null);
-  const prevTaskRef = useRef<typeof task>(null);
   const onUpdateTaskRef = useRef(onUpdateTask);
   onUpdateTaskRef.current = onUpdateTask;
   // "Versões anteriores": what the description said before each AI change.
@@ -102,10 +105,8 @@ export function TaskDetailsSidebar({
     (taskId, restoredDescription) => void onUpdateTaskRef.current(taskId, { description: restoredDescription }),
   );
   const [showVersions, setShowVersions] = useState(false);
-  // Legacy id-only ref kept for logging instrumentation
-  const prevTaskIdRef = useRef<string | null>(null);
-  const [selectedDate, setSelectedDate] = useState<Date | null>(null);
-  const [selectedTime, setSelectedTime] = useState<string>('');
+  const selectedDate = useMemo(() => parseDateString(task?.due_date), [task?.due_date]);
+  const selectedTime = task?.time ?? '';
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showPriorityPicker, setShowPriorityPicker] = useState(false);
   const [showCategoryPicker, setShowCategoryPicker] = useState(false);
@@ -125,57 +126,29 @@ export function TaskDetailsSidebar({
 
   useScrollFade(pageRef);
 
-  // Update local state when task changes
-  useEffect(() => {
-    if (!task) return;
-
-    const isFirstLoad = prevTaskRef.current === null;
-    const idChanged = !isFirstLoad && prevTaskRef.current!.id !== task.id;
-
-    // When the cache updates (e.g. API response arrives after optimistic update or a
-    // background refresh) and the user is NOT actively editing, sync local description.
-    if (!isFirstLoad && !idChanged && (task.description ?? '') !== descriptionRef.current && descSaveTimerRef.current === null) {
-      setDescription(task.description || '');
+  // Save only text that was actually typed. A refresh can change every other
+  // field while the editor is focused or the debounce is still pending.
+  const handleDescriptionSave = useCallback(async () => {
+    const draft = pendingDescription.current;
+    if (!draft || draft.saving) return;
+    draft.saving = true;
+    if (descSaveTimerRef.current !== null) {
+      window.clearTimeout(descSaveTimerRef.current);
+      descSaveTimerRef.current = null;
     }
-
-    if (isFirstLoad || idChanged) {
-      // Always cancel any stale pending timer when initializing or switching tasks.
-      // A stale timer could fire with old content (e.g. from HMR, Strict Mode re-runs,
-      // or a previous task's debounce that hadn't fired yet) and overwrite the new task's data.
-      if (descSaveTimerRef.current !== null) {
-        window.clearTimeout(descSaveTimerRef.current);
-        descSaveTimerRef.current = null;
+    try {
+      await onUpdateTaskRef.current(draft.id, { description: draft.value });
+      if (pendingDescription.current === draft) {
+        pendingDescription.current = null;
+        setDescriptionDraft(null);
       }
+    } catch (error) {
+      console.error('Failed to update task description:', error);
+      draft.saving = false;
+    }
+  }, []);
 
-      if (idChanged) {
-        // Switching to a different task: save any pending unsaved content for the previous task.
-        const prev = prevTaskRef.current!;
-        const unsaved = descriptionRef.current;
-        if (unsaved !== (prev.description ?? '')) {
-          void onUpdateTaskRef.current(prev.id, {
-            title: prev.title,
-            description: unsaved,
-            priority: prev.priority,
-            category: prev.category,
-            completed: prev.completed,
-            dueDate: prev.due_date,
-            time: prev.time,
-          });
-        }
-      }
-      // Reset description state for the new task (first load or task switch).
-      setDescription(task.description || '');
-    }
-    // Always update the other fields (title, date, time, titleDraft).
-    setTitle(task.title || '');
-    setSelectedDate(parseDateString(task.due_date));
-    setSelectedTime(task.time || '');
-    if (!isEditingTitle) {
-      setTitleDraft(task.title || '');
-    }
-    prevTaskRef.current = task;
-    prevTaskIdRef.current = task.id;
-  }, [task, isEditingTitle]);
+  useEffect(() => () => { void handleDescriptionSave(); }, [handleDescriptionSave]);
 
   useEffect(() => {
     if (!task?.id || !isOpen) return;
@@ -232,7 +205,7 @@ export function TaskDetailsSidebar({
   useEffect(() => {
     const frame = requestAnimationFrame(() => updateTitleLayout());
     return () => cancelAnimationFrame(frame);
-  }, [title, task?.title, updateTitleLayout]);
+  }, [task?.title, updateTitleLayout]);
 
   useEffect(() => {
     const el = titleRef.current;
@@ -243,17 +216,14 @@ export function TaskDetailsSidebar({
     return () => observer.disconnect();
   }, [isEditingTitle, task?.id, updateTitleLayout]);
 
-  const handleDescriptionChange = useCallback((json: string) => {
-    setDescription(json);
-    // Debounced save — fires 1.5s after the last content change.
-    // Using a ref to always call the latest version of handleDescriptionSave
-    // so the closure captures the current description value.
+  const handleDescriptionChange = useCallback((value: string) => {
+    if (!task) return;
+    const draft = value === (task.description ?? '') ? null : { id: task.id, value, saving: false };
+    pendingDescription.current = draft;
+    setDescriptionDraft(draft?.value ?? null);
     if (descSaveTimerRef.current !== null) window.clearTimeout(descSaveTimerRef.current);
-    descSaveTimerRef.current = window.setTimeout(() => {
-      descSaveTimerRef.current = null;
-      void handleDescriptionSaveRef.current?.();
-    }, 1500);
-  }, []);
+    descSaveTimerRef.current = draft ? window.setTimeout(handleDescriptionSave, 1500) : null;
+  }, [task, handleDescriptionSave]);
 
   // Focus title input when editing
   useEffect(() => {
@@ -277,7 +247,7 @@ export function TaskDetailsSidebar({
           e.preventDefault();
           skipTitleBlurSaveRef.current = true;
           setIsEditingTitle(false);
-          setTitleDraft(title || task?.title || '');
+          setEditedTitle(null);
           return;
         }
         if (variant === 'expanded' && !showCloseButton) return;
@@ -287,48 +257,26 @@ export function TaskDetailsSidebar({
 
     document.addEventListener('keydown', handleEscape);
     return () => document.removeEventListener('keydown', handleEscape);
-  }, [isOpen, onClose, isEditingTitle, title, task, variant, showCloseButton, showVersions]);
+  }, [isOpen, onClose, isEditingTitle, variant, showCloseButton, showVersions]);
 
   const handleTitleClick = () => {
+    skipTitleBlurSaveRef.current = false;
     setIsEditingTitle(true);
-    setTitleDraft(title || task?.title || '');
   };
 
   const handleTitleCancel = () => {
     setIsEditingTitle(false);
-    setTitleDraft(title || task?.title || '');
+    setEditedTitle(null);
   };
 
   const handleTitleSave = async () => {
-    if (!task) return;
-
-    const trimmedTitle = titleDraft.trim();
-    if (!trimmedTitle) {
-      handleTitleCancel();
-      return;
-    }
-
-    const prevTitle = title;
-    // Optimistic update so other updates don't overwrite the new title
-    setTitle(trimmedTitle);
-    setIsEditingTitle(false);
-    setTitleDraft(trimmedTitle);
-
+    const title = editedTitle?.trim();
+    handleTitleCancel();
+    if (!task || !title || title === task.title) return;
     try {
-      await onUpdateTask(task.id, {
-        title: trimmedTitle,
-        description: task.description,
-        priority: task.priority,
-        category: task.category,
-        completed: task.completed,
-        dueDate: task.due_date,
-        time: task.time,
-      });
+      await onUpdateTask(task.id, { title });
     } catch (error) {
       console.error('Failed to update task title:', error);
-      setTitle(prevTitle);
-      setTitleDraft(prevTitle);
-      setIsEditingTitle(true);
     }
   };
 
@@ -355,63 +303,18 @@ export function TaskDetailsSidebar({
     }
   };
 
-  const handleDescriptionSave = useCallback(async () => {
-    if (!task) return;
-    // Skip save if description unchanged from what's in the backend — prevents
-    // spurious saves when the editor blurs before onChange has fired (e.g. file picker).
-    if (description === (task.description ?? '')) return;
-    // Cancel any pending debounced save to avoid a double-save.
-    if (descSaveTimerRef.current !== null) {
-      window.clearTimeout(descSaveTimerRef.current);
-      descSaveTimerRef.current = null;
-    }
-    try {
-      await onUpdateTask(task.id, {
-        title: title || task.title,
-        description,
-        priority: task.priority,
-        category: task.category,
-        completed: task.completed,
-        dueDate: task.due_date,
-        time: task.time,
-      });
-    } catch (error) {
-      console.error('Failed to update task description:', error);
-    }
-  }, [task, title, description, onUpdateTask]);
-
-  // Keep ref in sync so the debounced timer always calls the latest closure.
-  handleDescriptionSaveRef.current = handleDescriptionSave;
-
   // Handle completion toggle
   const handleToggleCompletionClick = async () => {
     if (!task) return;
     await onToggleCompletion(task.id);
   };
 
-  // Handle date clear
   const handleDateClear = async () => {
     if (!task) return;
-    
-    // Optimistic update
-    setSelectedDate(null);
-    setSelectedTime('');
-    
     try {
-      await onUpdateTask(task.id, {
-        title: title || task.title,
-        description: task.description,
-        priority: task.priority,
-        category: task.category,
-        completed: task.completed,
-        dueDate: '',
-        time: '',
-      });
+      await onUpdateTask(task.id, { dueDate: '', time: '' });
     } catch (error) {
       console.error('Failed to clear task date:', error);
-      // Rollback on error
-      setSelectedDate(parseDateString(task.due_date));
-      setSelectedTime(task.time || '');
     }
   };
 
@@ -428,61 +331,22 @@ export function TaskDetailsSidebar({
     }
   };
 
-  // Handle date selection from date picker
   const handleDateSelect = async (date: Date | null) => {
     if (!task) return;
-    
-    // Store previous values for rollback
-    const prevDate = selectedDate;
-    const prevTime = selectedTime;
-    
-    // Optimistic update
-    setSelectedDate(date);
-    if (!date) {
-      setSelectedTime('');
-    }
-    
+    if (!date) return handleDateClear();
     try {
-      await onUpdateTask(task.id, {
-        title: title || task.title,
-        description: task.description,
-        priority: task.priority,
-        category: task.category,
-        completed: task.completed,
-        dueDate: date ? date.toISOString().split('T')[0] : '',
-        time: date ? selectedTime : '',
-      });
+      await onUpdateTask(task.id, { dueDate: date.toISOString().split('T')[0] });
     } catch (error) {
       console.error('Failed to update task date:', error);
-      // Rollback on error
-      setSelectedDate(prevDate);
-      setSelectedTime(prevTime);
     }
   };
 
-  // Handle time selection from TaskDatePicker integrated time picker
   const handleTimeSelect = async (time: string | null) => {
     if (!task) return;
-    
-    const prevTime = selectedTime;
-    
-    // Optimistic update
-    setSelectedTime(time || '');
-    
     try {
-      await onUpdateTask(task.id, {
-        title: title || task.title,
-        description: task.description,
-        priority: task.priority,
-        category: task.category,
-        completed: task.completed,
-        dueDate: selectedDate ? selectedDate.toISOString().split('T')[0] : task.due_date,
-        time: time ?? '',
-      });
+      await onUpdateTask(task.id, { time: time ?? '' });
     } catch (error) {
       console.error('Failed to update task time:', error);
-      // Rollback on error
-      setSelectedTime(prevTime);
     }
   };
 
@@ -505,17 +369,9 @@ export function TaskDetailsSidebar({
   // Handle priority selection
   const handlePrioritySelect = async (priority: Priority) => {
     if (!task) return;
-    
+
     try {
-      await onUpdateTask(task.id, {
-        title: title || task.title,
-        description: task.description,
-        priority: priority,
-        category: task.category,
-        completed: task.completed,
-        dueDate: task.due_date,
-        time: task.time,
-      });
+      await onUpdateTask(task.id, { priority });
     } catch (error) {
       console.error('Failed to update task priority:', error);
     }
@@ -524,17 +380,9 @@ export function TaskDetailsSidebar({
   // Handle priority clear (remove priority)
   const handlePriorityClear = async () => {
     if (!task) return;
-    
+
     try {
-      await onUpdateTask(task.id, {
-        title: title || task.title,
-        description: task.description,
-        priority: null,
-        category: task.category,
-        completed: task.completed,
-        dueDate: task.due_date,
-        time: task.time,
-      });
+      await onUpdateTask(task.id, { priority: null });
     } catch (error) {
       console.error('Failed to clear task priority:', error);
     }
@@ -543,17 +391,9 @@ export function TaskDetailsSidebar({
   // Handle category selection
   const handleCategorySelect = async (cat: Category) => {
     if (!task) return;
-    
+
     try {
-      await onUpdateTask(task.id, {
-        title: title || task.title,
-        description: task.description,
-        priority: task.priority,
-        category: cat.name,
-        completed: task.completed,
-        dueDate: task.due_date,
-        time: task.time,
-      });
+      await onUpdateTask(task.id, { category: cat.name });
     } catch (error) {
       console.error('Failed to update task category:', error);
     }
@@ -563,18 +403,10 @@ export function TaskDetailsSidebar({
   const handleCreateCategory = async (name: string) => {
     try {
       const newCategory = await createCategory({ name: name.trim() });
-      
+
       // Also update the task with this new category
       if (task) {
-        await onUpdateTask(task.id, {
-          title: title || task.title,
-          description: task.description,
-          priority: task.priority,
-          category: newCategory.name,
-          completed: task.completed,
-          dueDate: task.due_date,
-          time: task.time,
-        });
+        await onUpdateTask(task.id, { category: newCategory.name });
       }
     } catch (error: any) {
       console.error('Failed to create category:', error);
@@ -584,17 +416,9 @@ export function TaskDetailsSidebar({
   // Handle category clear
   const handleCategoryClear = async () => {
     if (!task) return;
-    
+
     try {
-      await onUpdateTask(task.id, {
-        title: title || task.title,
-        description: task.description,
-        priority: task.priority,
-        category: null,
-        completed: task.completed,
-        dueDate: task.due_date,
-        time: task.time,
-      });
+      await onUpdateTask(task.id, { category: null });
     } catch (error) {
       console.error('Failed to clear task category:', error);
     }
@@ -619,18 +443,9 @@ export function TaskDetailsSidebar({
     const needsDefaultDate = next.recurrenceType !== 'none' && !selectedDate;
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const nextDate = needsDefaultDate ? today : selectedDate;
-    if (needsDefaultDate) setSelectedDate(nextDate);
-
     try {
       await onUpdateTask(task.id, {
-        title: title || task.title,
-        description: task.description,
-        priority: task.priority,
-        category: task.category,
-        completed: task.completed,
-        dueDate: nextDate ? nextDate.toISOString().split('T')[0] : task.due_date,
-        time: selectedTime || task.time,
+        ...(needsDefaultDate && { dueDate: today.toISOString().split('T')[0] }),
         recurrence_type: next.recurrenceType,
         recurrence_config: next.recurrenceConfig ? JSON.stringify(next.recurrenceConfig) : null,
         recurrence_until:
@@ -638,7 +453,6 @@ export function TaskDetailsSidebar({
       });
     } catch (error) {
       console.error('Failed to update task frequency:', error);
-      if (needsDefaultDate) setSelectedDate(null);
     }
   };
 
@@ -648,13 +462,6 @@ export function TaskDetailsSidebar({
 
     try {
       await onUpdateTask(task.id, {
-        title: title || task.title,
-        description: task.description,
-        priority: task.priority,
-        category: task.category,
-        completed: task.completed,
-        dueDate: task.due_date,
-        time: task.time,
         recurrence_type: 'none',
         recurrence_config: null,
         recurrence_until: null,
@@ -899,7 +706,7 @@ export function TaskDetailsSidebar({
               value={titleDraft}
               aria-label={t('sidebar.titleLabel')}
               onFocus={() => setIsEditingTitle(true)}
-              onChange={(e) => setTitleDraft(e.target.value.replace(/[\r\n]+/g, ' '))}
+              onChange={(e) => setEditedTitle(e.target.value.replace(/[\r\n]+/g, ' '))}
               onBlur={handleTitleBlur}
               onKeyDown={handleTitleKeyDown}
             />
@@ -971,7 +778,7 @@ export function TaskDetailsSidebar({
               ref={titleInputRef}
               className={styles.titleInput}
               value={titleDraft}
-              onChange={(e) => setTitleDraft(e.target.value)}
+              onChange={(e) => setEditedTitle(e.target.value)}
               onBlur={handleTitleBlur}
               onKeyDown={handleTitleKeyDown}
               aria-label={t('sidebar.titleLabel')}
@@ -990,7 +797,7 @@ export function TaskDetailsSidebar({
               tabIndex={0}
               aria-label={t('sidebar.editTitle')}
             >
-              <h2 ref={titleRef} className={styles.title}>{title || task.title}</h2>
+              <h2 ref={titleRef} className={styles.title}>{task.title}</h2>
             </div>
           )}
         </div>

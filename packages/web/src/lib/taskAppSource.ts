@@ -3,7 +3,7 @@ import type { IconProps } from '@phosphor-icons/react';
 import { NoteIcon } from '../components/ui/icons';
 import whatsappIcon from '../assets/icons/whatsapp.svg';
 import gmailIcon from '../assets/icons/gmail.svg';
-import googleCalendarIcon from '../assets/icons/google-calendar.svg';
+import googleCalendarIcon from '../assets/icons/google-calendar.png';
 import { Task } from '../contexts/TaskContext';
 import { i18n } from '../i18n';
 

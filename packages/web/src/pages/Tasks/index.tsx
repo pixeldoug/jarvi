@@ -15,6 +15,7 @@ import { ArrowsInLineVertical, ArrowsOutLineVertical, FunnelSimple, Checks, Kanb
 import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTasks, Task } from '../../contexts/TaskContext';
+import { insertTaskIfMissing } from '../../contexts/taskRealtime';
 import type { ToolCallData, ChatAttachment, ChatMessageData } from '../../hooks/useChatStream';
 import { consumeOnboardingChatSeed, buildOnboardingChatMessages } from '../../lib/onboardingChatSeed';
 import {
@@ -68,54 +69,8 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { useDroppable } from '@dnd-kit/core';
+import { daysSinceWeekStart, getCurrentWeekUpcomingBounds, getNextWeekBounds, taskDateGroup } from '../../lib/taskDateGroup';
 import styles from './Tasks.module.css';
-
-/**
- * Weeks start on the locale's first weekday (`getWeekStartsOn`: Monday in
- * pt-BR, Sunday in en-US). `weekStartsOn` is 0 = Sunday … 6 = Saturday.
- */
-function daysSinceWeekStart(date: Date, weekStartsOn: number): number {
-  return (date.getDay() - weekStartsOn + 7) % 7;
-}
-
-/**
- * Calcula os limites da próxima semana do calendário.
- * "Semana que vem" = o próximo início de semana (segunda-feira em pt-BR)
- * até o fim dessa semana (inclusive).
- * Retorna strings no formato YYYY-MM-DD para comparação.
- */
-function getNextWeekBounds(today: Date, weekStartsOn: number): { start: string; end: string } {
-  // Se hoje é o primeiro dia da semana, o próximo início é em 7 dias
-  const daysUntilNextWeekStart = 7 - daysSinceWeekStart(today, weekStartsOn);
-
-  const nextWeekStart = new Date(today);
-  nextWeekStart.setDate(today.getDate() + daysUntilNextWeekStart);
-
-  // O início da semana seguinte, para comparação exclusiva (< endStr)
-  const weekStartAfterNextWeek = new Date(nextWeekStart);
-  weekStartAfterNextWeek.setDate(nextWeekStart.getDate() + 7);
-
-  return {
-    start: nextWeekStart.toISOString().split('T')[0],
-    end: weekStartAfterNextWeek.toISOString().split('T')[0],
-  };
-}
-
-/**
- * Calcula o intervalo de "esta semana" para tarefas futuras:
- * do dia depois de amanhã até antes do próximo início de semana.
- */
-function getCurrentWeekUpcomingBounds(today: Date, weekStartsOn: number): { start: string; end: string } {
-  const dayAfterTomorrow = new Date(today);
-  dayAfterTomorrow.setDate(today.getDate() + 2);
-
-  const { start: nextWeekStartStr } = getNextWeekBounds(today, weekStartsOn);
-
-  return {
-    start: dayAfterTomorrow.toISOString().split('T')[0],
-    end: nextWeekStartStr,
-  };
-}
 
 /**
  * Retorna o intervalo da semana atual (7 dias a partir do início da semana),
@@ -438,7 +393,7 @@ export function Tasks() {
    */
   const [droppedGroupOrder, setDroppedGroupOrder] = useState<{ groupKey: GroupKey; ids: string[] } | null>(null);
   const [movingTask, setMovingTask] = useState<{ taskId: string; fromSection: string; toSection: string } | null>(null);
-  const [selectedTask, setSelectedTask] = useState<Task | null>(null);
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [selectedPendingTask, setSelectedPendingTask] = useState<PendingTask | null>(null);
   const [expandedFromList, setExpandedFromList] = useState(false);
   /** Keeps task details in the center column after closing task-mode chat (split view). */
@@ -461,11 +416,28 @@ export function Tasks() {
   const [calendarAnchorDate, setCalendarAnchorDate] = useState(() => getLocalDateKey(new Date()));
   const [isCalendarInboxOpen, setIsCalendarInboxOpen] = useState(false);
 
+  const queryClient = useQueryClient();
+  const isFetchingTasks = useIsFetching({ queryKey: ['tasks'] }) > 0;
+  const {
+    tasks,
+    isLoading,
+    error,
+    createTask,
+    toggleTaskCompletion,
+    updateTask,
+    deleteTask,
+    undoDeleteTask,
+    setTasksOrder,
+  } = useTasks();
+
+  // Both detail views follow the same row as the list after a calendar push.
+  const selectedTask = selectedTaskId ? tasks.find(task => task.id === selectedTaskId) ?? null : null;
   const showTaskInCenter =
     !!selectedTask &&
     (taskPinnedInCenter || expandedFromList || (isChatOpen && chatMode === 'task'));
+  const showChat = isChatOpen && (chatMode === 'general' || !!selectedTask);
   const hasRightPanelContent =
-    isChatOpen || !!selectedPendingTask || (!!selectedTask && !showTaskInCenter);
+    showChat || !!selectedPendingTask || (!!selectedTask && !showTaskInCenter);
 
   const isNarrowViewport = useMediaQuery('(max-width: 1440px)');
   const isCompactHeader =
@@ -474,21 +446,6 @@ export function Tasks() {
   // Mobile-only: chat overlay opens on top of the task-details bottom sheet
   const [isMobileChatOverlayOpen, setIsMobileChatOverlayOpen] = useState(false);
   const openSettingsRef = useRef<((page: SettingsPage) => void) | null>(null);
-
-
-  const queryClient = useQueryClient();
-  const isFetchingTasks = useIsFetching({ queryKey: ['tasks'] }) > 0;
-  const {
-    tasks,
-    isLoading, 
-    error, 
-    createTask,
-    toggleTaskCompletion, 
-    updateTask,
-    deleteTask,
-    undoDeleteTask,
-    setTasksOrder,
-  } = useTasks();
 
   const mergedTaskCategories = useMergedTaskCategories();
   const {
@@ -500,19 +457,6 @@ export function Tasks() {
     update: updatePendingTask,
   } = usePendingTasks();
 
-  useEffect(() => {
-    // Keep selectedTask completion in sync with global tasks state
-    if (!selectedTask) return;
-    const taskInState = tasks.find(t => t.id === selectedTask.id);
-    if (!taskInState) return;
-    if (taskInState.completed !== selectedTask.completed) {
-      setSelectedTask(prev => {
-        if (!prev || prev.id !== selectedTask.id) return prev;
-        return { ...prev, completed: taskInState.completed };
-      });
-    }
-  }, [tasks, selectedTask]);
-
   // DnD sensors
   const sensors = useSensors(
     useSensor(TaskRowPointerSensor, TASK_ROW_POINTER_OPTIONS),
@@ -521,28 +465,10 @@ export function Tasks() {
     })
   );
 
-  const handleUpdateTask = async (taskId: string, taskData: any) => {
-    await updateTask(taskId, taskData, false);
-    // Update selectedTask if it's the one being updated
-    if (selectedTask?.id === taskId) {
-      setSelectedTask(prev => {
-        if (!prev) return null;
-        return {
-          ...prev,
-          title: taskData.title ?? prev.title,
-          description: taskData.description ?? prev.description,
-          priority: taskData.priority !== undefined ? taskData.priority : prev.priority,
-          category: taskData.category !== undefined ? taskData.category : prev.category,
-          completed: taskData.completed ?? prev.completed,
-          due_date: taskData.dueDate !== undefined ? taskData.dueDate : prev.due_date,
-          time: taskData.time !== undefined ? taskData.time : prev.time,
-          recurrence_type: taskData.recurrence_type !== undefined ? taskData.recurrence_type : prev.recurrence_type,
-          recurrence_config: taskData.recurrence_config !== undefined ? taskData.recurrence_config : prev.recurrence_config,
-          recurrence_until: taskData.recurrence_until !== undefined ? taskData.recurrence_until : prev.recurrence_until,
-        };
-      });
-    }
-  };
+  const handleUpdateTask = useCallback(
+    (taskId: string, data: Parameters<typeof updateTask>[1]) => updateTask(taskId, data, false),
+    [updateTask],
+  );
 
   const handleDeleteTask = async (taskId: string) => {
     try {
@@ -551,7 +477,7 @@ export function Tasks() {
       if (deletedTask) {
         // Close TaskDetailsSidebar if the deleted task is currently open
         if (selectedTask?.id === taskId) {
-          setSelectedTask(null);
+          setSelectedTaskId(null);
         }
         
         // Store reference to deleted task for use in callbacks
@@ -573,7 +499,7 @@ export function Tasks() {
                     action: {
                       label: t('page.toast.view'),
                       onClick: () => {
-                        setSelectedTask(restoredTask);
+                        setSelectedTaskId(restoredTask.id);
                       },
                     },
                   });
@@ -609,15 +535,11 @@ export function Tasks() {
       // The peek toolbar's "Página inteira": tasks open as a full page
       setExpandedFromList(true);
     }
-    setSelectedTask(task);
+    setSelectedTaskId(task.id);
     setSelectedPendingTask(null);
   };
 
   const handleToggleCompletion = async (taskId: string) => {
-    if (selectedTask?.id === taskId) {
-      setSelectedTask(prev => (prev ? { ...prev, completed: !prev.completed } : prev));
-    }
-
     const nextOccurrence = await toggleTaskCompletion(taskId);
     if (!nextOccurrence) return;
 
@@ -637,7 +559,7 @@ export function Tasks() {
   };
 
   const handleDialogClose = () => {
-    setSelectedTask(null);
+    setSelectedTaskId(null);
     setSelectedPendingTask(null);
     setExpandedFromList(false);
     setTaskPinnedInCenter(false);
@@ -647,7 +569,7 @@ export function Tasks() {
   const handlePendingTaskClick = (task: PendingTask) => {
     if (isChatOpen) dismissChatForTaskPanel();
     setSelectedPendingTask((prev) => (prev?.id === task.id ? null : task));
-    setSelectedTask(null);
+    setSelectedTaskId(null);
   };
 
   const handlePendingTaskSidebarClose = () => {
@@ -655,13 +577,23 @@ export function Tasks() {
   };
 
   const handleTaskDetailsCenterClose = useCallback(() => {
-    setSelectedTask(null);
+    setSelectedTaskId(null);
     setExpandedFromList(false);
     setTaskPinnedInCenter(false);
+    setIsMobileChatOverlayOpen(false);
     if (chatMode === 'task') {
       setIsChatOpen(false);
     }
   }, [chatMode]);
+
+  // A remote cancellation removes the selected row without a local close
+  // action. Clear its panels, but leave an independent general chat open.
+  useEffect(() => {
+    if (isLoading || selectedTask) return;
+    if (selectedTaskId || isMobileChatOverlayOpen || (isChatOpen && chatMode === 'task')) {
+      handleTaskDetailsCenterClose();
+    }
+  }, [isLoading, selectedTask, selectedTaskId, isMobileChatOverlayOpen, isChatOpen, chatMode, handleTaskDetailsCenterClose]);
 
   // Expanding a task's details to full screen (and back) morphs the card
   // between the right panel and the main card instead of sliding one out and
@@ -747,7 +679,7 @@ export function Tasks() {
   // Row right-click menu → "Perguntar pra Jarvi": the task-mode chat about
   // that task, as from its details (a fresh panel for the new task).
   const handleAskJarviAboutTask = useCallback((task: Task) => {
-    setSelectedTask(task);
+    setSelectedTaskId(task.id);
     setSelectedPendingTask(null);
     setChatKey((k) => k + 1);
     handleOpenChatFromTask();
@@ -837,7 +769,7 @@ export function Tasks() {
 
   const handleOpenOverdueRecap = () => {
     // The task panel listens for Escape too; it would close under the Recap.
-    setSelectedTask(null);
+    setSelectedTaskId(null);
     setSelectedPendingTask(null);
     setExpandedFromList(false);
     setTaskPinnedInCenter(false);
@@ -884,7 +816,7 @@ export function Tasks() {
       setExpandedFromList(false);
       setTaskPinnedInCenter(true);
     }
-    setSelectedTask(task);
+    setSelectedTaskId(task.id);
     setSelectedPendingTask(null);
   }, [tasks, chatMode, dismissChatForTaskPanel]);
 
@@ -937,7 +869,7 @@ export function Tasks() {
             created_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
           };
-          queryClient.setQueryData<Task[]>(['tasks'], (old) => [...(old ?? []), newTask]);
+          queryClient.setQueryData<Task[]>(['tasks'], (old) => insertTaskIfMissing(old, newTask));
 
           // The task already exists on the backend (create_task inserted the
           // raw description); persist the structured doc + attachments over it.
@@ -983,19 +915,6 @@ export function Tasks() {
                 : t,
             ),
           );
-          setSelectedTask((prev) => {
-            if (!prev || prev.id !== updatedId) return prev;
-            return {
-              ...prev,
-              ...(patch.title !== undefined && { title: patch.title }),
-              ...(patch.description !== undefined && { description: patch.description }),
-              ...(patch.priority !== undefined && { priority: patch.priority }),
-              ...(patch.category !== undefined && { category: patch.category }),
-              ...(patch.due_date !== undefined && { due_date: patch.due_date }),
-              ...(patch.time !== undefined && { time: patch.time }),
-              ...(patch.completed !== undefined && { completed: patch.completed }),
-            };
-          });
           if (attachmentsForUpdate.length > 0 && description) {
             void updateTask(updatedId, { description }, false).catch((err) =>
               console.error('Failed to persist AI task attachments after update:', err),
@@ -1252,17 +1171,7 @@ export function Tasks() {
 
   // Categorization based on due dates (following Figma structure)
   const categorizedTasks = useMemo(() => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const todayStr = today.toISOString().split('T')[0];
-    
-    const tomorrow = new Date(today);
-    tomorrow.setDate(today.getDate() + 1);
-    const tomorrowStr = tomorrow.toISOString().split('T')[0];
-
-    const { start: nextWeekStartStr, end: nextWeekEndStr } = getNextWeekBounds(today, weekStartsOn);
-    const { start: currentWeekStartStr, end: currentWeekEndStr } = getCurrentWeekUpcomingBounds(today, weekStartsOn);
-
+    const groupOf = taskDateGroup(new Date(), weekStartsOn);
     const categories = {
       vencidas: [] as Task[],
       hoje: [] as Task[],
@@ -1281,43 +1190,7 @@ export function Tasks() {
         return;
       }
 
-      // Check if task is completed and has today's date - keep it in "hoje" section
-      if (task.completed && task.due_date) {
-        const taskDateStr = task.due_date.split('T')[0];
-        if (taskDateStr === todayStr) {
-          // Keep completed tasks with today's date in "hoje" section
-          categories.hoje.push(task);
-          return;
-        }
-      }
-
-      // Separate other completed tasks
-      if (task.completed) {
-        categories.completadas.push(task);
-        return;
-      }
-
-      // Categorize incomplete tasks by due date
-      if (!task.due_date) {
-        categories.semData.push(task);
-        return;
-      }
-
-      const taskDateStr = task.due_date.split('T')[0];
-      
-      if (taskDateStr < todayStr) {
-        categories.vencidas.push(task);
-      } else if (taskDateStr === todayStr) {
-        categories.hoje.push(task);
-      } else if (taskDateStr === tomorrowStr) {
-        categories.amanha.push(task);
-      } else if (taskDateStr >= currentWeekStartStr && taskDateStr < currentWeekEndStr) {
-        categories.estaSemana.push(task);
-      } else if (taskDateStr >= nextWeekStartStr && taskDateStr < nextWeekEndStr) {
-        categories.proximaSemana.push(task);
-      } else if (taskDateStr >= nextWeekEndStr) {
-        categories.maisTarde.push(task);
-      }
+      categories[groupOf(task)].push(task);
     });
 
     // If a task is being moved, add it to the target section temporarily
@@ -1397,7 +1270,7 @@ export function Tasks() {
     const open = (task: Task | undefined) =>
       index >= 0 && task
         ? () => {
-            setSelectedTask(task);
+            setSelectedTaskId(task.id);
             setSelectedPendingTask(null);
           }
         : undefined;
@@ -1481,7 +1354,7 @@ export function Tasks() {
     }
     setSelectedList(listType);
     setSelectedCategoryName(null);
-    setSelectedTask(null);
+    setSelectedTaskId(null);
   };
 
   const handleCategorySelect = (categoryName: string) => {
@@ -1489,7 +1362,7 @@ export function Tasks() {
     if (isDeselecting) setOpenSections(ALL_SECTIONS_OPEN);
     setSelectedList('all');
     setSelectedCategoryName((prev) => (prev === categoryName ? null : categoryName));
-    setSelectedTask(null);
+    setSelectedTaskId(null);
   };
 
   const allSectionsExpanded = Object.entries(openSections)
@@ -1783,12 +1656,8 @@ export function Tasks() {
       // The task's new date at its place in the group, then the group's new
       // order, saved once that update is in (an earlier write can't land last)
       const dateSaved = updateTask(draggedTask.id, {
-        title: draggedTask.title,
-        description: draggedTask.description,
-        priority: draggedTask.priority,
-        category: draggedTask.category,
-        completed: draggedTask.completed,
         dueDate: newDueDate,
+        ...(newDueDate === '' && { time: '' }),
         sortOrder: orderedIds.indexOf(draggedTask.id),
       }, false);
       setTasksOrder(orderedIds, { after: dateSaved }).catch((error) =>
@@ -2010,16 +1879,14 @@ export function Tasks() {
     );
   }), [taskLayoutAnimationsEnabled]);
 
-  /** Snapshot kept through exit animation so the panel can slide out before unmounting. */
-  const [centerPanelTask, setCenterPanelTask] = useState<Task | null>(null);
-
+  // AnimatePresence keeps the exiting card. Only the layout lock needs to
+  // outlive the selection, never the task data.
+  const [centerPanelMounted, setCenterPanelMounted] = useState(false);
   useEffect(() => {
-    if (showTaskInCenter && selectedTask) {
-      setCenterPanelTask(selectedTask);
-    }
-  }, [showTaskInCenter, selectedTask]);
+    if (showTaskInCenter) setCenterPanelMounted(true);
+  }, [showTaskInCenter]);
 
-  const isCenterPanelActive = showTaskInCenter || centerPanelTask !== null;
+  const isCenterPanelActive = showTaskInCenter || centerPanelMounted;
 
   // Compute right sidebar content based on chat/task selection state.
   // Wrapped in AnimatePresence so swapping between task details and chat
@@ -2029,7 +1896,7 @@ export function Tasks() {
 
   const computedRightSidebar = hasRightPanelContent ? (
     <AnimatePresence mode="wait" initial={false}>
-      {isChatOpen ? (
+      {showChat ? (
         <motion.div
           key="chat-panel"
           style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column' }}
@@ -2139,9 +2006,9 @@ export function Tasks() {
       <AnimatePresence
         initial={false}
         custom={isDetailsMorphing}
-        onExitComplete={() => setCenterPanelTask(null)}
+        onExitComplete={() => setCenterPanelMounted(false)}
       >
-        {showTaskInCenter && centerPanelTask && (
+        {showTaskInCenter && selectedTask && (
           <motion.div
             key="task-details-center"
             ref={revealCenterCard}
@@ -2155,7 +2022,7 @@ export function Tasks() {
           >
             <TaskDetailsSidebar
               isOpen={true}
-              task={centerPanelTask}
+              task={selectedTask}
               onClose={handleTaskDetailsCenterClose}
               onUpdateTask={handleUpdateTask}
               onToggleCompletion={handleToggleCompletion}
@@ -2186,7 +2053,7 @@ export function Tasks() {
   // portal, and a swipe on a task would also drive the mobile drawer's swipe.
   const overdueRecapDialog = <OverdueRecapScreen session={overdueRecap.session} onClose={overdueRecap.close} />;
 
-  const mobileChatOverlay = (
+  const mobileChatOverlay = selectedTask && (
     <BottomSheet
       isOpen={isMobileChatOverlayOpen}
       onClose={handleCloseMobileChatOverlay}
@@ -2194,10 +2061,10 @@ export function Tasks() {
       flush
     >
       <AIChatPanel
-        key={`mobile-task-chat-${selectedTask?.id ?? 'none'}`}
+        key={`mobile-task-chat-${selectedTask.id}`}
         mode="task"
-        taskId={selectedTask?.id}
-        taskTitle={selectedTask?.title}
+        taskId={selectedTask.id}
+        taskTitle={selectedTask.title}
         onClose={handleCloseMobileChatOverlay}
         onTaskMutated={handleChatTaskMutated}
         onTaskCardClick={handleChatTaskCardClick}

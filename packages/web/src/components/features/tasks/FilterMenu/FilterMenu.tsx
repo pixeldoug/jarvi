@@ -37,7 +37,7 @@ import {
 } from '../../../../lib/taskFilters';
 import whatsappIcon from '../../../../assets/icons/whatsapp.svg';
 import gmailIcon from '../../../../assets/icons/gmail.svg';
-import googleCalendarIcon from '../../../../assets/icons/google-calendar.svg';
+import googleCalendarIcon from '../../../../assets/icons/google-calendar.png';
 import styles from './FilterMenu.module.css';
 
 // ============================================================================

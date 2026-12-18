@@ -809,14 +809,35 @@ const setReminderSchedule = async (
   }
 };
 
-export async function rescheduleRemindersForTask(taskId: string): Promise<void> {
-  const task = await fetchTaskById(taskId);
+// A task changed in a transaction must be read and rescheduled on that
+// same connection. The caller supplies the timezone used for the change.
+interface ReminderTransaction {
+  timezone: string;
+  db: {
+    one<T>(sql: string, params: unknown[]): Promise<T | null>;
+    many<T>(sql: string, params: unknown[]): Promise<T[]>;
+    exec(sql: string, params: unknown[]): Promise<number>;
+  };
+}
+
+export async function rescheduleRemindersForTask(taskId: string, tx?: ReminderTransaction): Promise<void> {
+  const task = tx
+    ? await tx.db.one<ReminderTaskRow>(
+        // Keep the calendar day as text even when pg parses timestamps as Date.
+        'SELECT id, user_id, title, CAST(due_date AS TEXT) AS due_date, time, completed FROM tasks WHERE id = $1', [taskId],
+      )
+    : await fetchTaskById(taskId);
   if (!task) return;
 
-  const timezone = await getUserTimezone(task.user_id);
+  const timezone = tx?.timezone ?? await getUserTimezone(task.user_id);
 
   let rows: ReminderRow[] = [];
-  if (isPostgreSQL()) {
+  if (tx) {
+    rows = await tx.db.many<ReminderRow>(
+      `SELECT * FROM task_reminders WHERE task_id = $1 AND user_id = $2 AND status IN ('pending', 'scheduled')`,
+      [taskId, task.user_id],
+    );
+  } else if (isPostgreSQL()) {
     const result = await getPool().query<ReminderRow>(
       `SELECT * FROM task_reminders
        WHERE task_id = $1 AND status IN ('pending', 'scheduled')`,
@@ -842,7 +863,15 @@ export async function rescheduleRemindersForTask(taskId: string): Promise<void> 
         ? 'scheduled'
         : 'pending';
 
-    await setReminderSchedule(row.id, triggerAt, status);
+    if (tx) {
+      await tx.db.exec(
+        `UPDATE task_reminders SET trigger_at = $1, status = $2, updated_at = $3
+         WHERE id = $4 AND task_id = $5 AND status IN ('pending', 'scheduled')`,
+        [triggerAt, status, new Date().toISOString(), row.id, taskId],
+      );
+    } else {
+      await setReminderSchedule(row.id, triggerAt, status);
+    }
   }
 }
 

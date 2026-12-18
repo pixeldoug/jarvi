@@ -15,10 +15,10 @@ const chats = ['chat1', 'chat2', 'chat3', 'chat4'] as const;
 
 /** Connected apps, in the order their pills fly out. */
 const connected = [
-  { id: 'whatsapp', icon: 'whatsapp', width: 44.052, height: 44.052 },
-  { id: 'gmail', icon: 'gmail', width: 42.825, height: 32.632 },
-  { id: 'calendar', icon: 'google-calendar', width: 41.957, height: 41.954 },
-  { id: 'chatgpt', icon: 'chatgpt', width: 41.844, height: 41.844 },
+  { id: 'whatsapp', icon: 'whatsapp.svg', width: 44.052, height: 44.052 },
+  { id: 'gmail', icon: 'gmail.svg', width: 42.825, height: 32.632 },
+  { id: 'calendar', icon: 'google-calendar.png', width: 41.957, height: 41.954 },
+  { id: 'chatgpt', icon: 'chatgpt.svg', width: 41.844, height: 41.844 },
 ] as const;
 
 const pills = [
@@ -133,7 +133,7 @@ export function AppsSlideArt({ playing }: { playing: boolean }) {
                     <div className={styles.appMain}>
                       <span className={styles.tileClip}>
                         <span className={`${styles.tile} ${styles[`tile${cap(app.id)}`]}`}>
-                          <Icon name={app.icon} width={app.width} height={app.height} />
+                          <img src={`${A}/${app.icon}`} alt="" width={app.width} height={app.height} />
                         </span>
                       </span>
                       <div className={styles.appText}>
