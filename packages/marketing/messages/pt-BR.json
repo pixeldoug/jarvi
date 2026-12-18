@@ -1,9 +1,9 @@
 {
   "metadata": {
     "home": {
-      "title": "Jarvi – App de tarefas com memória inteligente",
-      "description": "Jarvi é um app de tarefas com IA e memória inteligente que te ajuda a organizar desde pequenas tarefas até as mais complexas.",
-      "socialDescription": "Organize tarefas complexas e tarefas do dia a dia com o Jarvi, um app de produtividade com IA e memória inteligente."
+      "title": "Jarvi – {headline}",
+      "socialDescription": "Crie tarefas e anotações por voz, texto ou pelos seus apps. Tudo num lugar só.",
+      "imageAlt": "{title}. {socialDescription}"
     },
     "manifesto": {
       "title": "Manifesto – Jarvi",
@@ -16,11 +16,6 @@
     "privacy": {
       "title": "Política de Privacidade – Jarvi",
       "description": "Leia a Política de Privacidade da plataforma Jarvi."
-    },
-    "ogImage": {
-      "alt": "Jarvi – App de tarefas com memória inteligente",
-      "headline": "App de tarefas com memória inteligente",
-      "subline": "Organize desde pequenas tarefas até as mais complexas com IA."
     }
   },
   "nav": {

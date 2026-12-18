@@ -4,31 +4,22 @@ import { SUPPORTED_LOCALES } from '../i18n/locale';
 import type { AppPathname } from '../i18n/routing';
 import { languageAlternates, localizedUrl } from './lib/seo';
 
-type SitemapPage = {
-  href: AppPathname;
-  changeFrequency: NonNullable<MetadataRoute.Sitemap[number]['changeFrequency']>;
-  priority: number;
-};
-
-const PAGES: SitemapPage[] = [
-  { href: '/', changeFrequency: 'weekly', priority: 1 },
-  { href: '/precos', changeFrequency: 'monthly', priority: 0.8 },
-  { href: '/manifesto', changeFrequency: 'monthly', priority: 0.7 },
-  { href: '/termos-de-uso', changeFrequency: 'yearly', priority: 0.3 },
-  { href: '/politica-de-privacidade', changeFrequency: 'yearly', priority: 0.3 },
+const PAGES: AppPathname[] = [
+  '/',
+  '/precos',
+  '/manifesto',
+  '/termos-de-uso',
+  '/politica-de-privacidade',
 ];
 
 /** Every page in every locale, each listing its hreflang alternates. */
 export default function sitemap(): MetadataRoute.Sitemap {
-  const lastModified = new Date();
-
-  return PAGES.flatMap(({ href, changeFrequency, priority }) =>
-    SUPPORTED_LOCALES.map((locale) => ({
+  // Next emits optional fields after xhtml:link, which must come last in the
+  // sitemap schema. We also have no per-page modification dates to publish.
+  return PAGES.flatMap(href =>
+    SUPPORTED_LOCALES.map(locale => ({
       url: localizedUrl(locale, href),
-      lastModified,
-      changeFrequency,
-      priority,
       alternates: { languages: languageAlternates(href) },
-    })),
+    }))
   );
 }

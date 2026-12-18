@@ -27,18 +27,43 @@ export function languageAlternates(href: AppPathname): Record<string, string> {
   return languages;
 }
 
+// Keep the title and description in sync with the live home page. Only the
+// image retains the hero's line break. Metadata must be plain text.
+export async function getHomeCopy(locale: Locale) {
+  const t = await getTranslations({ locale });
+  const headline = t.markup('v2.home.heroTitle', { br: () => '\n' });
+  const title = t('metadata.home.title', {
+    headline: headline.replace(/\s+/g, ' '),
+  });
+  const description = t.markup('v2.home.heroLead', { wideBr: () => '' });
+  const socialDescription = t('metadata.home.socialDescription');
+  const imageAlt = t('metadata.home.imageAlt', { title, socialDescription });
+  return { title, description, socialDescription, headline, imageAlt };
+}
+
+export async function buildHomeMetadata(locale: Locale): Promise<Metadata> {
+  const { title, description, socialDescription } = await getHomeCopy(locale);
+  return buildPageMetadata({
+    locale,
+    href: '/',
+    title,
+    description,
+    socialDescription,
+  });
+}
+
 /**
  * Site-wide defaults (metadataBase, home title/description, favicons) for a
  * whole document: app/[locale]/layout.tsx and app/global-not-found.tsx. No
  * canonical here, or pages that forget theirs would point at the home page.
  */
 export async function buildSiteMetadata(locale: Locale): Promise<Metadata> {
-  const t = await getTranslations({ locale, namespace: 'metadata.home' });
+  const { title, description } = await getHomeCopy(locale);
 
   return {
     metadataBase: new URL(SITE_URL),
-    title: t('title'),
-    description: t('description'),
+    title,
+    description,
     icons: {
       icon: [
         { url: '/assets/icons/favicon.svg', type: 'image/svg+xml' },
@@ -50,8 +75,8 @@ export async function buildSiteMetadata(locale: Locale): Promise<Metadata> {
   };
 }
 
-/** id returned by generateImageMetadata in app/[locale]/opengraph-image.tsx. */
-export const OG_IMAGE_ID = 'default';
+/** Bump when the artwork or copy changes so social previews fetch a new URL. */
+export const OG_IMAGE_ID = 'tasks-and-notes-v2';
 export const OG_IMAGE_SIZE = { width: 1200, height: 630 };
 
 /**
@@ -59,12 +84,12 @@ export const OG_IMAGE_SIZE = { width: 1200, height: 630 };
  * of its own segment, so nested pages (manifesto, legal) reference it here.
  */
 async function ogImage(locale: Locale) {
-  const t = await getTranslations({ locale, namespace: 'metadata.ogImage' });
+  const { imageAlt } = await getHomeCopy(locale);
   return {
     url: `/${locale}/opengraph-image/${OG_IMAGE_ID}`,
     ...OG_IMAGE_SIZE,
     type: 'image/png',
-    alt: t('alt'),
+    alt: imageAlt,
   };
 }
 

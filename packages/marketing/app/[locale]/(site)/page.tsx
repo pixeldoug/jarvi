@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { hasLocale } from 'next-intl';
-import { getTranslations, setRequestLocale } from 'next-intl/server';
+import { setRequestLocale } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 
 import { routing } from '../../../i18n/routing';
@@ -10,7 +10,7 @@ import {
   APP_URL,
   withAttributionFromSearch,
 } from '../../lib/appLinks';
-import { buildPageMetadata } from '../../lib/seo';
+import { buildHomeMetadata } from '../../lib/seo';
 import HomeV2 from './HomeV2';
 
 type SearchParams = Record<string, string | string[] | undefined>;
@@ -23,15 +23,7 @@ type PageProps = {
 export async function generateMetadata({ params }: Pick<PageProps, 'params'>): Promise<Metadata> {
   const { locale } = await params;
   if (!hasLocale(routing.locales, locale)) return {};
-  const t = await getTranslations({ locale, namespace: 'metadata.home' });
-
-  return buildPageMetadata({
-    locale,
-    href: '/',
-    title: t('title'),
-    description: t('description'),
-    socialDescription: t('socialDescription'),
-  });
+  return buildHomeMetadata(locale);
 }
 
 export default async function Page({ params, searchParams }: PageProps) {
