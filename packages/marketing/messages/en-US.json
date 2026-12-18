@@ -2,8 +2,9 @@
   "metadata": {
     "home": {
       "title": "Jarvi – {headline}",
-      "socialDescription": "Turn voice, text, and app messages into tasks and notes, all in one place.",
-      "imageAlt": "{title}. {socialDescription}"
+      "headline": "Your app for capturing\nand organizing tasks",
+      "description": "Keep tasks and notes in one place. With Pro, connect AI assistants to view and edit your tasks.",
+      "imageAlt": "{title}. {description}"
     },
     "manifesto": {
       "title": "Manifesto – Jarvi",

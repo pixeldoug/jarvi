@@ -21,7 +21,7 @@ export async function generateImageMetadata({ params }: { params: { locale: stri
 export default async function OpengraphImage({ params }: ImageProps) {
   const { locale: requested } = await params;
   const locale = hasLocale(routing.locales, requested) ? requested : routing.defaultLocale;
-  const { headline, socialDescription } = await getHomeCopy(locale);
+  const { headline, description } = await getHomeCopy(locale);
 
   return new ImageResponse(
     (
@@ -67,10 +67,10 @@ export default async function OpengraphImage({ params }: ImageProps) {
             fontWeight: 400,
             opacity: 0.85,
             marginTop: 32,
-            maxWidth: 690,
+            maxWidth: 910,
           }}
         >
-          {socialDescription}
+          {description}
         </div>
       </div>
     ),

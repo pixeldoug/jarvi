@@ -27,29 +27,20 @@ export function languageAlternates(href: AppPathname): Record<string, string> {
   return languages;
 }
 
-// Keep the title and description in sync with the live home page. Only the
-// image retains the hero's line break. Metadata must be plain text.
+// The preview has its own copy, independent of the visible home page.
+// Keep the localized line break for the image only.
 export async function getHomeCopy(locale: Locale) {
-  const t = await getTranslations({ locale });
-  const headline = t.markup('v2.home.heroTitle', { br: () => '\n' });
-  const title = t('metadata.home.title', {
-    headline: headline.replace(/\s+/g, ' '),
-  });
-  const description = t.markup('v2.home.heroLead', { wideBr: () => '' });
-  const socialDescription = t('metadata.home.socialDescription');
-  const imageAlt = t('metadata.home.imageAlt', { title, socialDescription });
-  return { title, description, socialDescription, headline, imageAlt };
+  const t = await getTranslations({ locale, namespace: 'metadata.home' });
+  const headline = t('headline');
+  const title = t('title', { headline: headline.replace(/\s+/g, ' ') });
+  const description = t('description');
+  const imageAlt = t('imageAlt', { title, description });
+  return { title, description, headline, imageAlt };
 }
 
 export async function buildHomeMetadata(locale: Locale): Promise<Metadata> {
-  const { title, description, socialDescription } = await getHomeCopy(locale);
-  return buildPageMetadata({
-    locale,
-    href: '/',
-    title,
-    description,
-    socialDescription,
-  });
+  const { title, description } = await getHomeCopy(locale);
+  return buildPageMetadata({ locale, href: '/', title, description });
 }
 
 /**
@@ -76,7 +67,7 @@ export async function buildSiteMetadata(locale: Locale): Promise<Metadata> {
 }
 
 /** Bump when the artwork or copy changes so social previews fetch a new URL. */
-export const OG_IMAGE_ID = 'tasks-and-notes-v2';
+export const OG_IMAGE_ID = 'capture-and-organize-v3';
 export const OG_IMAGE_SIZE = { width: 1200, height: 630 };
 
 /**
@@ -98,8 +89,6 @@ type PageMetadataInput = {
   href: AppPathname;
   title: string;
   description: string;
-  /** Description for Open Graph / Twitter when it differs from the meta one. */
-  socialDescription?: string;
   type?: 'website' | 'article';
 };
 
@@ -113,11 +102,9 @@ export async function buildPageMetadata({
   href,
   title,
   description,
-  socialDescription,
   type = 'website',
 }: PageMetadataInput): Promise<Metadata> {
   const url = localizedUrl(locale, href);
-  const social = socialDescription ?? description;
   const image = await ogImage(locale);
 
   return {
@@ -134,13 +121,13 @@ export async function buildPageMetadata({
       url,
       siteName: 'Jarvi',
       title,
-      description: social,
+      description,
       images: [image],
     },
     twitter: {
       card: 'summary_large_image',
       title,
-      description: social,
+      description,
       images: [image],
     },
   };
