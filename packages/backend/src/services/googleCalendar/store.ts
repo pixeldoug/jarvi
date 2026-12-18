@@ -51,6 +51,18 @@ export async function calendarTransaction<T>(
   return result;
 }
 
+// Account deletion can overlap a Calendar purge after its deadline. Both
+// transactions must lock the connection before touching tasks or links.
+export async function lockCalendarConnection(pg: PoolClient, userId: string): Promise<void> {
+  const sql = 'SELECT user_id FROM google_calendar_connections WHERE user_id = $1 FOR UPDATE';
+  const locked = await pg.query(sql, [userId]);
+  if (!locked.rowCount) {
+    // Serialize against a first-time grant when there is no connection to lock.
+    await pg.query('SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE', [userId]);
+    await pg.query(sql, [userId]);
+  }
+}
+
 async function runTransaction<T>(
   tx: CalendarTransaction, work: () => Promise<T>, notification: TaskNotification,
 ): Promise<T> {
@@ -60,14 +72,7 @@ async function runTransaction<T>(
     tx.pg = pg;
     try {
       await pg.query('BEGIN');
-      // Same lock order for a grant replacement, disabling imports and applying
-      // a batch. Updating the switches also conflicts with this row lock.
-      const locked = await pg.query('SELECT user_id FROM google_calendar_connections WHERE user_id = $1 FOR UPDATE', [userId]);
-      if (!locked.rowCount) {
-        // Serialize two first-time grants even when there is no row to lock yet.
-        await pg.query('SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE', [userId]);
-        await pg.query('SELECT user_id FROM google_calendar_connections WHERE user_id = $1 FOR UPDATE', [userId]);
-      }
+      await lockCalendarConnection(pg, userId);
       const result = await transaction.run(tx, work);
       if (tx.tasksChanged) {
         if (notification === 'atomic') await publishCalendarTasksChanged(pg, userId);
@@ -75,7 +80,7 @@ async function runTransaction<T>(
       }
       await pg.query('COMMIT');
       // A failed NOTIFY (including its implicit commit) must never undo an
-      // opt-out or disconnect. Local clients still refresh after this call.
+      // opt-out, disconnect or grant replacement. Local clients still refresh.
       if (tx.tasksChanged && notification === 'afterCommit') {
         await flushCalendarTaskNotifications(pg, userId).catch(() => {
           console.warn('[googleCalendar] post-commit task notification failed');
@@ -302,7 +307,7 @@ export async function saveConnection(
     await clearImportState(userId);
     await exec('DELETE FROM google_calendar_quota WHERE user_id = $1', [userId]);
     return removed;
-  });
+  }, 'afterCommit');
 }
 
 /** Google rotated the access token (and sometimes the refresh token). */

@@ -17,7 +17,7 @@ export async function publishCalendarTasksChanged(client: PoolClient, userId: st
   await client.query('SELECT pg_notify($1, $2)', [topic, JSON.stringify({ instanceId, userId })]);
 }
 
-// Opt-out and disconnect persist a coalesced invalidation with the cleanup.
+// Opt-out, disconnect and account replacement queue one notice per user.
 // Keep the origin even if a different replica eventually publishes the message.
 export async function queueCalendarTasksChanged(client: PoolClient, userId: string): Promise<void> {
   await client.query(

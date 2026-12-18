@@ -24,6 +24,7 @@ import { isLocale } from '../i18n/locale';
 import { saveUserLocale } from '../i18n/userLocale';
 import { sendError } from '../i18n/http';
 import { revokeGoogleCalendarAccess } from '../controllers/googleCalendarController';
+import { lockCalendarConnection } from '../services/googleCalendar/store';
 import { t, type TranslationKey, type TranslationVars } from '../i18n';
 
 // Helper to generate secure token
@@ -1513,6 +1514,7 @@ router.delete('/me', authenticateToken, async (req: Request, res: Response) => {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
+        await lockCalendarConnection(client, userId);
 
         // Delete subtasks first (FK child of tasks)
         await client.query('DELETE FROM task_subtasks WHERE task_id IN (SELECT id FROM tasks WHERE user_id = $1)', [userId]);

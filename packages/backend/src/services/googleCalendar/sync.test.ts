@@ -1512,6 +1512,10 @@ describe('Google Calendar sync', () => {
       calendar.watchError = Object.assign(new Error('quota'), { code: 429 });
       assert.equal((await sync()).status, 'failed');
       assert.ok((await state()).due_at > Date.now());
+      const outbound = await sync({ scope: 'export' });
+      assert.equal(outbound.status, 'throttled');
+      assert.equal(outbound.throttleReason, 'quota');
+      assert.deepEqual(calendar.writes(), []);
       assert.equal((await sync({ minIntervalMs: 15_000 })).status, 'throttled');
       await scheduleWatches();
       assert.deepEqual(await pendingImports(8), []);
