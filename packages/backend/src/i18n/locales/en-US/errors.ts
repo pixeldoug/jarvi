@@ -2,6 +2,7 @@ import type ptBR from '../pt-BR/errors';
 import type { CatalogShape } from '../../types';
 
 const errors = {
+  mailFailed: 'Could not access your email. Try again or reconnect your account.',
   internal: 'Something went wrong. Please try again in a moment.',
   unauthorized: 'You need to sign in first.',
   forbidden: "You don't have permission to do that.",

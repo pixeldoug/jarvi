@@ -1623,6 +1623,9 @@ router.delete('/me', authenticateToken, async (req: Request, res: Response) => {
       await db.run('DELETE FROM chat_messages WHERE user_id = ?', [userId]);
       await db.run('DELETE FROM chat_conversations WHERE user_id = ?', [userId]);
       await db.run('DELETE FROM plan_usage_items WHERE user_id = ?', [userId]);
+      // SQLite does not always enforce ON DELETE CASCADE.
+      await db.run('DELETE FROM mail_oauth WHERE user_id = ?', [userId]);
+      await db.run('DELETE FROM mail_connections WHERE user_id = ?', [userId]);
       await db.run('DELETE FROM task_description_versions WHERE user_id = ?', [userId]);
       await db.run('DELETE FROM categories WHERE user_id = ?', [userId]);
       await db.run('DELETE FROM lists WHERE user_id = ?', [userId]);

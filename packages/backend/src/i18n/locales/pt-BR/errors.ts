@@ -6,6 +6,7 @@
  * Texts that were already in Portuguese moved here verbatim.
  */
 const errors = {
+  mailFailed: 'Não foi possível acessar o e-mail. Tente de novo ou reconecte sua conta.',
   internal: 'Algo deu errado. Tente de novo em instantes.',
   unauthorized: 'Usuário não autenticado',
   forbidden: 'Você não tem permissão para fazer isso.',

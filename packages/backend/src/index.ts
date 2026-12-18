@@ -27,6 +27,7 @@ import whatsappRoutes from './routes/whatsappRoutes';
 import voiceRoutes from './routes/voiceRoutes';
 import pendingTaskRoutes from './routes/pendingTaskRoutes';
 import aiRoutes from './routes/aiRoutes';
+import mailRoutes from './routes/mailRoutes';
 import gmailRoutes from './routes/gmailRoutes';
 import googleCalendarRoutes from './routes/googleCalendarRoutes';
 import mcpRoutes from './routes/mcpRoutes';
@@ -156,7 +157,8 @@ app.use((req, res, next) => {
     next();
   }
 });
-app.use(morgan('combined'));
+// OAuth codes and state must never appear in access logs.
+app.use(morgan('combined', { skip: req => /^\/api\/(mail|gmail|google-calendar)\//i.test(req.url || '') }));
 // Request language (req.locale) before any route or limiter can answer.
 app.use(localeMiddleware);
 
@@ -211,6 +213,7 @@ app.use('/api/onboarding', authLimiter, onboardingRoutes);
 app.use('/api/pending-tasks', pendingTaskRoutes);
 // Authenticate first so aiLimiter can key on the user instead of the IP.
 app.use('/api/ai', authenticateToken, aiLimiter, aiRoutes);
+app.use('/api/mail', mailRoutes);
 app.use('/api/gmail', gmailRoutes);
 app.use('/api/google-calendar', googleCalendarRoutes);
 // Before noteShareRoutes: its router.use(authenticateToken) would otherwise

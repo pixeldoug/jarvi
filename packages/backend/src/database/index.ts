@@ -515,6 +515,27 @@ const createTables = async (): Promise<void> => {
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );`,
 
+    // Mail OAuth is independent of sign-in, legacy Gmail and Calendar.
+    `CREATE TABLE IF NOT EXISTS mail_connections (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      provider TEXT NOT NULL,
+      account_key TEXT NOT NULL,
+      sealed TEXT NOT NULL,
+      UNIQUE (user_id, provider, account_key)
+    );`,
+    `CREATE TABLE IF NOT EXISTS mail_oauth (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      provider TEXT NOT NULL,
+      state_hash TEXT NOT NULL UNIQUE,
+      challenge TEXT NOT NULL,
+      handoff_hash TEXT UNIQUE,
+      sealed_code TEXT,
+      expires_at BIGINT NOT NULL,
+      PRIMARY KEY (user_id, provider)
+    );`,
+    `CREATE INDEX IF NOT EXISTS idx_mail_oauth_expiry ON mail_oauth (expires_at);`,
+
     // Indexes powering the agent's active-task fetch and `search_tasks` tool.
     `CREATE INDEX IF NOT EXISTS idx_tasks_user_completed_due ON tasks (user_id, completed, due_date);`,
     `CREATE INDEX IF NOT EXISTS idx_tasks_user_category ON tasks (user_id, category);`,

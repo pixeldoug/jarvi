@@ -1,0 +1,101 @@
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { authorizationUrl, mailConfig, providers, requestTokens, type MailConfig, type ProviderId } from './providers';
+import { digest, fingerprint, nonce, open, seal } from './secrets';
+import { rows, type Connection } from './store';
+
+const grant = z.object({ email: z.string().nullable(), refresh: z.string().min(1) });
+export function readGrant(config: MailConfig, user: string, row: Connection) {
+  return grant.parse(open(config, ['grant', user, row.id, row.account_key], row.sealed));
+}
+
+export async function status(user: string, provider: ProviderId) {
+  const config = mailConfig(provider);
+  const accounts = await rows<Connection>(
+    'SELECT id, account_key, sealed FROM mail_connections WHERE user_id = $1 AND provider = $2 ORDER BY id',
+    [user, provider],
+  );
+  return {
+    configured: Boolean(config),
+    accounts: accounts.map(row => {
+      try {
+        if (config) return { id: row.id, email: readGrant(config, user, row).email, available: true };
+      } catch {
+        // The owner can still remove a connection after key loss.
+      }
+      return { id: row.id, email: null, available: false };
+    }),
+  };
+}
+
+// Only the initiating tab holds the verifier. A forwarded consent URL, even
+// followed by a valid callback, cannot link a mailbox on its own.
+export async function start(config: MailConfig, user: string) {
+  const state = nonce();
+  const verifier = nonce();
+  const challenge = digest(verifier);
+  await rows('DELETE FROM mail_oauth WHERE expires_at <= $1', [Date.now()]);
+  await rows(
+    'INSERT INTO mail_oauth (user_id, provider, state_hash, challenge, expires_at) VALUES ($1,$2,$3,$4,$5) ' +
+    'ON CONFLICT (user_id, provider) DO UPDATE SET state_hash = excluded.state_hash, challenge = excluded.challenge, ' +
+    'expires_at = excluded.expires_at, handoff_hash = NULL, sealed_code = NULL',
+    [user, config.provider, digest(state), challenge, Date.now() + 600_000],
+  );
+  return { url: authorizationUrl(config, state, challenge), verifier };
+}
+
+export async function callback(config: MailConfig, state: string, code: string | null) {
+  const stateHash = digest(state);
+  if (!code) {
+    await rows('DELETE FROM mail_oauth WHERE provider = $1 AND state_hash = $2 AND handoff_hash IS NULL',
+      [config.provider, stateHash]);
+    return null;
+  }
+  const handoff = nonce();
+  const hash = digest(handoff);
+  const [changed] = await rows(
+    'UPDATE mail_oauth SET handoff_hash = $1, sealed_code = $2, expires_at = $3 ' +
+    'WHERE provider = $4 AND state_hash = $5 AND expires_at > $6 AND handoff_hash IS NULL RETURNING user_id',
+    [hash, seal(config, ['code', hash], code), Date.now() + 120_000, config.provider, stateHash, Date.now()],
+  );
+  return changed ? handoff : null;
+}
+
+export async function complete(config: MailConfig, user: string, handoff: string, verifier: string) {
+  const hash = digest(handoff);
+  const [pending] = await rows<{ sealed_code: string }>(
+    'DELETE FROM mail_oauth WHERE user_id = $1 AND provider = $2 AND handoff_hash = $3 AND challenge = $4 ' +
+    'AND expires_at > $5 RETURNING sealed_code',
+    [user, config.provider, hash, digest(verifier), Date.now()],
+  );
+  if (!pending) return false;
+  const code = z.string().parse(open(config, ['code', hash], pending.sealed_code));
+  const { access, refresh } = await requestTokens(config, { code, verifier });
+  const { subject, email } = await providers[config.provider].account(access);
+  const key = fingerprint(config, 'account', user, subject);
+  const id = randomUUID();
+  const sealed = seal(config, ['grant', user, id, key], { email, refresh });
+  // Re-consenting to the same identity rotates its row id. Stale disconnects,
+  // read results and refreshes cannot affect the replacement or another account.
+  const [saved] = await rows(
+    'INSERT INTO mail_connections (id, provider, account_key, sealed, user_id) ' +
+    'SELECT $1,$2,$3,$4,id FROM users WHERE id = $5 ' +
+    'ON CONFLICT (user_id, provider, account_key) DO UPDATE SET id = excluded.id, sealed = excluded.sealed RETURNING id',
+    [id, config.provider, key, sealed, user],
+  );
+  return Boolean(saved);
+}
+
+// No access token at rest. Persist a rotated refresh token before reading the
+// inbox, with a compare-and-swap that also fences concurrent disconnects.
+export async function refreshAccess(config: MailConfig, user: string, row: Connection) {
+  const old = readGrant(config, user, row);
+  const { access, refresh } = await requestTokens(config, { refresh: old.refresh });
+  const sealed = seal(config, ['grant', user, row.id, row.account_key], { email: old.email, refresh });
+  const [updated] = await rows(
+    'UPDATE mail_connections SET sealed = $1 WHERE id = $2 AND user_id = $3 AND provider = $4 AND sealed = $5 RETURNING id',
+    [sealed, row.id, user, config.provider, row.sealed],
+  );
+  if (!updated) throw new Error('Mail connection changed');
+  return access;
+}
