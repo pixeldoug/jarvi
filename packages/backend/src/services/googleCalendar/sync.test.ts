@@ -2113,6 +2113,69 @@ describe('Google Calendar sync', () => {
       });
     }
 
+    for (const failure of ['completed during GET', '409 then missing', '429', '499', '499 applied'] as const) {
+      it(`keeps the original account after interrupted reinsertion (${failure})`, async t => {
+        const db = getDatabase();
+        const personal = await getConnection(USER, primaryId);
+        const work = await getConnection(USER, otherId);
+        assert.ok(personal && work);
+        const run = () => sync({ connectionId: primaryId, scope: 'export' });
+        const id = exportEventId('reinsert');
+        await addTask('reinsert', 'Private', '2026-12-16', '09:00');
+        assert.equal((await run()).exported, 1);
+        const [original] = await listLinks(USER);
+        await db.run("UPDATE tasks SET calendar_export = FALSE WHERE id = 'reinsert'");
+        assert.equal((await run()).exportRemoved, 1);
+        calendar.deleted.clear(); // Google no longer remembers the cancelled event.
+        calendar.calls = [];
+        await db.run("UPDATE tasks SET calendar_export = TRUE WHERE id = 'reinsert'");
+
+        if (failure === 'completed during GET') {
+          calendar.onGet = async () => {
+            await db.run("UPDATE tasks SET completed = TRUE WHERE id = 'reinsert'");
+          };
+          assert.equal((await run()).exported, 0);
+          calendar.onGet = null;
+          assert.deepEqual(calendar.calls, [`get:${id}`]);
+        } else {
+          const insert = calendar.insertEvent.bind(calendar);
+          const attempt = t.mock.method(calendar, 'insertEvent', async (event: CalendarEvent & { id: string }) => {
+            if (failure === '409 then missing') return 'exists' as const;
+            if (failure === '499 applied') await insert(event);
+            throw Object.assign(new Error('interrupted'), { code: failure === '429' ? 429 : 499 });
+          }, { times: 1 });
+          await run();
+          assert.equal(attempt.mock.callCount(), 1);
+          if (failure === '429') await elapseBackoff();
+          await db.run(failure === '499 applied' || failure === '409 then missing'
+            ? "UPDATE tasks SET calendar_export = FALSE WHERE id = 'reinsert'"
+            : "UPDATE tasks SET completed = TRUE WHERE id = 'reinsert'");
+        }
+
+        const [pending] = await listLinks(USER, primaryId);
+        assert.equal(pending.export_state, failure.startsWith('499') ? 'reinserting' : 'removed');
+        calendar.calls = [];
+        await run();
+        assert.deepEqual(calendar.writes(), failure === '499 applied' ? [`delete:${id}`] : []);
+        assert.equal(calendar.events.size, 0);
+        await saveSettings(USER, { exportTasks: true }, work);
+        await db.run("UPDATE tasks SET completed = FALSE, calendar_export = TRUE WHERE id = 'reinsert'");
+        await sync({ connectionId: otherId, scope: 'export' });
+        assert.deepEqual(other.calls, []);
+        const [reserved] = await listLinks(USER, primaryId);
+        assert.equal(reserved.id, original.id);
+        assert.equal(reserved.export_state, 'removed');
+
+        await saveSettings(USER, { exportTasks: true }, personal);
+        assert.equal((await run()).exported, 1);
+        assert.deepEqual([...calendar.events.keys()], [id]);
+        assert.deepEqual(await listLinks(USER), [original]);
+        calendar.calls = [];
+        await run();
+        assert.deepEqual(calendar.calls, []);
+      });
+    }
+
     for (const applied of [true, false]) {
       it(`keeps a 499 INSERT on the original account across destination changes (applied: ${applied})`, async () => {
         const personal = await getConnection(USER, primaryId);
@@ -3937,7 +4000,7 @@ describe('Google Calendar sync', () => {
       calendar.insertEvent = insert;
       calendar.calls = [];
       await run();
-      assert.deepEqual(calendar.calls, [`insert:${id}`, `get:${id}`]);
+      assert.deepEqual(calendar.calls, [`get:${id}`]);
       assert.equal(calendar.events.size, 0);
       assert.ok((await listLinks(USER))[0].removed_at);
     });

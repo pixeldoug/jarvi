@@ -531,7 +531,7 @@ export interface CalendarLink {
   event_id: string;
   direction: LinkDirection;
   fingerprint: string | null;
-  export_state: 'deleting' | 'removed' | 'conflict' | 'restoring' | null;
+  export_state: 'deleting' | 'removed' | 'reinserting' | 'conflict' | 'restoring' | null;
   restore_etag: string | null;
   event_date: string | null;
   removed_at: string | null;

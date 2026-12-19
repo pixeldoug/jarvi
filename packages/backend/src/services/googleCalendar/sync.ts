@@ -510,7 +510,11 @@ async function exportTasks(
   // Completion, opt-out and deletion must all interpret the same Google
   // cancellation identically, including while a confirmation is pending.
   const reconcileCancellation = (link: CalendarLink, event: CalendarEvent | null) => {
-    if (canRestoreCancellation(link, event)) return rememberRemoval(link.id);
+    // A missing reinsertion leaves the original reservation intact. An
+    // explicit cancellation may follow a successful INSERT and is final.
+    if ((!event && link.export_state === 'reinserting') || canRestoreCancellation(link, event)) {
+      return rememberRemoval(link.id);
+    }
     const unconfirmedInsert = link.fingerprint === null && link.export_state === null;
     return writeExportLink(connection, 'commit', () =>
       !event && unconfirmedInsert ? deleteLink(userId, link.id) : tombstoneLink(userId, link.id));
@@ -585,34 +589,39 @@ async function exportTasks(
         // Reconcile a known Jarvi deletion directly, before any new INSERT
         // can fail and obscure its origin. Only reuse the id for creation
         // when Google has actually forgotten it.
-        let previous: CalendarEvent | null = null;
-        if (link?.export_state === 'removed' || link?.export_state === 'deleting') {
-          previous = await api.getEvent(eventId);
-          if (!previous) {
-            await writeExportLink(connection, 'request', () =>
-              updateLink(userId, linkId, { fingerprint: null, eventDate: null }));
-          }
+        const reactivating = link?.export_state === 'removed' || link?.export_state === 'deleting' ||
+          link?.export_state === 'reinserting';
+        const previous = reactivating ? await api.getEvent(eventId) : null;
+        const reinserting = reactivating && !previous;
+        if (reinserting && link.export_state !== 'reinserting') {
+          // Persist the original ownership across a crash or lost response.
+          await writeExportLink(connection, 'request', () =>
+            updateLink(userId, linkId, { fingerprint: null, eventDate: null, exportState: 'reinserting' }));
         }
         const body = taskToEventBody(task, timezone, bodyOptions);
+        let mayHaveInserted = false;
         let outcome;
         try {
           await checkRequest();
           // Reserving the link can wait on another account's import. Recheck
           // after that wait, immediately before disclosing anything to Google.
-          if (!await stillEligible(task.id, fingerprint)) {
-            // An older reservation may represent a successful remote write.
-            if (!link) await deleteLink(userId, linkId);
-            return;
-          }
+          if (!await stillEligible(task.id, fingerprint)) return;
           // A conflict or attempted confirmation already has a remote id.
-          outcome = previous || link?.export_state === 'conflict' || link?.export_state === 'restoring'
-            ? 'exists' : await api.insertEvent({ ...body, id: eventId });
-        } catch (error) {
-          // An explicit rejection of the first insert never created an event.
-          if (!link && (error instanceof ExportInterrupted || isRejectedWrite(googleErrorStatus(error)))) {
-            await deleteLink(userId, linkId);
+          if (previous || link?.export_state === 'conflict' || link?.export_state === 'restoring') {
+            outcome = 'exists';
+          } else {
+            mayHaveInserted = true;
+            outcome = await api.insertEvent({ ...body, id: eventId });
           }
+        } catch (error) {
+          if (isRejectedWrite(googleErrorStatus(error))) mayHaveInserted = false;
           throw error;
+        } finally {
+          // Only an unsent or rejected first INSERT can release the account.
+          if (!mayHaveInserted) {
+            if (!link) await deleteLink(userId, linkId);
+            else if (reinserting) await rememberRemoval(linkId);
+          }
         }
         if (outcome === 'exists') {
           if (!link) {
@@ -623,17 +632,15 @@ async function exportTasks(
           }
           await checkRequest();
           const event = previous ?? await api.getEvent(eventId);
-          if (link && (!event || event.status === 'cancelled') && !canRestoreCancellation(link, event)) {
+          if (!event && (reinserting || link?.export_state === 'conflict')) {
+            // Google forgot the conflicting ID. Retry only on this account.
+            return rememberRemoval(linkId);
+          }
+          if (link && (!event || event.status === 'cancelled') &&
+              (reinserting || !canRestoreCancellation(link, event))) {
             // An uncertain INSERT or a different cancellation after a
             // confirmation must never authorize a new restoration.
             await writeExportLink(connection, 'commit', () => tombstoneLink(userId, linkId));
-            return;
-          }
-          if (!event && link?.export_state === 'conflict') {
-            // Google no longer remembers the conflicting ID. Allow a fresh
-            // INSERT on the same account instead of repeating GET forever.
-            await writeExportLink(connection, 'commit', () =>
-              updateLink(userId, linkId, { fingerprint: null, eventDate: null }));
             return;
           }
           // A cancelled event may have lost its private fields. Only active

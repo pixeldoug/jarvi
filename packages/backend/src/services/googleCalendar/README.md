@@ -46,7 +46,12 @@ O valor de `fingerprint` fica nulo durante uma inclusão ou exclusão incerta.
 `export_state` distingue uma remoção iniciada pela Jarvi (`deleting`) de uma
 remoção local já confirmada (`removed`). Nesse último caso a reserva pode
 aguardar a reabertura ou o reagendamento da tarefa sem consultar o Google a
-cada rodada. Se o primeiro envio recebe `409`, o estado `conflict` registra
+cada rodada. Quando o Google já esqueceu o evento, a Jarvi registra a
+reinserção pendente (`reinserting`) na mesma conta. Se a tentativa for
+interrompida antes do envio ou recusada, a reserva volta a `removed`.
+Se a resposta se perder, a Jarvi consulta o ID original antes de tentar de
+novo e respeita um cancelamento feito no Google.
+Se o primeiro envio recebe `409`, o estado `conflict` registra
 que aquele ID já existia e permite repetir a consulta se ela falhar.
 Se o primeiro envio ficou sem confirmação e a nova tentativa encontra o
 evento cancelado, a Jarvi preserva a exclusão manual feita no Google.
