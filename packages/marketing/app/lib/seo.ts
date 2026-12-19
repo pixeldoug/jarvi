@@ -27,18 +27,34 @@ export function languageAlternates(href: AppPathname): Record<string, string> {
   return languages;
 }
 
+// The preview has its own copy, independent of the visible home page.
+// Keep the localized line break for the image only.
+export async function getHomeCopy(locale: Locale) {
+  const t = await getTranslations({ locale, namespace: 'metadata.home' });
+  const headline = t('headline');
+  const title = t('title', { headline: headline.replace(/\s+/g, ' ') });
+  const description = t('description');
+  const imageAlt = t('imageAlt', { title, description });
+  return { title, description, headline, imageAlt };
+}
+
+export async function buildHomeMetadata(locale: Locale): Promise<Metadata> {
+  const { title, description } = await getHomeCopy(locale);
+  return buildPageMetadata({ locale, href: '/', title, description });
+}
+
 /**
  * Site-wide defaults (metadataBase, home title/description, favicons) for a
  * whole document: app/[locale]/layout.tsx and app/global-not-found.tsx. No
  * canonical here, or pages that forget theirs would point at the home page.
  */
 export async function buildSiteMetadata(locale: Locale): Promise<Metadata> {
-  const t = await getTranslations({ locale, namespace: 'metadata.home' });
+  const { title, description } = await getHomeCopy(locale);
 
   return {
     metadataBase: new URL(SITE_URL),
-    title: t('title'),
-    description: t('description'),
+    title,
+    description,
     icons: {
       icon: [
         { url: '/assets/icons/favicon.svg', type: 'image/svg+xml' },
@@ -50,8 +66,8 @@ export async function buildSiteMetadata(locale: Locale): Promise<Metadata> {
   };
 }
 
-/** id returned by generateImageMetadata in app/[locale]/opengraph-image.tsx. */
-export const OG_IMAGE_ID = 'default';
+/** Bump when the artwork or copy changes so social previews fetch a new URL. */
+export const OG_IMAGE_ID = 'capture-and-organize-v4';
 export const OG_IMAGE_SIZE = { width: 1200, height: 630 };
 
 /**
@@ -59,12 +75,12 @@ export const OG_IMAGE_SIZE = { width: 1200, height: 630 };
  * of its own segment, so nested pages (manifesto, legal) reference it here.
  */
 async function ogImage(locale: Locale) {
-  const t = await getTranslations({ locale, namespace: 'metadata.ogImage' });
+  const { imageAlt } = await getHomeCopy(locale);
   return {
     url: `/${locale}/opengraph-image/${OG_IMAGE_ID}`,
     ...OG_IMAGE_SIZE,
     type: 'image/png',
-    alt: t('alt'),
+    alt: imageAlt,
   };
 }
 
@@ -73,8 +89,6 @@ type PageMetadataInput = {
   href: AppPathname;
   title: string;
   description: string;
-  /** Description for Open Graph / Twitter when it differs from the meta one. */
-  socialDescription?: string;
   type?: 'website' | 'article';
 };
 
@@ -88,11 +102,9 @@ export async function buildPageMetadata({
   href,
   title,
   description,
-  socialDescription,
   type = 'website',
 }: PageMetadataInput): Promise<Metadata> {
   const url = localizedUrl(locale, href);
-  const social = socialDescription ?? description;
   const image = await ogImage(locale);
 
   return {
@@ -109,13 +121,13 @@ export async function buildPageMetadata({
       url,
       siteName: 'Jarvi',
       title,
-      description: social,
+      description,
       images: [image],
     },
     twitter: {
       card: 'summary_large_image',
       title,
-      description: social,
+      description,
       images: [image],
     },
   };

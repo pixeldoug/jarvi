@@ -1,9 +1,8 @@
 import { ImageResponse } from 'next/og';
 import { hasLocale } from 'next-intl';
-import { getTranslations } from 'next-intl/server';
 
 import { routing } from '../../i18n/routing';
-import { OG_IMAGE_ID, OG_IMAGE_SIZE } from '../lib/seo';
+import { getHomeCopy, OG_IMAGE_ID, OG_IMAGE_SIZE } from '../lib/seo';
 
 export const size = OG_IMAGE_SIZE;
 export const contentType = 'image/png';
@@ -15,14 +14,14 @@ type ImageProps = {
 /** Per-locale alt text (the image itself is drawn per locale below). */
 export async function generateImageMetadata({ params }: { params: { locale: string } }) {
   const locale = hasLocale(routing.locales, params.locale) ? params.locale : routing.defaultLocale;
-  const t = await getTranslations({ locale, namespace: 'metadata.ogImage' });
-  return [{ id: OG_IMAGE_ID, alt: t('alt'), size, contentType }];
+  const { imageAlt } = await getHomeCopy(locale);
+  return [{ id: OG_IMAGE_ID, alt: imageAlt, size, contentType }];
 }
 
 export default async function OpengraphImage({ params }: ImageProps) {
   const { locale: requested } = await params;
   const locale = hasLocale(routing.locales, requested) ? requested : routing.defaultLocale;
-  const t = await getTranslations({ locale, namespace: 'metadata.ogImage' });
+  const { headline, description } = await getHomeCopy(locale);
 
   return new ImageResponse(
     (
@@ -57,9 +56,10 @@ export default async function OpengraphImage({ params }: ImageProps) {
             lineHeight: 1.1,
             letterSpacing: '-0.03em',
             maxWidth: 900,
+            whiteSpace: 'pre-wrap',
           }}
         >
-          {t('headline')}
+          {headline}
         </div>
         <div
           style={{
@@ -67,10 +67,10 @@ export default async function OpengraphImage({ params }: ImageProps) {
             fontWeight: 400,
             opacity: 0.85,
             marginTop: 32,
-            maxWidth: 820,
+            maxWidth: 910,
           }}
         >
-          {t('subline')}
+          {description}
         </div>
       </div>
     ),

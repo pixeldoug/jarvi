@@ -1,9 +1,10 @@
 {
   "metadata": {
     "home": {
-      "title": "Jarvi – The to-do app with a smart memory",
-      "description": "Jarvi is an AI to-do app with a smart memory that helps you organize everything from quick errands to your most complex tasks.",
-      "socialDescription": "Handle big projects and everyday to-dos with Jarvi, an AI productivity app with a smart memory."
+      "title": "Jarvi – {headline}",
+      "headline": "Capture and organize\nyour tasks",
+      "description": "Keep tasks, ideas, and notes in one place. Connect your apps and AI assistants to organize your day.",
+      "imageAlt": "{title}. {description}"
     },
     "manifesto": {
       "title": "Manifesto – Jarvi",
@@ -16,11 +17,6 @@
     "privacy": {
       "title": "Privacy Policy – Jarvi",
       "description": "Read the Privacy Policy for the Jarvi platform."
-    },
-    "ogImage": {
-      "alt": "Jarvi – The to-do app with a smart memory",
-      "headline": "The to-do app with a smart memory",
-      "subline": "Organize everything from small tasks to big ones, with AI."
     }
   },
   "nav": {
