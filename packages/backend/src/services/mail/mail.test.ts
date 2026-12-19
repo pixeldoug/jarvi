@@ -39,6 +39,16 @@ let rejectScope = false;
 let failRead = false;
 const calls: { url: URL; method: string; body?: URLSearchParams; headers: Headers }[] = [];
 
+// Check the parent environment before the test hooks load any fake values.
+const offlineBrowser = process.env.JARVI_MAIL_E2E === '1';
+if (offlineBrowser) {
+  const inherited = Object.keys(process.env).some(key =>
+    /^(MAIL_|GOOGLE_|OPENAI_|POSTHOG_|VITE_|JWT_SECRET|REDIS_|STRIPE_|RESEND_)/.test(key));
+  if (inherited || process.env.NODE_ENV !== 'test' || process.env.DATABASE_URL !== 'sqlite::memory:') {
+    throw new Error('Offline mail checks require an isolated test process');
+  }
+}
+
 before(async () => {
   Object.assign(process.env, {
     NODE_ENV: 'test', DATABASE_URL: 'sqlite::memory:', JARVI_FORCE_PLAN: 'free',
@@ -559,3 +569,23 @@ it('extracts bounded text without fetching HTML resources, attachments, quoted o
   await assert.rejects(readJson(new Response('0123456789'), 5), /too large/);
   assert.deepEqual(calls, []);
 });
+
+// Opt-in only. Reuse the mock service responses, in-memory DB and local
+// request helper above. No browser dependency for the standard backend suite.
+if (offlineBrowser) {
+  for (const provider of ['gmail', 'outlook'] as const) {
+    it('offline mail browser through SQLite: ' + provider, async () => {
+      assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+\/api\/mail\/$/);
+      assert.notEqual(global.fetch, localFetch);
+      process.env.MAIL_AI_ENABLED = 'true';
+      const db = getDatabase();
+      // Separate identities keep the real rate limiter active across all tests.
+      const user = 'offline-' + provider;
+      await db.run("UPDATE users SET id = ? WHERE id = 'b'", [user]);
+      await require('../../../scripts/check-mail-e2e.cjs')({
+        provider, user, api, db, calls, aiRequests,
+        grant: (full: boolean) => { bodyGrant = full; },
+      });
+    });
+  }
+}

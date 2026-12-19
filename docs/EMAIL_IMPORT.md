@@ -89,6 +89,8 @@ O endpoint `common` pressupõe registro compatível com as contas desejadas. Con
 
 ## Verificação isolada
 
+O [roteiro de validação ponta a ponta](EMAIL_VALIDATION.md) reúne o teste integrado offline, o corpus sintético, os resultados locais e os acessos pendentes para uma futura etapa externa.
+
 Com as dependências do monorepo instaladas, executar na raiz de um checkout limpo, sem arquivos de ambiente reais. O teste de e-mail monta somente os roteadores locais em loopback, usa SQLite em memória e intercepta todas as chamadas dos provedores e da OpenAI. O Chromium usa dados simulados e intercepta HTTP e WebSocket. `CHROMIUM_PATH` pode apontar para o Chromium local.
 
 ```sh
