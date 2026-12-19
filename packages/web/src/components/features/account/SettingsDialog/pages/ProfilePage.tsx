@@ -21,6 +21,7 @@ import type { SelectOption } from '../../../../ui';
 import type { SettingsProfileOverlay } from '../settingsOverlays';
 import { LoginMethodsCard } from './LoginMethodsCard';
 import { LanguageSelect } from '../../LanguageSelect';
+import { ConsentSetting } from '../../../consent/ConsentSetting';
 import { isPlaceholderName } from '../../../../../lib/userName';
 import styles from '../SettingsDialog.module.css';
 
@@ -400,6 +401,11 @@ export function ProfilePage({
         onLinkGoogle={handleLinkGoogle}
         onGoToApps={onGoToApps}
       />
+
+      <Divider />
+
+      {/* Tracking consent (PostHog, Meta, OpenAI): change the banner's choice */}
+      <ConsentSetting />
 
       <Divider />
 

@@ -199,6 +199,10 @@ const { formatDate } = useFormat();
 <span>{t('common:counts.tasks', { count })} · {formatDate(date, 'numeric')}</span>
 ```
 
+## Trackers and consent
+
+PostHog, the Meta Pixel, the OpenAI Pixel and any new tracker start only after the person accepts (`src/lib/consent.ts`, `ConsentBanner`, cookie `jarvi_consent` shared with the site). Start them inside `startTracking` in `main.tsx`; read click ids or tracker cookies only through helpers that check `hasTrackingConsent()`. The choice can be changed in Settings → Meu perfil (`ConsentSetting`).
+
 ## Self-check
 
 Hard-coded dates: `grep -rnE "toLocale(Date|Time)?String\('pt-BR'|Intl\.[A-Za-z]+\('pt-BR'" packages/web/src` should be empty.
