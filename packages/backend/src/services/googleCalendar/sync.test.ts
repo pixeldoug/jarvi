@@ -4273,6 +4273,46 @@ describe('Google Calendar sync', () => {
       });
     }
 
+    for (const during of ['reschedule', 'completed', 'cleanup'] as const) {
+      it(`respects a manual cancellation after an active event lookup interrupted by ${during}`, async t => {
+        const db = getDatabase();
+        const run = () => sync({ scope: 'export' });
+        const id = exportEventId('active');
+        await addTask('active', 'Private', '2026-12-16', '09:00');
+        assert.equal((await run()).exported, 1);
+        await db.run("UPDATE tasks SET calendar_export = FALSE WHERE id = 'active'");
+        t.mock.method(calendar, 'deleteEvent', async () => {
+          throw Object.assign(new Error('unknown DELETE outcome'), { code: 503 });
+        }, { times: 1 });
+        assert.equal((await run()).exportFailures, 1);
+        assert.equal((await listLinks(USER))[0].export_state, 'deleting');
+        assert.ok(calendar.events.has(id));
+
+        if (during !== 'cleanup') {
+          await db.run("UPDATE tasks SET calendar_export = TRUE, completed = ? WHERE id = 'active'",
+            during === 'completed' ? 1 : 0);
+        }
+        calendar.calls = [];
+        calendar.onGet = async () => {
+          if (during === 'reschedule') await db.run("UPDATE tasks SET time = '11:00' WHERE id = 'active'");
+          else if (during === 'completed') await db.run("UPDATE tasks SET calendar_export = FALSE WHERE id = 'active'");
+          else await db.run("UPDATE tasks SET calendar_export = TRUE WHERE id = 'active'");
+        };
+        await run();
+        calendar.onGet = null;
+        assert.deepEqual(calendar.calls, [`get:${id}`]);
+
+        calendar.userDeletes(id);
+        await db.run("UPDATE tasks SET completed = FALSE, calendar_export = TRUE WHERE id = 'active'");
+        await run();
+        assert.equal(calendar.events.size, 0);
+        assert.ok((await listLinks(USER))[0].removed_at);
+        calendar.calls = [];
+        await run();
+        assert.deepEqual(calendar.calls, []);
+      });
+    }
+
     it('keeps an uncertain event when the completed task opts back in during the ownership lookup', async () => {
       const db = getDatabase();
       const eventId = exportEventId('uncertain');

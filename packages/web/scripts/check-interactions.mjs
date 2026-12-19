@@ -283,9 +283,44 @@ async function checkCalendar(page, visit) {
   await page.clock.setFixedTime(new Date(today));
   await visit('/tasks');
   await page.getByText(tasks[1].title, { exact: true }).first().click();
-  const edited = page.waitForRequest('**/api/tasks/1');
+  const edits = [];
+  const releaseEnable = Promise.withResolvers();
+  let savedExport = true;
+  await page.route('**/api/tasks', route => route.fulfill({
+    json: tasks.map(row => row.id === '1' ? { ...row, calendar_export: savedExport } : row),
+  }));
+  await page.route('**/api/tasks/1', async route => {
+    const patch = route.request().postDataJSON();
+    edits.push(patch);
+    if (patch.calendar_export) await releaseEnable.promise;
+    savedExport = patch.calendar_export;
+    await route.fulfill({ json: { ...tasks[1], calendar_export: savedExport } });
+  });
+  const edited = page.waitForResponse('**/api/tasks/1');
   await toggle.press('Space');
-  assert.deepEqual((await edited).postDataJSON(), { calendar_export: false });
+  await edited;
+  await page.getByRole('switch', { name: 'Sincronizar com Google Calendar', checked: false }).waitFor();
+  assert.deepEqual(edits, [{ calendar_export: false }]);
+
+  // Hold the enable PUT so a concurrent disable would reach the server first.
+  const enabling = page.waitForRequest('**/api/tasks/1');
+  const disabled = page.waitForResponse(response => response.url().endsWith('/api/tasks/1') &&
+    response.request().postDataJSON().calendar_export === false);
+  try {
+    await toggle.dblclick();
+    await enabling;
+    await page.getByRole('switch', { name: 'Sincronizar com Google Calendar', checked: false }).waitFor();
+    assert.deepEqual(edits, [{ calendar_export: false }, { calendar_export: true }]);
+  } finally {
+    releaseEnable.resolve();
+  }
+  await disabled;
+  assert.deepEqual(edits.map(edit => edit.calendar_export), [false, true, false]);
+  assert.equal(savedExport, false);
+  await visit('/tasks');
+  await page.getByText(tasks[1].title, { exact: true }).first().click();
+  assert.equal(await toggle.isChecked(), false);
+  await page.unroute('**/api/tasks/1');
   await page.unroute('**/api/tasks');
 
   taskExportActive = false;

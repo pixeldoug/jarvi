@@ -507,6 +507,21 @@ async function exportTasks(
   // A disabled task spends no further Google requests or write budget.
   const rememberRemoval = (linkId: string) => writeExportLink(connection, 'commit', () =>
     updateLink(userId, linkId, { fingerprint: null, eventDate: null, exportState: 'removed' }));
+  // An active event proves a pending deletion did not stick. Record that
+  // before rechecking the task or quota: a later cancellation belongs to
+  // the Google user. The empty tuple forces an update on the next pass.
+  const rememberActive = (linkId: string) => writeExportLink(connection, 'commit', () =>
+    updateLink(userId, linkId, { fingerprint: '[]', eventDate: null }));
+  const lookupExport = async (link: CalendarLink) => {
+    const event = await api.getEvent(link.event_id);
+    if (!event || event.status === 'cancelled' || link.export_state === null ||
+        event.extendedProperties?.private?.[JARVI_TASK_PROPERTY] !== link.task_id) {
+      return { event, link };
+    }
+    if (!await currentLink(link)) throw new ExportInterrupted();
+    await rememberActive(link.id);
+    return { event, link: { ...link, fingerprint: '[]', event_date: null, export_state: null, restore_etag: null } };
+  };
   // Completion, opt-out and deletion must all interpret the same Google
   // cancellation identically, including while a confirmation is pending.
   const reconcileCancellation = (link: CalendarLink, event: CalendarEvent | null) => {
@@ -576,7 +591,7 @@ async function exportTasks(
     if (!canCreate && link?.export_state === 'removed') continue;
     if (!link || (canCreate && !link.removed_at && link.fingerprint === null)) {
       if (!link && !canCreate) continue;
-      const eventId = exportEventId(task.id);
+      const eventId = link?.event_id ?? exportEventId(task.id);
       await guard(async () => {
         if ((link && !await currentLink(link)) || !await stillEligible(task.id)) return;
         // NULL means the outcome of an insert or delete is uncertain. Reuse
@@ -591,7 +606,7 @@ async function exportTasks(
         // when Google has actually forgotten it.
         const reactivating = link?.export_state === 'removed' || link?.export_state === 'deleting' ||
           link?.export_state === 'reinserting';
-        const previous = reactivating ? await api.getEvent(eventId) : null;
+        const previous = reactivating ? (await lookupExport(link)).event : null;
         const reinserting = reactivating && !previous;
         if (reinserting && link.export_state !== 'reinserting') {
           // Persist the original ownership across a crash or lost response.
@@ -655,11 +670,9 @@ async function exportTasks(
             await writeExportLink(connection, 'request', () => updateLink(userId, linkId, {
               fingerprint: null, eventDate: null, exportState: 'restoring', restoreEtag: event.etag,
             }));
-          } else if (link?.export_state !== null) {
-            // The event is active and ours. If the PATCH or its local commit
-            // fails, retry as an update without permission to revive it.
-            await writeExportLink(connection, 'commit', () =>
-              updateLink(userId, linkId, { fingerprint: '[]', eventDate: null }));
+          } else if (!previous && link?.export_state !== null) {
+            // A collision looked up here did not go through lookupExport.
+            await rememberActive(linkId);
           }
           let mayHaveRestored = false;
           let patched;
@@ -701,7 +714,7 @@ async function exportTasks(
       // A task can be completed or expire between an ambiguous response
       // and the retry. Reconcile an existing event without creating one.
       if (link.fingerprint === null) {
-        const event = await api.getEvent(link.event_id);
+        const { event } = await lookupExport(link);
         if (!event || event.status === 'cancelled') {
           return reconcileCancellation(link, event);
         }
@@ -738,9 +751,9 @@ async function exportTasks(
       if (link.fingerprint === null || await calendarDb.one(
         'SELECT 1 FROM task_undo_receipts WHERE user_id = $1 AND task_id = $2', [userId, link.task_id],
       )) {
-        const event = await api.getEvent(link.event_id);
+        const { event, link: observed } = await lookupExport(link);
         await checkRequest();
-        if (!await currentLink(link) || await stillEligible(link.task_id)) return;
+        if (!await currentLink(observed) || await stillEligible(link.task_id)) return;
         if (!event || event.status === 'cancelled') {
           return reconcileCancellation(link, event);
         }

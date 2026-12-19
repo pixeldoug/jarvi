@@ -8,6 +8,8 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Calendar, ClockCounterClockwise, Hash, Fire, Sparkle, Bell, Repeat, Trash } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
+import { useMutation, useMutationState, useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '../../../../contexts/AuthContext';
 import type { RecurrenceType, TaskReminderDraft } from '@jarvi/shared';
 import { useAutoSizeTextarea } from '../../../../hooks/useAutoSizeTextarea';
 import { isComposing } from '../../../../lib/keyboard';
@@ -89,6 +91,26 @@ function TaskDetails({
   const mergedTaskCategories = useMergedTaskCategories();
   const { remindersByTaskId, fetchReminders, replaceReminders } = useTasks();
   const reminders = task ? (remindersByTaskId[task.id] ?? []) : [];
+  const { token, user } = useAuth();
+  // Serialize only this task's preference, even across panel remounts.
+  const client = useQueryClient();
+  const mutationKey = ['calendar-export', user?.id, task?.id];
+  const pendingExports = { mutationKey, status: 'pending' as const };
+  const choices = useMutationState({
+    filters: pendingExports,
+    select: mutation => mutation.state.variables as boolean,
+  });
+  const calendarExport = useMutation({
+    mutationKey,
+    scope: { id: `calendar-export:${task?.id}` },
+    mutationFn: async (value: boolean) => {
+      if (!task || !token || task.user_id !== user?.id || localStorage.getItem('jarvi_token') !== token) return;
+      await onUpdateTask(task.id, { calendar_export: value });
+    },
+    onError: () => {
+      if (token && localStorage.getItem('jarvi_token') === token) toast.error(i18n.t('apps:googleCalendar.errors.settings'));
+    },
+  });
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editedTitle, setEditedTitle] = useState<string | null>(null);
   const titleDraft = editedTitle ?? task?.title ?? '';
@@ -511,9 +533,12 @@ function TaskDetails({
   // Chips: Date, Category, Priority, Recurrence, Reminders
   const calendarSwitch = selectedDate && task.source !== 'google_calendar' && (
     <CalendarExportSwitch
-      checked={Boolean(task.calendar_export ?? true)}
-      onChange={value => void onUpdateTask(task.id, { calendar_export: value })
-        .catch(() => toast.error(i18n.t('apps:googleCalendar.errors.settings')))}
+      checked={choices[choices.length - 1] ?? Boolean(task.calendar_export ?? true)}
+      onChange={value => {
+        // The second click can arrive before React renders the first one.
+        const latest = client.getMutationCache().findAll(pendingExports).pop()?.state.variables;
+        calendarExport.mutate(typeof latest === 'boolean' ? !latest : value);
+      }}
     />
   );
 
