@@ -528,6 +528,7 @@ it('rejects invalid AI output, hides provider errors and permits no-action resul
   assert.equal(response.status, 502);
   assert.doesNotMatch(await response.text(), /private|reveal|msg1|2026-02-30/);
   for (aiResult of [{ tasks: [...content, ...content] }, { tasks: [], sendMail: true },
+      { tasks: [{ title: 'Open https://example.test', dueDate: null }] },
       { tasks: [{ title: 'bad\u202e', dueDate: null }] }]) {
     await assert.rejects(analyze(gmail(), 'a', id, ticket));
   }
@@ -552,6 +553,8 @@ it('extracts bounded text without fetching HTML resources, attachments, quoted o
     'Review & edit');
   const graph = (content: string) => graphBody({ receivedDateTime: received, body: { contentType: 'html', content } });
   assert.equal(graph(html).text, 'Review & edit');
+  assert.equal(graph('<p>Review https://example.test/?token=secret with user@example.test</p>' +
+    '<p>Verification code 123456</p><p>Senha temporária privada</p>').text, 'Review [link] with [email]');
   assert.equal(graph('a'.repeat(6001)).text.length, 6000);
   await assert.rejects(readJson(new Response('0123456789'), 5), /too large/);
   assert.deepEqual(calls, []);

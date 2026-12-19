@@ -48,15 +48,27 @@ function htmlText(html: string) {
   return parts.join('');
 }
 
+// Best effort only. The consent notice still warns about personal data.
+// Drop common credential lines and remove link targets (including query tokens).
+const sensitiveLine = /\b(?:password|passcode|senha|otp|bearer|api[ _-]?key|verification code|código de (?:acesso|verificação|segurança))\b/i;
+
+export function redact(text: string) {
+  if (sensitiveLine.test(text)) return '';
+  return text.replace(/(?:https?:\/\/|www\.)\S+/gi, '[link]')
+    .replace(/[^\s@]{1,64}@[^\s@]+/g, '[email]');
+}
+
 function excerpt(value: string) {
   const lines: string[] = [];
   let length = 0;
   for (const raw of value.split(/[\r\n]+/)) {
-    const line = raw.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, ' ')
+    const clean = raw.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, ' ')
       .replace(/\s+/g, ' ').trim();
+    if (!clean) continue;
+    if (/^(?:--$|[-_]{4,}|(?:On|Em) .{1,300} (?:wrote|escreveu):$|(?:From|De): )/i.test(clean)) break;
+    if (clean.startsWith('>')) continue;
+    const line = redact(clean);
     if (!line) continue;
-    if (/^(?:--$|[-_]{4,}|(?:On|Em) .{1,300} (?:wrote|escreveu):$|(?:From|De): )/i.test(line)) break;
-    if (line.startsWith('>')) continue;
     lines.push(line);
     length += line.length + 1;
     if (length > 6000) break;

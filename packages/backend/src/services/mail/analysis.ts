@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { readJson, type MailBody } from './body';
+import { readJson, redact, type MailBody } from './body';
 
 export function aiConfigured() {
   return process.env.MAIL_AI_ENABLED === 'true' && Boolean(process.env.OPENAI_API_KEY?.trim());
@@ -9,7 +9,8 @@ export const dueDate = z.iso.date().refine(date => !date.startsWith('0000')).nul
 const result = z.strictObject({
   tasks: z.array(z.strictObject({
     title: z.string().trim().min(1).max(200)
-      .regex(/^[^\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]+$/),
+      .regex(/^[^\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]+$/)
+      .refine(title => redact(title) === title),
     dueDate,
   })).max(3),
 });
