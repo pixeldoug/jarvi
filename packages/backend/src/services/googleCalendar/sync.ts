@@ -485,15 +485,25 @@ async function exportTasks(
        AND direction = 'export' AND COALESCE(fingerprint, '') = $4 AND COALESCE(removed_at, '') = $5`,
     [link.id, userId, connection.id, link.fingerprint ?? '', link.removed_at ?? ''],
   );
-  // A queued snapshot may predate a task opt-out or an edit on another replica.
+  // Check the grant and task in one snapshot after any wait for the lease.
+  // Losing the destination aborts the write. Only a missing task on a still
+  // authorized destination can mean that its event needs removing.
   const stillEligible = async (taskId: string, beforeInsert?: string) => {
-    const row = await calendarDb.one<SyncTaskRow>(
-      `SELECT id, title, due_date, time, completed, source FROM tasks
-       WHERE id = $1 AND user_id = $2 AND calendar_export = TRUE
-       AND due_date IS NOT NULL AND time IS NOT NULL AND time <> ''
-       AND COALESCE(source, '') <> 'google_calendar'`, [taskId, userId],
+    const row = await calendarDb.one<SyncTaskRow | { id: null }>(
+      `SELECT t.id, t.title, t.due_date, t.time, t.completed, t.source
+       FROM google_calendar_connections c
+       LEFT JOIN tasks t ON t.user_id = c.user_id AND t.id = $1 AND t.calendar_export = TRUE
+         AND t.due_date IS NOT NULL AND t.time IS NOT NULL AND t.time <> ''
+         AND COALESCE(t.source, '') <> 'google_calendar'
+       WHERE c.user_id = $2 AND c.connection_id = $3 AND c.connected_at = $4
+         AND COALESCE(c.export_tasks, TRUE) = TRUE AND COALESCE(c.needs_reconnect, FALSE) = FALSE
+         AND NOT EXISTS (SELECT 1 FROM google_calendar_quota q WHERE q.user_id = c.user_id
+           AND q.connection_id = c.connection_id AND q.connected_at = c.connected_at AND q.retry_at > $5)`,
+      [taskId, userId, connection.id, connection.connectedAt, Date.now()],
     );
-    if (!row || !beforeInsert) return Boolean(row);
+    if (!row) throw new ExportInterrupted();
+    if (row.id === null) return false;
+    if (!beforeInsert) return true;
     const current = toExportableTask(row);
     return !row.completed && current && current.dueDate >= today &&
       exportFingerprint(current, timezone) === beforeInsert;
@@ -616,6 +626,8 @@ async function exportTasks(
         const event = await api.getEvent(link.event_id);
         owned = event?.extendedProperties?.private?.[JARVI_TASK_PROPERTY] === link.task_id;
         await checkRequest();
+        // An opt-in during Google's ownership lookup keeps both the event and its link.
+        if (!await currentLink(link) || await stillEligible(link.task_id)) return;
       }
       if (owned) await api.deleteEvent(link.event_id);
       await writeExportLink(connection, 'commit', () => deleteLink(userId, link.id));

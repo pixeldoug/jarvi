@@ -7,7 +7,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { PoolClient } from 'pg';
-import { open, type Database } from 'sqlite';
+import type { Database } from 'sqlite';
+import { serializeSqliteWrite, withSqliteTransaction } from '../../database/sqliteWrites';
 import { getDatabase, getPool, isPostgreSQL } from '../../database';
 import { decryptCalendarToken, encryptCalendarToken, GOOGLE_REQUEST_TIMEOUT_MS } from './oauth';
 import { GOOGLE_CALENDAR_TASK_SOURCE, type ImportedTaskFields } from './mapping';
@@ -28,16 +29,6 @@ interface CalendarTransaction {
   tasksChanged: boolean;
 }
 const transaction = new AsyncLocalStorage<CalendarTransaction>();
-// Channel registration, webhook delivery and sync status also write to
-// SQLite. Queue them with the transactions so they cannot contend for the
-// file lock while the transaction is waiting for a sqlite3 worker thread.
-let sqliteQueue: Promise<void> = Promise.resolve();
-function serializeSqliteWrite<T>(work: () => Promise<T>): Promise<T> {
-  const pending = sqliteQueue.then(work);
-  sqliteQueue = pending.then(() => undefined, () => undefined);
-  return pending;
-}
-
 type TaskNotification = 'atomic' | 'afterCommit';
 
 export async function calendarTransaction<T>(
@@ -95,22 +86,9 @@ async function runTransaction<T>(
     }
   }
 
-  // SQLite only has one writer. Use a dedicated handle so other requests
-  // cannot accidentally commit/roll back with this transaction.
-  return serializeSqliteWrite(async () => {
-    const sqlite = await open(getDatabase().config);
+  return withSqliteTransaction(sqlite => {
     tx.sqlite = sqlite;
-    try {
-      await sqlite.exec('BEGIN IMMEDIATE');
-      const result = await transaction.run(tx, work);
-      await sqlite.exec('COMMIT');
-      return result;
-    } catch (error) {
-      await sqlite.exec('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      await sqlite.close();
-    }
+    return transaction.run(tx, work);
   });
 }
 

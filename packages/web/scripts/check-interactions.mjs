@@ -163,10 +163,9 @@ async function checkCalendar(page, visit) {
   assert.deepEqual(attempts, [{ handoff: 'first' }, { handoff: 'sealed-decision', recovery: 'recover' }]);
 
   await page.unroute('**/api/tasks');
-  let configured = true;
   let taskExportActive = true;
   await page.route('**/api/google-calendar/status', route =>
-    route.fulfill({ json: { configured, connected: taskExportActive, taskExportActive } }));
+    route.fulfill({ json: { configured: true, connected: taskExportActive, taskExportActive } }));
   await visit('/tasks');
   const toggle = page.getByRole('switch', { name: 'Sincronizar com Google Calendar', exact: true });
   const bar = page.locator('[data-control-bar]');
@@ -202,13 +201,18 @@ async function checkCalendar(page, visit) {
   await page.getByText(/Esta preferência vale quando/).waitFor();
   assert.equal(await toggle.isChecked(), true);
 
-  configured = false;
-  await visit('/tasks');
-  const unavailable = page.waitForResponse('**/api/google-calendar/status');
-  await page.getByText(tasks[1].title, { exact: true }).first().click();
-  assert.equal((await (await unavailable).json()).configured, false);
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  assert.equal(await toggle.count(), 0);
+  for (const status of [200, 404, 503]) {
+    const json = status === 200 ? { configured: false } : { error: 'Calendar unavailable' };
+    await page.route('**/api/google-calendar/status', route => route.fulfill({ status, json }));
+    await visit('/tasks');
+    const unavailable = page.waitForResponse('**/api/google-calendar/status');
+    await page.getByText(tasks[1].title, { exact: true }).first().click();
+    const response = await unavailable;
+    assert.equal(response.status(), status);
+    if (status === 200) assert.equal((await response.json()).configured, false);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await toggle.count(), 0);
+  }
 }
 
 async function confirmComposition(field) {

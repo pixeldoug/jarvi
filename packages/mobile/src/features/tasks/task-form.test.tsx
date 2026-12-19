@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { googleCalendarApi } from '@/api/endpoints';
 import { emptyDraft } from './task-draft';
 import { TaskForm } from './task-form';
@@ -21,11 +21,16 @@ jest.mock('@/ui/icons', () => ({
 
 const label = 'Sincronizar com Google Calendar';
 
-async function showForm(configured: boolean, taskExportActive: boolean) {
+async function showForm(configured: boolean, taskExportActive: boolean, errorStatus?: number) {
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
   const status = { configured, taskExportActive };
-  client.setQueryData(['calendarTaskPreference', 'ana'], status);
-  jest.mocked(googleCalendarApi.status).mockResolvedValue(status);
+  const key = ['calendarTaskPreference', 'ana'];
+  if (errorStatus) {
+    jest.mocked(googleCalendarApi.status).mockRejectedValue(new Error(String(errorStatus)));
+  } else {
+    client.setQueryData(key, status);
+    jest.mocked(googleCalendarApi.status).mockResolvedValue(status);
+  }
   const onChange = jest.fn();
   const draft = emptyDraft({ dueDate: '2026-12-16', time: '09:00' });
   await render(
@@ -33,8 +38,18 @@ async function showForm(configured: boolean, taskExportActive: boolean) {
       <TaskForm draft={draft} onChange={onChange} />
     </QueryClientProvider>,
   );
+  if (errorStatus) {
+    await waitFor(() => expect(client.getQueryState(key)?.status).toBe('error'));
+    // Query observers notify React on the next tick after the cache changes.
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  }
   return onChange;
 }
+
+it.each([404, 503])('hides the preference when status fails with %i without cached configuration', async status => {
+  await showForm(false, false, status);
+  expect(screen.queryByText(label)).toBeNull();
+});
 
 it('hides the preference on a server without Calendar', async () => {
   await showForm(false, false);

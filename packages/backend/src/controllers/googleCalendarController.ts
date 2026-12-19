@@ -330,23 +330,34 @@ export const googleCalendarSettings = async (req: Request, res: Response): Promi
     }
 
     const userId = req.user.id;
-    const connection = await requestedConnection(userId, req.body);
-    if (!connection) {
+    const expected = await requestedConnection(userId, req.body);
+    if (!expected) {
       sendError(res, req, 400, 'GOOGLE_CALENDAR_NOT_CONNECTED', 'errors.googleCalendar.notConnected');
       return;
     }
 
+    const exportSetting = typeof exportTasks === 'boolean' ? exportTasks : undefined;
+    const applySettings = async () => {
+      // A legacy request without a grant version must not follow a reconnect
+      // while it waits. Refresh the switch values for the same grant only.
+      const current = exportSetting === undefined ? expected : await requestedConnection(userId, req.body);
+      if (current?.id !== expected.id || current.connectedAt !== expected.connectedAt) throw new CalendarConnectionChanged();
+      if (importEvents === false) {
+        await disableCalendarImports(current, exportSetting);
+      } else {
+        await saveSettings(userId, { importEvents: importEvents === true ? true : undefined, exportTasks: exportSetting }, current);
+      }
+      return current;
+    };
+    // Serialize destination changes with one outbound write, never the full sync.
+    const connection = exportSetting === undefined
+      ? await applySettings()
+      : await serializeCalendarChange(userId, applySettings);
+
     const next = {
       importEvents: typeof importEvents === 'boolean' ? importEvents : connection.importEvents,
-      exportTasks: typeof exportTasks === 'boolean' ? exportTasks : connection.exportTasks,
+      exportTasks: exportSetting ?? connection.exportTasks,
     };
-    const exportSetting = typeof exportTasks === 'boolean' ? exportTasks : undefined;
-    if (importEvents === false) {
-      await disableCalendarImports(connection, exportSetting);
-    } else {
-      await saveSettings(userId, { importEvents: importEvents === true ? true : undefined, exportTasks: exportSetting }, connection);
-    }
-
     // An import-only retry must not delay newly enabled exports. The
     // account-wide quota guard still applies to both directions.
     if (!connection.importEvents && next.importEvents) {

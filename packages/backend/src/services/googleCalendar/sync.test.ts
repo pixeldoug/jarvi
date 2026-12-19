@@ -10,7 +10,8 @@ import {
   googleCalendarCallback, googleCalendarComplete, googleCalendarDisconnect, googleCalendarSettings,
   googleCalendarStatus, googleCalendarSyncNow, revokeGoogleCalendarAccess,
 } from '../../controllers/googleCalendarController';
-import { generateNextOccurrenceIfRecurring } from '../recurrenceService';
+import { generateNextOccurrenceForTask, generateNextOccurrenceIfRecurring, type RecurrenceTaskRow } from '../recurrenceService';
+import * as importQueue from './importQueue';
 import { createTask, updateTask } from '../../controllers/taskController';
 import * as oauth from './oauth';
 import * as ioManager from '../../utils/ioManager';
@@ -1369,6 +1370,67 @@ describe('Google Calendar sync', () => {
       assert.equal((await listLinks(USER, otherId)).length, 1);
     });
 
+    it('rejects settings queued for a grant replaced while waiting for an outbound write', async t => {
+      const lock = store.withCalendarWriteLock;
+      t.mock.method(store, 'withCalendarWriteLock', async (userId: string, work: () => Promise<unknown>) => {
+        await connectWork();
+        return lock(userId, work);
+      });
+      const result = await request(googleCalendarSettings, { connectionId: otherId, exportTasks: true });
+      assert.equal(result.http, 409);
+      assert.equal((await getConnection(USER, primaryId))?.exportTasks, true);
+      assert.equal((await getConnection(USER, otherId))?.exportTasks, false);
+      assert.deepEqual(other.calls, []);
+    });
+
+    it('waits for the current outbound write before changing the export account in settings', async () => {
+      await addTask('one', 'First', '2099-12-16', '09:00');
+      await addTask('two', 'Second', '2099-12-16', '11:00');
+      const insert = calendar.insertEvent.bind(calendar);
+      let change: ReturnType<typeof request> | undefined;
+      calendar.insertEvent = async event => {
+        change = request(googleCalendarSettings, { connectionId: otherId, exportTasks: true });
+        return insert(event);
+      };
+
+      const result = await sync({ connectionId: primaryId, scope: 'export' });
+      assert.ok(change);
+      assert.equal((await change).http, 200);
+      await sync({ connectionId: otherId, scope: 'export' });
+      assert.equal(result.status, 'throttled');
+      assert.equal(calendar.events.size, 1);
+      assert.equal(other.events.size, 1);
+      assert.deepEqual(new Set([...calendar.events.keys(), ...other.events.keys()]),
+        new Set([exportEventId('one'), exportEventId('two')]));
+      assert.equal((await listLinks(USER, primaryId)).length, 1);
+      assert.equal((await listLinks(USER, otherId)).length, 1);
+    });
+
+    it('checks the export destination again after renewing a full run lease', async t => {
+      const work = await getConnection(USER, otherId);
+      assert.ok(work);
+      await addTask('out', 'Private', '2026-12-16', '09:00');
+      const renew = importQueue.renewImportLease;
+      let switched = false;
+      t.mock.method(importQueue, 'renewImportLease', async (...args: Parameters<typeof renew>) => {
+        const ok = await renew(...args);
+        if (ok && !switched && args[1] === 'request' &&
+            (await listLinks(USER, primaryId)).some(link => link.task_id === 'out' && link.fingerprint === null)) {
+          switched = true;
+          await saveSettings(USER, { exportTasks: true }, work);
+        }
+        return ok;
+      });
+
+      const result = await sync({ connectionId: primaryId });
+      assert.ok(switched);
+      assert.deepEqual(calendar.writes(), []);
+      assert.equal(result.status, 'throttled');
+      assert.deepEqual(await listLinks(USER, primaryId), []);
+      await sync({ connectionId: otherId, scope: 'export' });
+      assert.deepEqual(other.writes(), [`insert:${exportEventId('out')}`]);
+    });
+
     it('keeps ambiguous writes on the original account and checks ownership before cleanup', async () => {
       await addTask('uncertain', 'Private', '2026-12-16', '09:00');
       const insert = calendar.insertEvent.bind(calendar);
@@ -1479,6 +1541,51 @@ describe('Google Calendar sync', () => {
       assert.equal((await sync({ connectionId: otherId })).status, 'needs_reconnect');
       assert.equal((await sync({ connectionId: primaryId })).status, 'synced');
     });
+  });
+
+  it('rolls back a recurrence if marking the predecessor fails, then retries once', async () => {
+    const db = getDatabase();
+    await addTask('daily', 'Private', '2026-12-15', '09:00', { completed: true });
+    await db.run("UPDATE tasks SET recurrence_type = 'daily', calendar_export = FALSE WHERE id = 'daily'");
+    const snapshot = await db.get<RecurrenceTaskRow>('SELECT * FROM tasks WHERE id = ?', 'daily');
+    assert.ok(snapshot);
+    await db.exec(`CREATE TRIGGER reject_advance BEFORE UPDATE OF recurrence_next_task_id ON tasks
+      BEGIN SELECT RAISE(ABORT, 'failed to advance'); END`);
+    try {
+      await assert.rejects(generateNextOccurrenceForTask(snapshot), /failed to advance/);
+      assert.equal((await tasks()).length, 1);
+    } finally {
+      await db.exec('DROP TRIGGER reject_advance');
+    }
+    assert.ok(await generateNextOccurrenceForTask(snapshot));
+    assert.equal(await generateNextOccurrenceForTask(snapshot), null);
+    assert.equal((await tasks()).length, 2);
+    await sync({ scope: 'export' });
+    assert.deepEqual(calendar.writes(), []);
+  });
+
+  it('inherits a changed preference even when two workers advance the same stale recurrence', async () => {
+    const db = getDatabase();
+    for (const enabled of [false, true]) {
+      const id = enabled ? 'public' : 'private';
+      await addTask(id, id, '2026-12-15', '09:00', { completed: true });
+      await db.run("UPDATE tasks SET recurrence_type = 'daily', calendar_export = ? WHERE id = ?", !enabled, id);
+      const snapshot = await db.get<RecurrenceTaskRow>('SELECT * FROM tasks WHERE id = ?', id);
+      assert.ok(snapshot);
+      await db.run('UPDATE tasks SET calendar_export = ? WHERE id = ?', enabled, id);
+      const created = await Promise.all([
+        generateNextOccurrenceForTask(snapshot), generateNextOccurrenceForTask(snapshot),
+      ]);
+      const successor = created.find(Boolean);
+      assert.ok(successor);
+      assert.equal(Boolean(successor.calendar_export), enabled);
+      assert.equal(created.filter(Boolean).length, 1);
+      const parent = await db.get('SELECT recurrence_next_task_id FROM tasks WHERE id = ?', id);
+      assert.equal(parent.recurrence_next_task_id, successor.id);
+      assert.equal((await db.get('SELECT COUNT(*) AS n FROM tasks WHERE recurrence_parent_id = ?', id)).n, 1);
+      await sync({ scope: 'export' });
+      assert.deepEqual(calendar.writes(), enabled ? [`insert:${exportEventId(successor.id)}`] : []);
+    }
   });
 
   it('persists individual opt-out, inherits it on recurrence and reconciles only the owned event', async () => {
@@ -3048,6 +3155,35 @@ describe('Google Calendar sync', () => {
       assert.equal(result.exported, 1);
       assert.equal(result.imported, 0);
       assert.ok(!calendar.calls.includes('list'));
+    });
+
+    it('keeps an uncertain event when the completed task opts back in during the ownership lookup', async () => {
+      const db = getDatabase();
+      const eventId = exportEventId('uncertain');
+      await addTask('uncertain', 'Dentista', '2026-12-16', '09:00');
+      const insert = calendar.insertEvent.bind(calendar);
+      calendar.insertEvent = async event => {
+        await insert(event);
+        throw new Error('response lost');
+      };
+      assert.equal((await sync({ scope: 'export' })).exportFailures, 1);
+      assert.equal((await listLinks(USER))[0].fingerprint, null);
+      calendar.insertEvent = insert;
+      calendar.calls = [];
+      await db.run("UPDATE tasks SET calendar_export = FALSE, completed = TRUE WHERE id = 'uncertain'");
+      calendar.onGet = async () => {
+        await db.run("UPDATE tasks SET calendar_export = TRUE WHERE id = 'uncertain'");
+      };
+      const result = await sync({ scope: 'export' });
+      assert.deepEqual(calendar.calls, [`get:${eventId}`]);
+      assert.equal(result.exportRemoved, 0);
+      assert.ok(calendar.events.has(eventId));
+      assert.equal((await listLinks(USER))[0].event_id, eventId);
+
+      calendar.onGet = null;
+      assert.equal((await sync({ scope: 'export' })).exportUpdated, 1);
+      assert.deepEqual(calendar.writes(), [`patch:${eventId}`]);
+      assert.equal(calendar.events.size, 1);
     });
 
     it('does not create a past or completed task on retry after a lost response', async () => {

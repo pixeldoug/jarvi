@@ -184,7 +184,7 @@ export function TaskForm({ draft, onChange, autoFocusTitle = false, initialField
           </>
         ) : null}
 
-        {hasSchedule && draft.calendarExport !== null && !calendar.isPending && calendar.data?.configured !== false ? (
+        {hasSchedule && draft.calendarExport !== null && calendar.data?.configured === true ? (
           <>
             <ListRow
               label={t('tasks:form.calendarExport')}
@@ -192,7 +192,7 @@ export function TaskForm({ draft, onChange, autoFocusTitle = false, initialField
               switchValue={draft.calendarExport}
               onSwitchChange={(calendarExport) => set({ calendarExport })}
             />
-            {calendar.isError || !calendar.data?.taskExportActive ? (
+            {calendar.isError || !calendar.data.taskExportActive ? (
               <Expanded>
                 <Text variant="body-sm" color="contentSecondary">{t('tasks:form.calendarExportHint')}</Text>
               </Expanded>

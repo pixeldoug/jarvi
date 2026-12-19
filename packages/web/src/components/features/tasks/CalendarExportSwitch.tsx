@@ -11,19 +11,19 @@ export function CalendarExportSwitch({ checked, onChange }: {
 }) {
   const { t } = useTranslation('taskDetails');
   const { user } = useAuth();
-  const { data, isError, isPending } = useQuery({
+  const { data, isError } = useQuery({
     queryKey: ['calendarTaskPreference', user?.id],
     queryFn: () => apiClient.get<{ configured: boolean; taskExportActive: boolean }>('/api/google-calendar/status'),
     enabled: Boolean(user),
     retry: false,
     staleTime: 0,
   });
-  if (isPending || data?.configured === false) return null;
+  if (data?.configured !== true) return null;
   return (
     <label className={styles.row}>
       <span>
         {t('calendarExport')}
-        {(isError || !data?.taskExportActive) && <small className={styles.hint}>{t('calendarExportHint')}</small>}
+        {(isError || !data.taskExportActive) && <small className={styles.hint}>{t('calendarExportHint')}</small>}
       </span>
       <Switch checked={checked} onChange={onChange} aria-label={t('calendarExport')} />
     </label>
