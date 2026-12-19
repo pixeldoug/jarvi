@@ -32,7 +32,9 @@ Se o envio estiver pausado, explique quando a preferência terá efeito.
 Envie `connectionId` e `connectedAt` da conta selecionada ao ajustar
 preferências, reconectar, sincronizar manualmente ou desconectar. Se a escolha
 for ambígua ou estiver desatualizada, o cliente deve atualizar o status após um
-`409 GOOGLE_CALENDAR_CONNECTION_CHANGED`. A sincronização automática com
+`409 GOOGLE_CALENDAR_CONNECTION_CHANGED`. Ao sair da fila, a sincronização
+manual verifica novamente a versão da autorização. Uma reconexão ou remoção
+durante a espera também devolve esse `409`. A sincronização automática com
 `auto: true` sem identificador percorre todas as conexões.
 
 O par `(user_id, connection_id)` delimita credenciais, cursores, canais, cotas,
@@ -44,7 +46,10 @@ O valor de `fingerprint` fica nulo durante uma inclusão ou exclusão incerta.
 `export_state` distingue uma remoção iniciada pela Jarvi (`deleting`) de uma
 remoção local já confirmada (`removed`). Nesse último caso a reserva pode
 aguardar a reabertura ou o reagendamento da tarefa sem consultar o Google a
-cada rodada. Uma exclusão manual no Google continua sendo respeitada.
+cada rodada. Se o primeiro envio recebe `409`, o estado `conflict` registra
+que aquele ID já existia e permite repetir a consulta se ela falhar.
+Se o primeiro envio ficou sem confirmação e a nova tentativa encontra o
+evento cancelado, a Jarvi preserva a exclusão manual feita no Google.
 Restaurar um evento cancelado exige que a tarefa continue aberta, com data
 atual ou futura, mesmo horário e a preferência habilitada.
 

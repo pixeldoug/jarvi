@@ -6,6 +6,7 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 
 import type { Request, Response } from 'express';
 import * as store from './store';
+import * as calendarSync from './sync';
 import {
   googleCalendarCallback, googleCalendarComplete, googleCalendarDisconnect, googleCalendarSettings,
   googleCalendarStatus, googleCalendarSyncNow, revokeGoogleCalendarAccess,
@@ -1200,6 +1201,59 @@ describe('Google Calendar sync', () => {
       assert.deepEqual(other.calls, []);
     });
 
+    for (const change of ['reconnect', 'disconnect'] as const) {
+      it(`rejects a manual sync queued across a ${change} without using the new grant`, async t => {
+        t.mock.method(oauth, 'isGoogleCalendarConfigured', () => true);
+        const work = await getConnection(USER, otherId);
+        assert.ok(work);
+        let release!: () => void;
+        let started!: () => void;
+        const listing = new Promise<void>(resolve => { started = resolve; });
+        const remote = new Promise<void>(resolve => { release = resolve; });
+        other.nextList = async () => {
+          started();
+          await remote;
+          return { events: [], complete: true };
+        };
+        const first = sync({ connectionId: otherId });
+        await listing;
+
+        // Signal only once the controller has validated the request and
+        // placed it behind the blocked listing in the real per-account queue.
+        const enqueue = syncUserCalendar;
+        let queued!: () => void;
+        const waiting = new Promise<void>(resolve => { queued = resolve; });
+        t.mock.method(calendarSync, 'syncUserCalendar', (...args: Parameters<typeof enqueue>) => {
+          const job = enqueue(...args);
+          queued();
+          return job;
+        }, { times: 1 });
+        const manual = request(googleCalendarSyncNow, { connectionId: otherId, connectedAt: work.connectedAt });
+        try {
+          await waiting;
+          if (change === 'reconnect') assert.equal(await connectWork(), otherId);
+          else await deleteConnection(USER, work.connectedAt, undefined, otherId);
+        } finally {
+          release();
+          await first;
+        }
+        const stale = await manual;
+        assert.equal(stale.http, 409);
+        assert.equal(stale.data.code, 'GOOGLE_CALENDAR_CONNECTION_CHANGED');
+        assert.deepEqual(other.calls, ['list']);
+        assert.deepEqual(calendar.calls, []);
+
+        if (change === 'reconnect') {
+          const current = await getConnection(USER, otherId);
+          assert.ok(current && current.connectedAt !== work.connectedAt);
+          const fresh = await request(googleCalendarSyncNow, { connectionId: otherId, connectedAt: current.connectedAt });
+          assert.equal(fresh.http, 200);
+          assert.equal(fresh.data.status, 'synced');
+          assert.deepEqual(other.calls, ['list', 'list']);
+        }
+      });
+    }
+
     it('distinguishes an active export destination from an unavailable or paused integration', async t => {
       const configured = t.mock.method(oauth, 'isGoogleCalendarConfigured', () => false);
       const active = async () => (await request(googleCalendarStatus)).data.taskExportActive;
@@ -1818,6 +1872,53 @@ describe('Google Calendar sync', () => {
       await sync({ connectionId: otherId, scope: 'export' });
       assert.deepEqual(other.writes(), [`insert:${exportEventId('out')}`]);
     });
+
+    for (const failure of ['commit', 'response']) {
+      it(`respects manual cancellation after the first INSERT loses its ${failure}`, async () => {
+        const db = getDatabase();
+        await addTask('initial', 'Private', '2026-12-16', '09:00');
+        const id = exportEventId('initial');
+        const run = () => sync({ connectionId: primaryId, scope: 'export' });
+        const insert = calendar.insertEvent.bind(calendar);
+        if (failure === 'commit') {
+          await db.exec(`CREATE TRIGGER fail_confirmation BEFORE UPDATE OF fingerprint ON google_calendar_links
+            WHEN NEW.fingerprint IS NOT NULL BEGIN SELECT RAISE(ABORT, 'commit failed'); END`);
+        } else {
+          calendar.insertEvent = async event => {
+            await insert(event);
+            throw new Error('response lost');
+          };
+        }
+        try {
+          assert.equal((await run()).exportFailures, 1);
+          assert.equal(calendar.events.get(id)?.status, 'confirmed');
+          const [link] = await listLinks(USER);
+          assert.equal(link.fingerprint, null);
+          assert.equal(link.export_state, null);
+        } finally {
+          await db.exec('DROP TRIGGER IF EXISTS fail_confirmation');
+          calendar.insertEvent = insert;
+        }
+
+        calendar.userDeletes(id);
+        calendar.calls = [];
+        const retry = await run();
+        assert.equal(retry.exported, 0);
+        assert.equal(retry.exportFailures, undefined);
+        assert.equal(calendar.events.size, 0);
+        assert.ok(!calendar.calls.includes(`patch:${id}`));
+        assert.ok((await listLinks(USER, primaryId))[0].removed_at);
+        calendar.calls = [];
+        await db.run("UPDATE tasks SET time = '11:00' WHERE id = 'initial'");
+        await run();
+        const work = await getConnection(USER, otherId);
+        assert.ok(work);
+        await saveSettings(USER, { exportTasks: true }, work);
+        await sync({ connectionId: otherId, scope: 'export' });
+        assert.deepEqual(calendar.writes(), []);
+        assert.deepEqual(other.writes(), []);
+      });
+    }
 
     it('keeps ambiguous writes on the original account and checks ownership before cleanup', async () => {
       await addTask('uncertain', 'Private', '2026-12-16', '09:00');
@@ -3462,6 +3563,33 @@ describe('Google Calendar sync', () => {
       assert.equal(back.exported, 1);
       assert.equal(calendar.events.get(exportEventId('t-untimed'))?.start?.dateTime, '2026-12-16T16:00:00');
     });
+
+    for (const after of ['retry', 'reopen', 'forgotten'] as const) {
+      it(`recovers a Jarvi removal after a failed conflict lookup (${after})`, async () => {
+        const db = getDatabase();
+        const run = () => sync({ scope: 'export' });
+        await addTask('reactivation', 'Task', '2026-12-16', '09:00');
+        await run();
+        await db.run("UPDATE tasks SET calendar_export = FALSE WHERE id = 'reactivation'");
+        assert.equal((await run()).exportRemoved, 1);
+        await db.run("UPDATE tasks SET calendar_export = TRUE WHERE id = 'reactivation'");
+        calendar.failGet = new Error('lookup unavailable');
+        assert.equal((await run()).exportFailures, 1);
+        assert.equal((await listLinks(USER))[0].export_state, 'conflict');
+        calendar.failGet = null;
+        if (after === 'reopen') {
+          await db.run("UPDATE tasks SET completed = TRUE WHERE id = 'reactivation'");
+          assert.equal((await run()).exported, 0);
+          await db.run("UPDATE tasks SET completed = FALSE WHERE id = 'reactivation'");
+        } else if (after === 'forgotten') {
+          calendar.deleted.clear();
+          assert.equal((await run()).exported, 0);
+        }
+        assert.equal((await run()).exported, 1);
+        assert.deepEqual([...calendar.events.keys()], [exportEventId('reactivation')]);
+        assert.equal((await listLinks(USER))[0].export_state, null);
+      });
+    }
 
     it('confirms a remote deletion despite quota starting during the request', async () => {
       await addTask('timed', 'Consulta', '2026-12-16', '10:00');

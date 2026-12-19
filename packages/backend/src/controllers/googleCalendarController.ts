@@ -422,7 +422,8 @@ export const googleCalendarSyncNow = async (req: Request, res: Response): Promis
       return;
     }
     const result = await syncUserCalendar(userId, {
-      connectionId: connection.id, minIntervalMs: auto ? AUTO_SYNC_MIN_INTERVAL_MS : MANUAL_SYNC_MIN_INTERVAL_MS,
+      connectionId: connection.id, expectedGrant: connection.connectedAt,
+      minIntervalMs: auto ? AUTO_SYNC_MIN_INTERVAL_MS : MANUAL_SYNC_MIN_INTERVAL_MS,
     });
     if (auto) {
       res.json(result);
@@ -434,10 +435,9 @@ export const googleCalendarSyncNow = async (req: Request, res: Response): Promis
       sendError(res, req, 409, 'GOOGLE_CALENDAR_SYNC_PENDING', 'errors.googleCalendar.syncPending');
       return;
     }
-    if (result.status === 'not_connected') {
-      sendError(res, req, 400, 'GOOGLE_CALENDAR_NOT_CONNECTED', 'errors.googleCalendar.notConnected');
-      return;
-    }
+    // There was a valid selection before enqueueing. A missing or replaced
+    // grant now means the client must reload the account list.
+    if (result.status === 'not_connected') return changed(req, res);
     if (result.status === 'needs_reconnect') {
       sendError(res, req, 409, 'GOOGLE_CALENDAR_RECONNECT', 'errors.googleCalendar.needsReconnect');
       return;
