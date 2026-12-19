@@ -2,6 +2,40 @@
 
 **Estado da validação** — Os testes locais passaram com dados fictícios. OAuth de terceiros, caixas de teste hospedadas e inferência externa permanecem pendentes e sem autorização. Esta página complementa [a descrição do fluxo e das restrições](EMAIL_IMPORT.md).
 
+## Instância local sem credenciais
+
+A instância de preparação usa o esquema SQLite e o serviço de status de e-mail da Jarvi. Tem uma tela própria em **Apps**, dois perfis fictícios e uma API somente de leitura. Serve para conferir o estado inicial antes da autorização. A suíte simulada abaixo continua sendo o caminho para exercitar a conexão, a leitura, a IA e a criação de tarefas.
+
+Na raiz da branch `codex/mail-import`, com Node 24, dependências e `packages/shared/dist` já presentes, executar o comando a seguir em primeiro plano.
+
+```sh
+sh packages/backend/scripts/mail-instance.sh
+```
+
+| Perfil | Acesso local | Identidade fictícia |
+|---|---|---|
+| A | [Abrir Ana](http://127.0.0.1:43170/apps) | `ana@example.test` |
+| B | [Abrir Bruno](http://127.0.0.1:43171/apps) | `bruno@example.test` |
+
+- O terminal mostra o PID e as duas origens quando o processo está pronto. Se uma porta estiver ocupada, a inicialização falha sem encerrar o outro programa. Para obter portas temporárias, acrescentar `--ephemeral` e usar as URLs impressas. Usar **Verificar novamente** para repetir as consultas de estado.
+- Cada porta fixa um perfil no servidor. Não há senha, JWT, sessão real ou troca de usuário por cabeçalho ou parâmetro. Quem tiver acesso ao computador pode abrir ambos os perfis. Esses endereços não constituem autenticação. Usar só dados fictícios e nunca expor em túnel, proxy ou rede pública.
+- O banco nasce em memória com dois usuários. A inicialização testa o filtro por usuário com duas tarefas temporárias, desfaz a inserção e aplica `PRAGMA query_only=ON`. O estado esperado tem zero tarefas, vínculos ou concessões e os dois provedores com `configured: false` e `aiConfigured: false`.
+- O [inicializador](../packages/backend/scripts/mail-instance.sh) limpa o ambiente. O [servidor dedicado](../packages/backend/scripts/mail-instance.cjs) ignora arquivos de ambiente e a configuração Vite padrão, monta a página em memória e atende somente em `127.0.0.1`. Não inicia o backend geral, workers, Redis, agendadores, Calendar, chat, pixels ou PostHog. Bloqueia clientes de rede no processo e restringe o navegador à mesma origem. São controles da aplicação, sem alteração do firewall da máquina.
+- Estão disponíveis apenas GETs para a página e seus arquivos, `/api/auth/profile`, `/api/tasks`, `/api/instance`, `/api/mail/gmail/status` e `/api/mail/outlook/status`. Os métodos de escrita e as rotas de autorização, retorno, leitura de mensagens e IA estão indisponíveis. O serviço não lê nem salva credenciais de provedores.
+- Para encerrar, usar **Ctrl+C** no processo da instância ou enviar **SIGTERM** ao PID conferido. Isso fecha as duas portas e descarta o banco. Reiniciar cria outro banco. Fechar apenas a aba mantém o processo em execução.
+- As portas 43170 e 43171 **não são retornos OAuth**. Uma etapa externa futura dependerá de autorização separada, autenticação de teste e uma entrada apropriada para os provedores. Não apontar clientes externos para os perfis sem senha. As variáveis da seção de acessos futuros não habilitam o modo conectado nesta instância.
+
+### Verificar a instância
+
+O [teste de isolamento](../packages/backend/scripts/check-mail-instance.cjs) inicia e encerra processos próprios em portas temporárias. Confere as duas identidades, a ausência de dados, os estados dos provedores, os bloqueios de escrita e de origem, o tráfego do Chromium, a navegação por teclado e o descarte ao reiniciar. O comando usa o Chromium já instalado indicado na revisão abaixo.
+
+```sh
+node_modules/.bin/tsc --noEmit -p packages/web/scripts/mail-instance
+env -i PATH="$PATH" HOME="$HOME" \
+  CHROMIUM_PATH="$HOME/Library/Caches/ms-playwright/chromium_headless_shell-1234/chrome-headless-shell-mac-arm64/chrome-headless-shell" \
+  node packages/backend/scripts/check-mail-instance.cjs
+```
+
 ## O que foi verificado nesta branch
 
 Revisão do código de aplicação em `codex/mail-import`, commit `4db328f`. A referência local de `origin/main` em `24c1549` acrescentava apenas alterações de marketing desde a base `05cca2a`. A revisão não atualizou o remoto nem incorporou outras branches.
@@ -55,7 +89,7 @@ Para rodar somente os dois cenários integrados, inserir `--test-name-pattern="o
 
 ## Acessos que faltam para a etapa externa
 
-Os endereços locais abaixo são uma proposta compatível com a validação de URLs da branch. As portas 3000 e 3001 do teste offline são interceptadas. Não há servidores permanentes nesses endereços. Para um ensaio futuro, reservar as duas portas em loopback e confirmar as regras do cliente de cada provedor antes de aprovar a configuração. O código aceita HTTP apenas com o nome `localhost` fora de produção.
+Os endereços abaixo pertencem somente à proposta de etapa externa, compatível com a validação de URLs da branch. As portas 3000 e 3001 do teste offline são interceptadas. Não há servidores permanentes nesses endereços. Para um ensaio futuro, reservar as duas portas em loopback e confirmar as regras do cliente de cada provedor antes de aprovar a configuração. O código aceita HTTP apenas com o nome `localhost` fora de produção.
 
 | Responsável | Acesso mínimo futuro e finalidade | Limites |
 |---|---|---|
@@ -77,7 +111,7 @@ Os endereços locais abaixo são uma proposta compatível com a validação de U
 | `MAIL_OUTLOOK_CLIENT_ID`, `MAIL_OUTLOOK_CLIENT_SECRET`, `MAIL_OUTLOOK_REDIRECT_URI` | Identificador do aplicativo, segredo do cliente e retorno do registro Web de teste. |
 | `MAIL_AI_ENABLED`, `OPENAI_API_KEY` | Manter a IA desligada na fase de metadados. A branch só oferece a ampliação quando o sinalizador vale `true` e há uma chave no servidor. Sem aprovação para configurar IA, parar nessa fase e manter o corpo e o modelo simulados. |
 
-O servidor geral em [index.ts](../packages/backend/src/index.ts) carrega ambiente, filas e agendadores. A web inicializa [um pixel com valor padrão](../packages/web/src/lib/openaiPixel.ts). A futura instância precisa impedir essas saídas, com serviços auxiliares e telemetria desativados ou bloqueados. Antes de usar contas externas, validar um processo dedicado, vinculado apenas ao loopback, com autenticação de teste, CORS limitado à web local, callbacks e política de saída restrita. O teste offline não é esse servidor e não aceita credenciais reais.
+O servidor geral em [index.ts](../packages/backend/src/index.ts) carrega ambiente, filas e agendadores. A web inicializa [um pixel com valor padrão](../packages/web/src/lib/openaiPixel.ts). A futura instância conectada também precisará impedir essas saídas, com serviços auxiliares e telemetria desativados ou bloqueados. Antes de usar contas externas, validar um processo dedicado, vinculado apenas ao loopback, com autenticação de teste, CORS limitado à web local, callbacks e política de saída restrita. O teste offline não é esse servidor e não aceita credenciais reais.
 
 | Destino HTTPS da implementação | Finalidade na etapa futura |
 |---|---|

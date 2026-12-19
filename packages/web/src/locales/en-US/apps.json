@@ -178,5 +178,24 @@
       "revoke": "We couldn't revoke the key.",
       "disconnect": "We couldn't disconnect."
     }
+  },
+  "localValidation": {
+    "brand": "Jarvi · Local environment",
+    "title": "Email validation",
+    "profile": "Test profile",
+    "storage": "In-memory SQLite",
+    "storageInfo": "Read only. Data is discarded when the instance stops.",
+    "disabled": "Telemetry, queues and schedulers are off.",
+    "blocked": "Disconnected",
+    "intro": "Both profiles use the same temporary database. Each local address only shows data for its assigned profile.",
+    "offline": "No credentials are configured. OAuth and AI analysis are blocked.",
+    "ready": "Isolation verified",
+    "checking": "Checking the environment…",
+    "check": "Check again",
+    "failed": "Could not confirm isolation. Check the local process before continuing.",
+    "providers": "Providers",
+    "environment": "Environment",
+    "policy": "External access blocked",
+    "count": "No tasks or connected mailboxes."
   }
 }

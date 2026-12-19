@@ -178,5 +178,24 @@
       "revoke": "Não foi possível revogar a chave.",
       "disconnect": "Não foi possível desconectar."
     }
+  },
+  "localValidation": {
+    "brand": "Jarvi · Ambiente local",
+    "title": "Validação de e-mail",
+    "profile": "Perfil de teste",
+    "storage": "SQLite em memória",
+    "storageInfo": "Somente leitura. Os dados são descartados ao encerrar a instância.",
+    "disabled": "Telemetria, filas e agendadores desativados.",
+    "blocked": "Sem conexão",
+    "intro": "Os dois perfis usam o mesmo banco temporário. Cada endereço local mostra apenas os dados do perfil selecionado.",
+    "offline": "As credenciais estão ausentes. OAuth e análise por IA permanecem bloqueados.",
+    "ready": "Isolamento verificado",
+    "checking": "Verificando o ambiente…",
+    "check": "Verificar novamente",
+    "failed": "Não foi possível confirmar o isolamento. Verifique o processo local antes de continuar.",
+    "providers": "Provedores",
+    "environment": "Ambiente",
+    "policy": "Acesso externo bloqueado",
+    "count": "Nenhuma tarefa ou caixa conectada."
   }
 }
