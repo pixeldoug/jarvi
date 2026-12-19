@@ -72,8 +72,9 @@ export function isSubscriptionRequired(status: number, data: Record<string, unkn
  * when the subscription is required. For callers that use `fetch` directly.
  */
 export function reportApiFailure(status: number, data: Record<string, unknown>, token: string | null): void {
-  // Only a rejection of the active session signs out (not a stale in-flight request).
-  if (isSessionRejection(status, data) && token && token === sessionToken) appEvents.emit('unauthorized');
+  // Neither a sign-out nor a paywall belongs to the next session.
+  if (token !== sessionToken) return;
+  if (token && isSessionRejection(status, data)) appEvents.emit('unauthorized');
   if (isSubscriptionRequired(status, data)) appEvents.emit('subscription_required');
 }
 

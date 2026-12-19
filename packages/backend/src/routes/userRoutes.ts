@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
 import { authenticateToken } from '../middleware/auth';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
+import { withSqliteTransaction } from '../database/sqliteWrites';
 import { sendEmailChangeConfirmation } from '../services/emailService';
 import { sendVerificationCode } from '../services/whatsappService';
 import { validatePasswordStrength } from '../utils/passwordValidator';
@@ -1595,49 +1596,52 @@ router.delete('/me', authenticateToken, async (req: Request, res: Response) => {
         client.release();
       }
     } else {
-      const db = getDatabase();
-
-      await db.run('DELETE FROM task_subtasks WHERE task_id IN (SELECT id FROM tasks WHERE user_id = ?)', [userId]);
-      await db.run('DELETE FROM pending_tasks WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM tasks WHERE user_id = ?', [userId]);
-      await db.run(
-        'DELETE FROM note_transcript_segments WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR user_id = ?',
-        [userId, userId]
-      );
-      await db.run(
-        'DELETE FROM note_step_tasks WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR user_id = ?',
-        [userId, userId]
-      );
-      await db.run(
-        'DELETE FROM note_step_wordings WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR user_id = ?',
-        [userId, userId]
-      );
-      await db.run(
-        'DELETE FROM note_pins WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR user_id = ?',
-        [userId, userId]
-      );
-      await db.run(
-        'DELETE FROM note_shares WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR shared_with_user_id = ?',
-        [userId, userId]
-      );
-      await db.run('DELETE FROM notes WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM chat_messages WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM chat_conversations WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM plan_usage_items WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM task_description_versions WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM categories WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM lists WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM user_memory_profiles WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM gmail_processed_emails WHERE user_id = ?', [userId]);
-      for (const table of ['channels', 'import_pages', 'imports', 'quota', 'history', 'write_locks']) {
-        await db.run(`DELETE FROM google_calendar_${table} WHERE user_id = ?`, [userId]);
-      }
-      await db.run('DELETE FROM google_calendar_links WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM google_calendar_connections WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM daily_summary_deliveries WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM weekly_planning_deliveries WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM agent_month_usage WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM users WHERE id = ?', [userId]);
+      // SQLite does not enforce cascades here. Serialize the local cleanup
+      // with task deletion and undo so neither can recreate rows midway.
+      await withSqliteTransaction(async db => {
+        await db.run('DELETE FROM task_subtasks WHERE task_id IN (SELECT id FROM tasks WHERE user_id = ?)', [userId]);
+        await db.run('DELETE FROM pending_tasks WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM task_undo_receipts WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM tasks WHERE user_id = ?', [userId]);
+        await db.run(
+          'DELETE FROM note_transcript_segments WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR user_id = ?',
+          [userId, userId]
+        );
+        await db.run(
+          'DELETE FROM note_step_tasks WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR user_id = ?',
+          [userId, userId]
+        );
+        await db.run(
+          'DELETE FROM note_step_wordings WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR user_id = ?',
+          [userId, userId]
+        );
+        await db.run(
+          'DELETE FROM note_pins WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR user_id = ?',
+          [userId, userId]
+        );
+        await db.run(
+          'DELETE FROM note_shares WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR shared_with_user_id = ?',
+          [userId, userId]
+        );
+        await db.run('DELETE FROM notes WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM chat_messages WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM chat_conversations WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM plan_usage_items WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM task_description_versions WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM categories WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM lists WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM user_memory_profiles WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM gmail_processed_emails WHERE user_id = ?', [userId]);
+        for (const table of ['channels', 'import_pages', 'imports', 'quota', 'history', 'write_locks']) {
+          await db.run(`DELETE FROM google_calendar_${table} WHERE user_id = ?`, [userId]);
+        }
+        await db.run('DELETE FROM google_calendar_links WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM google_calendar_connections WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM daily_summary_deliveries WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM weekly_planning_deliveries WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM agent_month_usage WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM users WHERE id = ?', [userId]);
+      });
     }
 
     console.log(`🗑️ Account deleted for user ${userId}`);

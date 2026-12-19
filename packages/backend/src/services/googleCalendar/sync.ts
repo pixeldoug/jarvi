@@ -670,12 +670,34 @@ async function exportTasks(
         // whose ownership we just verified.
         await writeExportLink(connection, 'request', () =>
           updateLink(userId, link.id, { fingerprint: null, eventDate: null, exportState: 'deleting' }));
-        await checkRequest();
-        if (!await currentLink({ ...link, fingerprint: null, export_state: 'deleting' }) || await stillEligible(link.task_id)) return;
-        const outcome = await api.deleteEvent(link.event_id);
-        if (outcome === 'gone' && link.export_state !== 'deleting') {
-          // The user may have deleted the event between the lookup and
-          // DELETE. A retry of our own uncertain DELETE is different.
+        const pending = { ...link, fingerprint: null, export_state: 'deleting' as const };
+        let mayHaveDeleted = false;
+        let outcome;
+        try {
+          await checkRequest();
+          if (!await currentLink(pending) || await stillEligible(link.task_id)) return;
+          mayHaveDeleted = true;
+          outcome = await api.deleteEvent(link.event_id);
+        } catch (error) {
+          // Timeouts and server errors can leave the outcome unknown.
+          const status = googleErrorStatus(error);
+          if (isAuthRevoked(error) || (status && status >= 400 && status < 500 && status !== 408 && status !== 499)) {
+            mayHaveDeleted = false;
+          }
+          throw error;
+        } finally {
+          if (!mayHaveDeleted) {
+            await writeExportLink(connection, 'commit', async () => {
+              if (!await currentLink(pending)) return;
+              // A previous uncertain write just passed the ownership lookup.
+              // An empty tuple forces a PATCH, never a new INSERT or revival.
+              await updateLink(userId, link.id, { fingerprint: link.fingerprint ?? '[]', eventDate: link.event_date });
+            });
+          }
+        }
+        if (outcome === 'gone') {
+          // Even on a retry, a DELETE is only sent after confirming the
+          // event is still active. An earlier successful DELETE stops at GET.
           await writeExportLink(connection, 'commit', () => tombstoneLink(userId, link.id));
           return;
         }

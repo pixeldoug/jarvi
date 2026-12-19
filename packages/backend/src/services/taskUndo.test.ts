@@ -38,13 +38,12 @@ describe('task undo through the authenticated router', () => {
     process.env.JARVI_FORCE_PLAN = 'free';
     delete process.env.GOOGLE_CALENDAR_REDIRECT_URI;
     await initializeDatabase();
-    await getDatabase().run("INSERT INTO users (id, email, name, password, subscription_status) VALUES (?, ?, ?, '-', 'none')",
-      user.id, user.email, user.name);
     const { generateToken } = await import('../middleware/auth');
     const { default: routes } = await import('../routes/taskRoutes');
+    const { default: users } = await import('../routes/userRoutes');
     const { localeMiddleware } = await import('../middleware/locale');
     token = generateToken(user);
-    const app = express().use(express.json(), localeMiddleware).use('/api/tasks', routes);
+    const app = express().use(express.json(), localeMiddleware).use('/api/tasks', routes).use('/api/users', users);
     await new Promise<void>((resolve, reject) => {
       server = app.listen(0, '127.0.0.1', resolve).on('error', reject);
     });
@@ -53,6 +52,8 @@ describe('task undo through the authenticated router', () => {
 
   beforeEach(async () => {
     await getDatabase().exec('DELETE FROM tasks; DELETE FROM plan_usage_items; DELETE FROM task_undo_receipts');
+    await getDatabase().run("INSERT OR IGNORE INTO users (id, email, name, password, subscription_status) VALUES (?, ?, ?, '-', 'none')",
+      user.id, user.email, user.name);
     process.env.JARVI_FORCE_PLAN = 'free';
   });
 
@@ -82,6 +83,60 @@ describe('task undo through the authenticated router', () => {
       assert.equal((await getUsage(user.id)).task, limit);
       assert.equal((await request(id, deleted.data.receipt)).status, 404);
     }
+  });
+
+  it('keeps the original wall-clock timestamps including fractional seconds', async () => {
+    const db = getDatabase();
+    await add('local-time');
+    const stored = {
+      due_date: '2026-12-19 00:00:00', recurrence_until: '2027-03-28 02:30:00.912345', created_at: '2026-12-18 23:59:59.999987',
+    };
+    await db.run("UPDATE tasks SET due_date = ?, recurrence_until = ?, created_at = ? WHERE id = 'local-time'",
+      stored.due_date, stored.recurrence_until, stored.created_at);
+    const { data: { receipt } } = await request('local-time');
+    assert.equal((await request('local-time', receipt)).status, 201);
+    assert.deepEqual(await db.get("SELECT due_date, recurrence_until, created_at FROM tasks WHERE id = 'local-time'"), stored);
+  });
+
+  it('invalidates undo when deleting the SQLite account, including a request already in flight', async t => {
+    const db = getDatabase();
+    const stripe = await import('./stripeService');
+    t.mock.method(stripe, 'cancelSubscriptionForDeletion', async () => {});
+    const { saveConnection, claimLink, listLinks } = await import('./googleCalendar/store');
+    const sync = await import('./googleCalendar/sync');
+    const connectionId = await saveConnection(user.id, { accessToken: 'fake', refreshToken: 'fake' }, user.email);
+    await add('gone');
+    await recordUsage(user.id, 'task', ['gone']);
+    await claimLink({
+      connectionId, taskId: 'gone', userId: user.id, eventId: 'test-event',
+      direction: 'export', fingerprint: 'original', eventDate: null,
+    });
+    const { data: { receipt } } = await request('gone');
+    await db.run("INSERT INTO users (id, email, name, password) VALUES ('other', 'other@example.test', 'Other', '-')");
+    await db.run("INSERT INTO task_undo_receipts VALUES ('other', 'other-task', 'keep', ?)", Date.now() + 30_000);
+    const row = await db.get("SELECT * FROM task_undo_receipts WHERE task_id = 'gone'");
+    assert.ok(row);
+    // The first validation passed. Finish account deletion before consuming
+    // the receipt, as if another request held the outbound lock.
+    t.mock.method(sync, 'serializeCalendarChange', async (_id: string, work: () => Promise<unknown>) => {
+      const response = await fetch(new URL('/api/users/me', endpoint), {
+        method: 'DELETE', headers: { Authorization: `Bearer ${token}` },
+      });
+      assert.equal(response.status, 200);
+      assert.equal(await db.get('SELECT id FROM users WHERE id = ?', user.id), undefined);
+      assert.equal(await db.get('SELECT 1 FROM task_undo_receipts WHERE user_id = ?', user.id), undefined);
+      // Also simulate an orphan receipt left by a previous version without
+      // SQLite foreign key enforcement. It must fail the transactional check.
+      await db.run('INSERT INTO task_undo_receipts (user_id, task_id, digest, expires_at) VALUES (?, ?, ?, ?)',
+        row.user_id, row.task_id, row.digest, row.expires_at);
+      return work();
+    }, { times: 1 });
+    assert.equal((await request('gone', receipt)).status, 404);
+    assert.equal((await request('gone', receipt)).status, 404);
+    assert.equal(await db.get('SELECT 1 FROM tasks WHERE user_id = ?', user.id), undefined);
+    assert.deepEqual(await listLinks(user.id), []);
+    assert.ok(await db.get("SELECT 1 FROM task_undo_receipts WHERE user_id = 'other'"));
+    assert.equal((await getUsage(user.id)).task, 0);
   });
 
   it('can retry the original receipt after a backend process exits before commit', async () => {

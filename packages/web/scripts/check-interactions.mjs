@@ -206,7 +206,9 @@ async function checkCalendar(page, visit) {
   // wait for the cache update on each side of the restore request.
   const rowTitle = page.locator('[class*="taskItem_"]').getByText(tasks[1].title, { exact: true });
   const restored = { ...tasks[1], calendar_export: true };
-  await page.route('**/api/tasks/1?undo=1', route => route.fulfill({ json: { receipt: 'single-use' } }));
+  let legacyUndo = false;
+  await page.route('**/api/tasks/1?undo=1', route =>
+    route.fulfill(legacyUndo ? { status: 204 } : { json: { receipt: 'single-use' } }));
   await page.route('**/api/tasks/1/restore', route => route.fulfill({ json: restored }));
   const removed = page.waitForRequest('**/api/tasks/1?undo=1');
   await page.getByRole('button', { name: 'Excluir tarefa', exact: true }).first().click();
@@ -219,22 +221,44 @@ async function checkCalendar(page, visit) {
   await rowTitle.waitFor();
   assert.equal(await rowTitle.count(), 1);
 
-  // The response belongs to the session that started undo, even if another
-  // tab signs in while the POST is in flight.
-  await visit('/tasks');
-  await page.getByText(tasks[1].title, { exact: true }).first().click();
-  await page.getByRole('button', { name: 'Excluir tarefa', exact: true }).first().click();
-  await rowTitle.waitFor({ state: 'detached' });
-  await page.route('**/api/tasks/1/restore', async route => {
-    await page.evaluate(() => localStorage.setItem('jarvi_token', 'another-session'));
-    await route.fulfill({ json: { ...restored, title: 'Previous session only' } });
-  });
-  const stale = page.waitForResponse('**/api/tasks/1/restore');
-  await page.getByRole('button', { name: 'Desfazer', exact: true }).click();
-  await (await stale).finished();
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  assert.equal(await page.getByText('Previous session only', { exact: true }).count(), 0);
-  assert.equal(await page.getByText('Tarefa restaurada', { exact: true }).count(), 0);
+  // The HTTP client can emit a global upgrade event before the caller
+  // sees the error. Exercise both the receipt and legacy POST paths.
+  const limit = { error: 'plan_limit_reached', kind: 'task', limit: 15 };
+  for (const { legacy, status, json, active = false } of [
+    { legacy: false, status: 201, json: { ...restored, title: 'Previous session only' } },
+    { legacy: false, status: 403, json: limit },
+    { legacy: true, status: 403, json: limit },
+    { legacy: true, status: 403, json: { code: 'SUBSCRIPTION_REQUIRED' } },
+    { legacy: false, status: 403, json: limit, active: true },
+  ]) {
+    legacyUndo = legacy;
+    await visit('/tasks');
+    await rowTitle.click();
+    await page.getByRole('button', { name: 'Excluir tarefa', exact: true }).first().click();
+    await rowTitle.waitFor({ state: 'detached' });
+    await page.evaluate(() => {
+      window.planEvents = [];
+      for (const name of ['jarvi:plan_required', 'jarvi:subscription_required']) {
+        window.addEventListener(name, () => window.planEvents.push(name));
+      }
+    });
+    const path = legacy ? '/api/tasks' : '/api/tasks/1/restore';
+    const reply = async route => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      if (!active) await page.evaluate(() => localStorage.setItem('jarvi_token', 'another-session'));
+      await route.fulfill({ status, json });
+    };
+    await page.route('**' + path, reply);
+    const response = page.waitForResponse(res => res.url().endsWith(path) && res.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Desfazer', exact: true }).click();
+    await (await response).finished();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.deepEqual(await page.evaluate(() => window.planEvents), active ? ['jarvi:plan_required'] : []);
+    assert.equal(await page.getByText('Previous session only', { exact: true }).count(), 0);
+    assert.equal(await page.getByText('Tarefa restaurada', { exact: true }).count(), 0);
+    if (!active) assert.equal(await page.getByText('Não foi possível desfazer.', { exact: true }).count(), 0);
+    await page.unroute('**' + path, reply);
+  }
 
   for (const [status, json] of [
     [200, { configured: false }],

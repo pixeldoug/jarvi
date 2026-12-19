@@ -1472,6 +1472,81 @@ describe('Google Calendar sync', () => {
       assert.deepEqual(await listLinks(USER), []);
     });
 
+    for (const blocked of ['quota-before-send', '429', '403']) {
+      it(`does not revive a manually deleted event after a blocked DELETE (${blocked})`, async () => {
+        const run = () => sync({ connectionId: primaryId, scope: 'export' });
+        await addTask('blocked', 'Private', '2026-12-16', '09:00');
+        await run();
+        const [original] = await listLinks(USER);
+        const { receipt } = await taskRequest('blocked');
+        assert.ok(receipt);
+        const db = getDatabase();
+        if (blocked === 'quota-before-send') {
+          await db.exec(`CREATE TRIGGER pause_export AFTER UPDATE OF export_state ON google_calendar_links
+            WHEN NEW.export_state = 'deleting' BEGIN
+              INSERT INTO google_calendar_quota (user_id, connected_at, retry_at, attempts, connection_id)
+              SELECT user_id, connected_at, ${Date.now() + 60_000}, 1, connection_id FROM google_calendar_connections
+              WHERE user_id = NEW.user_id AND connection_id = NEW.connection_id;
+            END`);
+        }
+        let attempts = 0;
+        calendar.deleteEvent = async () => {
+          attempts++;
+          throw Object.assign(new Error('refused'), { code: Number(blocked) });
+        };
+        try {
+          const result = await run();
+          if (blocked === '403') assert.equal(result.exportFailures, 1);
+          else assert.equal(result.throttleReason, 'quota');
+          assert.equal(attempts, blocked === 'quota-before-send' ? 0 : 1);
+          assert.deepEqual(await listLinks(USER), [original]);
+        } finally {
+          await db.exec('DROP TRIGGER IF EXISTS pause_export');
+        }
+        assert.equal((await taskRequest('blocked', receipt)).status, 201);
+        calendar.userDeletes(original.event_id);
+        await elapseBackoff();
+        calendar.calls = [];
+        await run();
+        assert.deepEqual(calendar.writes(), []);
+        await db.run("UPDATE tasks SET title = 'Edited' WHERE id = 'blocked'");
+        await run();
+        assert.equal(calendar.events.size, 0);
+        assert.ok((await listLinks(USER))[0].removed_at);
+      });
+    }
+
+    for (const second of ['refused', 'gone']) {
+      it(`does not revive an event if the retried DELETE is ${second} after verifying ownership`, async () => {
+        const run = () => sync({ connectionId: primaryId, scope: 'export' });
+        await addTask('verified', 'Private', '2026-12-16', '09:00');
+        await run();
+        const { receipt } = await taskRequest('verified');
+        assert.ok(receipt);
+        const id = exportEventId('verified');
+        calendar.deleteEvent = async () => { throw Object.assign(new Error('unknown'), { code: 503 }); };
+        assert.equal((await run()).exportFailures, 1);
+        assert.equal((await listLinks(USER))[0].export_state, 'deleting');
+        calendar.deleteEvent = async () => {
+          if (second === 'refused') throw Object.assign(new Error('quota'), { code: 429 });
+          calendar.userDeletes(id);
+          return 'gone';
+        };
+        const result = await run();
+        if (second === 'refused') {
+          assert.equal(result.throttleReason, 'quota');
+          calendar.userDeletes(id);
+          await elapseBackoff();
+        } else assert.equal(result.exportRemoved, 0);
+        assert.equal((await taskRequest('verified', receipt)).status, 201);
+        calendar.calls = [];
+        await run();
+        assert.equal(calendar.events.size, 0);
+        assert.ok(!calendar.calls.some(call => call.startsWith('insert:')));
+        assert.ok((await listLinks(USER))[0].removed_at);
+      });
+    }
+
     it('distinguishes a lost Jarvi DELETE from a previous manual deletion on undo', async () => {
       await addTask('lost', 'Private', '2026-12-16', '09:00');
       const run = () => sync({ connectionId: primaryId, scope: 'export' });
@@ -3537,6 +3612,29 @@ describe('Google Calendar sync', () => {
       assert.equal((await sync({ scope: 'export' })).exported, 1);
       assert.equal(calendar.events.get(eventId)?.status, 'confirmed');
       assert.equal((await listLinks(USER)).length, 1);
+    });
+
+    it('withdraws delete intent if the task opts back in during the last check', async () => {
+      await addTask('opt-back', 'Task', '2026-12-16', '09:00');
+      const run = () => sync({ scope: 'export' });
+      await run();
+      const [original] = await listLinks(USER);
+      const db = getDatabase();
+      await db.exec(`UPDATE tasks SET calendar_export = FALSE WHERE id = 'opt-back';
+        CREATE TRIGGER opt_back AFTER UPDATE OF export_state ON google_calendar_links
+        WHEN NEW.export_state = 'deleting' BEGIN
+          UPDATE tasks SET calendar_export = TRUE WHERE id = NEW.task_id;
+        END`);
+      calendar.calls = [];
+      try {
+        await run();
+        assert.deepEqual(await listLinks(USER), [original]);
+        calendar.userDeletes(original.event_id);
+        await run();
+        assert.deepEqual(calendar.writes(), []);
+      } finally {
+        await db.exec('DROP TRIGGER opt_back');
+      }
     });
 
     it('retries a failed delete while opted out without restoring the event', async () => {

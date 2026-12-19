@@ -18,6 +18,12 @@ const columns = [
   'media_attachments', 'agent_triad_skips', 'sort_order', 'created_at', 'calendar_export',
 ];
 
+// PostgreSQL reads TIMESTAMP without time zone as a local Date. Capture the
+// stored wall clock (including microseconds) before JSON can convert it to UTC.
+const receiptFields = columns.map(key =>
+  ['due_date', 'recurrence_until', 'created_at'].includes(key) ? `CAST(${key} AS TEXT) AS ${key}` : key,
+).join(', ');
+
 type Binding = Pick<CalendarLink, 'connection_id' | 'direction' | 'event_id' | 'removed_at' | 'fingerprint' | 'event_date'>;
 interface UndoSnapshot {
   task: Record<string, unknown>;
@@ -32,7 +38,7 @@ export class UndoQuotaExceeded extends Error {
 export function deleteWithUndo(userId: string, taskId: string) {
   return calendarTransaction(userId, async () => {
     const task = await calendarDb.one<Record<string, unknown>>(
-      'DELETE FROM tasks WHERE id = $1 AND user_id = $2 RETURNING *', [taskId, userId],
+      `DELETE FROM tasks WHERE id = $1 AND user_id = $2 RETURNING ${receiptFields}`, [taskId, userId],
     );
     if (!task) return null;
     const link = await calendarDb.one<Binding>(
@@ -101,7 +107,10 @@ export async function restoreDeletedTask(userId: string, taskId: string, receipt
   // Validate before parsing or waiting. Keep the original digest intact until
   // commit so a crashed worker cannot invalidate a still-usable receipt.
   const params = [userId, taskId, digest(receipt), Date.now()];
-  const match = 'user_id = $1 AND task_id = $2 AND digest = $3 AND expires_at > $4';
+  // A valid JWT can outlive a deleted account. Recheck the owner at
+  // consumption too, including for orphan receipts in older SQLite databases.
+  const match = `user_id = $1 AND task_id = $2 AND digest = $3 AND expires_at > $4
+    AND EXISTS (SELECT 1 FROM users WHERE id = task_undo_receipts.user_id)`;
   if (!await calendarDb.one(`SELECT 1 FROM task_undo_receipts WHERE ${match}`, params)) return null;
 
   const { task, link, chargedPeriod }: UndoSnapshot = JSON.parse(receipt);
