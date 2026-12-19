@@ -57,3 +57,53 @@ it('locks Calendar and notes before deleting tasks and notifies affected recipie
     'google_calendar_connections', 'COMMIT', 'release', 'task:changed:notes:bia',
   ]);
 });
+
+for (const accountGone of [false, true]) {
+  it(`locks recipient tasks before revoking a share, like DELETE /me (account gone: ${accountGone})`, async t => {
+    const { unshareNote } = await import('../controllers/noteShareController');
+    const tasks = await import('../services/taskInsert');
+    const calls: string[] = [];
+    t.mock.method(tasks, 'emitTaskEvent', (id: string) => calls.push(`notify ${id}`));
+    const client = {
+      query: async (sql: string, params: unknown[]) => {
+        if (sql.includes('FROM notes')) {
+          assert.match(sql, /FOR UPDATE/);
+          assert.deepEqual(params, ['note', 'owner']);
+          calls.push('lock note');
+          return { rows: [{ id: 'note' }] };
+        }
+        if (sql.includes('FROM tasks')) {
+          // A bare FOR UPDATE on this join would also lock the share too soon.
+          assert.match(sql, /ORDER BY t\.id FOR UPDATE OF t$/);
+          assert.match(sql, /s\.shared_with_user_id = t\.user_id/);
+          assert.deepEqual(params, ['share', 'note', 'owner']);
+          calls.push('lock tasks');
+          return { rows: accountGone ? [] : [{ id: 'task' }] };
+        }
+        if (sql.includes('DELETE FROM note_shares')) {
+          assert.deepEqual(params, ['share', 'note', 'owner']);
+          calls.push('delete share');
+          return { rows: accountGone ? [] : [{ shared_with_user_id: 'recipient' }] };
+        }
+        if (sql.includes('UPDATE tasks')) {
+          assert.deepEqual(params, ['note', 'recipient']);
+          calls.push('unlink');
+          return { rowCount: 1 };
+        }
+        calls.push(sql);
+      },
+      release: () => calls.push('release'),
+    };
+    t.mock.method(database, 'isPostgreSQL', () => true);
+    t.mock.method(database, 'getPool', () => ({ connect: async () => client }));
+    let status = 200;
+    const req = { user: { id: 'owner' }, params: { noteId: 'note', shareId: 'share' } } as unknown as Request;
+    const res = { status(code: number) { status = code; return this; }, json() {} } as unknown as Response;
+    await unshareNote(req, res);
+    assert.equal(status, accountGone ? 404 : 200);
+    assert.deepEqual(calls, [
+      'BEGIN', 'lock note', 'lock tasks', 'delete share', ...(accountGone ? [] : ['unlink']),
+      'COMMIT', 'release', ...(accountGone ? [] : ['notify recipient']),
+    ]);
+  });
+}

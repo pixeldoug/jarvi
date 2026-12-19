@@ -370,8 +370,6 @@ export const unshareNote = async (req: Request, res: Response): Promise<void> =>
       return;
     }
 
-    // Lock in the same order as task undo. DELETE waits for an in-flight
-    // restore holding the share, then the next statement sees its new task.
     let note;
     let deletedShare;
     let tasksChanged = false;
@@ -379,13 +377,25 @@ export const unshareNote = async (req: Request, res: Response): Promise<void> =>
       const client = await getPool().connect();
       try {
         await client.query('BEGIN');
+        // Exclude task undo until the share is gone. If undo already holds
+        // the note, the next statement will see the restored task.
         note = (await client.query(
-          'SELECT id FROM notes WHERE id = $1 AND user_id = $2 FOR KEY SHARE', [noteId, userId],
+          'SELECT id FROM notes WHERE id = $1 AND user_id = $2 FOR UPDATE', [noteId, userId],
         )).rows[0];
         if (note) {
+          // DELETE /users/me locks tasks by ID before deleting shares.
+          // Read the recipient here, locking only tasks until that same point.
+          const target = [shareId, noteId, userId];
+          await client.query(
+            `SELECT t.id FROM tasks t
+             JOIN note_shares s ON s.note_id = t.source_note_id AND s.shared_with_user_id = t.user_id
+             WHERE s.id = $1 AND s.note_id = $2 AND s.owner_id = $3
+             ORDER BY t.id FOR UPDATE OF t`,
+            target,
+          );
           deletedShare = (await client.query(
             'DELETE FROM note_shares WHERE id = $1 AND note_id = $2 AND owner_id = $3 RETURNING *',
-            [shareId, noteId, userId],
+            target,
           )).rows[0];
           if (deletedShare) {
             const result = await client.query(
