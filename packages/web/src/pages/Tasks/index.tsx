@@ -69,7 +69,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { useDroppable } from '@dnd-kit/core';
-import { daysSinceWeekStart, getCurrentWeekUpcomingBounds, getNextWeekBounds, taskDateGroup } from '../../lib/taskDateGroup';
+import { daysSinceWeekStart, getCurrentWeekUpcomingBounds, getLocalDateKey, getNextWeekBounds, taskDateGroup } from '../../lib/taskDateGroup';
 import styles from './Tasks.module.css';
 
 /**
@@ -86,8 +86,8 @@ function getCurrentWeekBounds(today: Date, weekStartsOn: number): { start: strin
   nextWeekStart.setDate(weekStart.getDate() + 7);
 
   return {
-    start: weekStart.toISOString().split('T')[0],
-    end: nextWeekStart.toISOString().split('T')[0],
+    start: getLocalDateKey(weekStart),
+    end: getLocalDateKey(nextWeekStart),
   };
 }
 
@@ -104,14 +104,6 @@ function getCurrentWeekDays(today: Date, weekStartsOn: number): Date[] {
     return d;
   });
 }
-
-function getLocalDateKey(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
 
 // ── Module-level constants (stable, never recreated) ─────────────────────────
 
@@ -1098,7 +1090,7 @@ export function Tasks() {
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const todayStr = today.toISOString().split('T')[0];
+    const todayStr = getLocalDateKey(today);
 
     return visibleTasks.filter(task => {
       switch (selectedList) {
@@ -1115,7 +1107,7 @@ export function Tasks() {
           const tomorrow = new Date(today);
           tomorrow.setDate(today.getDate() + 1);
           if (!task.due_date || task.completed) return false;
-          return task.due_date.split('T')[0] === tomorrow.toISOString().split('T')[0];
+          return task.due_date.split('T')[0] === getLocalDateKey(tomorrow);
         }
         case 'week': {
           // "Esta semana" = os 7 dias da semana atual (inclui dias passados para exibição agrupada)
@@ -1153,10 +1145,10 @@ export function Tasks() {
   const weekViewData = useMemo(() => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const todayStr = today.toISOString().split('T')[0];
+    const todayStr = getLocalDateKey(today);
 
     return getCurrentWeekDays(today, weekStartsOn).map((day) => {
-      const dateStr = day.toISOString().split('T')[0];
+      const dateStr = getLocalDateKey(day);
       // pt "Ter, 3" · en "Tue 3"
       const label = formatDate(day, 'weekdayDay');
       const isPast = dateStr < todayStr;
@@ -1310,7 +1302,7 @@ export function Tasks() {
   const sidebarTaskCounts = useMemo(() => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const todayStr = today.toISOString().split('T')[0];
+    const todayStr = getLocalDateKey(today);
 
     const { start: nextWeekStartStr } = getNextWeekBounds(today, weekStartsOn);
 
@@ -1381,7 +1373,10 @@ export function Tasks() {
 
   // When a category is active, pre-fill it in the ControlBar task creation form.
   const contextTaskCategory: string | undefined = selectedCategoryName ?? undefined;
-  const toggleSectionsLabel = allSectionsExpanded ? t('page.header.collapseAll') : t('page.header.expandAll');
+  const isGroupedList = selectedList === 'all' && !selectedCategoryName;
+  const toggleSectionsLabel = allSectionsExpanded
+    ? t('page.header.collapseAll')
+    : t(isGroupedList ? 'page.header.expandAllExceptCompleted' : 'page.header.expandAll');
   const activeFilterCount = countActiveFilters(activeFilters);
   const hasFilters = activeFilterCount > 0;
   const filterLabel = hasFilters
@@ -1607,10 +1602,10 @@ export function Tasks() {
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const todayStr = today.toISOString().split('T')[0];
+    const todayStr = getLocalDateKey(today);
     const tomorrow = new Date(today);
     tomorrow.setDate(tomorrow.getDate() + 1);
-    const tomorrowStr = tomorrow.toISOString().split('T')[0];
+    const tomorrowStr = getLocalDateKey(tomorrow);
     const { start: nextWeekStartStr, end: nextWeekEndStr } = getNextWeekBounds(today, weekStartsOn);
     const { start: currentWeekStartStr, end: currentWeekEndStr } = getCurrentWeekUpcomingBounds(today, weekStartsOn);
     
@@ -1624,7 +1619,7 @@ export function Tasks() {
         } else {
           const yesterday = new Date(today);
           yesterday.setDate(yesterday.getDate() - 1);
-          newDueDate = yesterday.toISOString().split('T')[0];
+          newDueDate = getLocalDateKey(yesterday);
         }
         break;
       case 'hoje':
@@ -2357,7 +2352,7 @@ export function Tasks() {
           {visibleTasks.length === 0 && !hasFilters && pendingTasks.length === 0 && !isPendingTasksLoading && (
             <TaskEmptyState
               className={styles.emptyStateFull}
-              title={t('common:status.emptyYet')}
+              title={t('page.empty.firstTaskTitle')}
               description={t('page.empty.firstTask')}
             />
           )}

@@ -25,6 +25,7 @@ import { FrequencyPicker, type FrequencyValue } from '../FrequencyPicker';
 import { useCategories } from '../../../../contexts/CategoryContext';
 import { useMergedTaskCategories } from '../../../../hooks/useMergedTaskCategories';
 import { getTaskAppSource } from '../../../../lib/taskAppSource';
+import { getLocalDateKey } from '../../../../lib/taskDateGroup';
 import { capitalizeTaskTitle } from '../../../../lib/taskTitle';
 import { formatTaskDate, formatTaskDateWeekday, isToday, parseDateString } from '../../../../lib/utils';
 import { formatFrequencyChip, parseRecurrenceConfig } from '../../../../lib/recurrence';
@@ -219,12 +220,10 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
 
   const handleFrequencyChange = async (next: FrequencyValue) => {
     const needsDefaultDate = next.recurrenceType !== 'none' && !task.due_date;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
 
     try {
       await onUpdateTask(task.id, {
-        ...(needsDefaultDate && { dueDate: today.toISOString().split('T')[0] }),
+        ...(needsDefaultDate && { dueDate: getLocalDateKey(new Date()) }),
         recurrence_type: next.recurrenceType,
         recurrence_config: next.recurrenceConfig ? JSON.stringify(next.recurrenceConfig) : null,
         recurrence_until:
@@ -353,7 +352,7 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
               selectedTime={task.time || undefined}
               onDateSelect={async (date) => {
                 try {
-                  const change = date ? { dueDate: date.toISOString().split('T')[0] } : { dueDate: '', time: '' };
+                  const change = date ? { dueDate: getLocalDateKey(date) } : { dueDate: '', time: '' };
                   await onUpdateTask(task.id, change, false);
                 } catch (error) {
                   console.error('Failed to update task date:', error);

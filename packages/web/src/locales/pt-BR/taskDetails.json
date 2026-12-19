@@ -87,7 +87,7 @@
       "suggested": "Nova tarefa sugerida via {{source}}."
     },
     "errors": {
-      "load": "Não foi possível carregar as tarefas pendentes."
+      "load": "Não foi possível carregar as sugestões."
     }
   },
   "source": {

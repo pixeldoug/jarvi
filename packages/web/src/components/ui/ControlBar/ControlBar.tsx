@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import type { RecurrenceType, TaskReminderDraft } from '@jarvi/shared';
 import { useAutoSizeTextarea } from '../../../hooks/useAutoSizeTextarea';
 import { isComposing } from '../../../lib/keyboard';
+import { getLocalDateKey } from '../../../lib/taskDateGroup';
 import { Button } from '../Button';
 import { Chip } from '../Chip';
 import { TaskDatePicker, PriorityPicker, CategoryPicker, FrequencyPicker, ReminderPicker, getCategoryLabel, type FrequencyValue } from '../../features/tasks';
@@ -320,15 +321,10 @@ export function ControlBar({
   const handleSubmitTask = async () => {
     if (!title.trim()) return;
 
-    let formattedDueDate: string | undefined;
-    if (dueDate) {
-      formattedDueDate = dueDate.toISOString().split('T')[0];
-    }
-
     const taskData: TaskCreationData = {
       title: title.trim(),
       description: description.trim(),
-      dueDate: formattedDueDate,
+      dueDate: dueDate ? getLocalDateKey(dueDate) : undefined,
       time: dueTime || undefined,
       category: category || undefined,
       priority,
