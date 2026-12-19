@@ -36,7 +36,7 @@ import {
   type CalendarApi, type EventQuery,
 } from './api';
 import {
-  checkImport, claimImport, commitImport, continueImport, createImportDrainer, finishCalendarExport,
+  CalendarImportSuperseded, checkImport, claimImport, commitImport, continueImport, createImportDrainer, finishCalendarExport,
   renewImportLease, rescheduleImport, scheduleWatches, type ImportLease, type ImportProgress,
 } from './importQueue';
 import { ensureWatch, notificationAddress, channelRetirement } from './push';
@@ -482,8 +482,9 @@ async function exportTasks(
   // Reject stale decisions when another worker already replaced the link.
   const currentLink = (link: CalendarLink) => calendarDb.one(
     `SELECT 1 FROM google_calendar_links WHERE id = $1 AND user_id = $2 AND connection_id = $3
-       AND direction = 'export' AND COALESCE(fingerprint, '') = $4 AND COALESCE(removed_at, '') = $5`,
-    [link.id, userId, connection.id, link.fingerprint ?? '', link.removed_at ?? ''],
+       AND direction = 'export' AND COALESCE(fingerprint, '') = $4 AND COALESCE(removed_at, '') = $5
+       AND COALESCE(export_state, '') = $6`,
+    [link.id, userId, connection.id, link.fingerprint ?? '', link.removed_at ?? '', link.export_state ?? ''],
   );
   // Check the grant and task in one snapshot after any wait for the lease.
   // Losing the destination aborts the write. Only a missing task on a still
@@ -534,6 +535,9 @@ async function exportTasks(
     const fingerprint = exportFingerprint(task, timezone);
 
     const canCreate = !completed && task.dueDate >= today;
+    // A confirmed local removal reserves its original destination without
+    // repeated lookups until the task becomes eligible again.
+    if (!canCreate && link?.export_state === 'removed') continue;
     if (!link || (canCreate && !link.removed_at && link.fingerprint === null)) {
       if (!link && !canCreate) continue;
       const eventId = exportEventId(task.id);
@@ -546,6 +550,11 @@ async function exportTasks(
           fingerprint: null, eventDate: null,
         }));
         if (!linkId) return;
+        if (link?.export_state === 'removed') {
+          // The retry can itself lose the response. Reconcile it on the next pass.
+          await writeExportLink(connection, 'request', () =>
+            updateLink(userId, link.id, { fingerprint: null, eventDate: null, exportState: 'deleting' }));
+        }
         const body = taskToEventBody(task, timezone, bodyOptions);
         let outcome;
         try {
@@ -601,8 +610,12 @@ async function exportTasks(
       if (link.fingerprint === null) {
         const event = await api.getEvent(link.event_id);
         if (!event || event.status === 'cancelled') {
-          await writeExportLink(connection, 'commit', () => event
-            ? tombstoneLink(userId, link.id) : deleteLink(userId, link.id));
+          await writeExportLink(connection, 'commit', () => {
+            if (link.export_state === 'deleting') {
+              return updateLink(userId, link.id, { fingerprint: null, eventDate: null, exportState: 'removed' });
+            }
+            return event ? tombstoneLink(userId, link.id) : deleteLink(userId, link.id);
+          });
           return;
         }
         if (event.extendedProperties?.private?.[JARVI_TASK_PROPERTY] !== task.id) {
@@ -626,21 +639,22 @@ async function exportTasks(
     if (writes >= MAX_EXPORT_WRITES_PER_RUN) break;
     await guard(async () => {
       if (!await currentLink(link) || await stillEligible(link.task_id)) return;
-      let owned = !link.removed_at;
-      if (owned) {
-        if (link.fingerprint === null) {
-          const event = await api.getEvent(link.event_id);
-          owned = event?.status !== 'cancelled' &&
-            event?.extendedProperties?.private?.[JARVI_TASK_PROPERTY] === link.task_id;
-        } else {
-          // A timeout or failed local commit must not leave a successful
-          // fingerprint for an event Google may already have deleted.
-          await writeExportLink(connection, 'request', () =>
-            updateLink(userId, link.id, { fingerprint: null, eventDate: null }));
-        }
+      let owned = !link.removed_at && link.export_state !== 'removed';
+      if (owned && link.fingerprint === null) {
+        const event = await api.getEvent(link.event_id);
+        owned = event?.status !== 'cancelled' &&
+          event?.extendedProperties?.private?.[JARVI_TASK_PROPERTY] === link.task_id;
         await checkRequest();
-        if (!await currentLink({ ...link, fingerprint: null }) || await stillEligible(link.task_id)) return;
-        if (owned) await api.deleteEvent(link.event_id);
+        if (!await currentLink(link) || await stillEligible(link.task_id)) return;
+      }
+      if (owned) {
+        // Record intent before the DELETE, including an unconfirmed insert
+        // whose ownership we just verified.
+        await writeExportLink(connection, 'request', () =>
+          updateLink(userId, link.id, { fingerprint: null, eventDate: null, exportState: 'deleting' }));
+        await checkRequest();
+        if (!await currentLink({ ...link, fingerprint: null, export_state: 'deleting' }) || await stillEligible(link.task_id)) return;
+        await api.deleteEvent(link.event_id);
       }
       await writeExportLink(connection, 'commit', () => deleteLink(userId, link.id));
       if (owned) result.exportRemoved++;
@@ -787,6 +801,8 @@ async function runUserSync(userId: string, options: CalendarSyncOptions): Promis
     if (exportLease?.exportOnly && failures) await rescheduleImport(exportLease, 'failure');
     else if (exportLease) await finishCalendarExport(exportLease);
   } catch (error) {
+    // A new owner (including undo of an import) already scheduled the work.
+    if (error instanceof CalendarImportSuperseded) return blockedSync(connection, options);
     if (error instanceof CalendarQuotaPause && lease) {
       await rescheduleImport(lease, 'pause', error.retryAt, progress);
       return blockedSync(connection, options);

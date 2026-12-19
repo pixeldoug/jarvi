@@ -12,8 +12,9 @@ import {
 import { RecurrenceType } from '../types/recurrence';
 import { recordTaskCreated } from '../services/taskTelemetry';
 import { sendError } from '../i18n/http';
-import { isProUser, proRequiredBody, releaseUsage } from '../services/planService';
-import { deleteWithUndo, restoreDeletedTask } from '../services/taskUndo';
+import { isProUser, planLimitBody, proRequiredBody, releaseUsage } from '../services/planService';
+import { deleteWithUndo, restoreDeletedTask, UndoQuotaExceeded } from '../services/taskUndo';
+import { CalendarConnectionChanged } from '../services/googleCalendar/store';
 import { requestCalendarExport } from '../services/googleCalendar/sync';
 
 const VALID_RECURRENCE_TYPES: RecurrenceType[] = [
@@ -427,8 +428,8 @@ export const deleteTask = async (
       return;
     }
 
-    // Grátis: a task created this month gives its slot back.
-    await releaseUsage(['task'], [id]);
+    // The undo path already released and recorded any slot in its transaction.
+    if (!undo) await releaseUsage(['task'], [id]);
     // Google Calendar: the task's event goes with it.
     requestCalendarExport(userId);
     if (receipt) res.setHeader('Cache-Control', 'no-store').status(200).json({ receipt });
@@ -455,6 +456,14 @@ export const restoreTask = async (req: Request, res: Response): Promise<void> =>
     requestCalendarExport(userId);
     res.status(201).json(task);
   } catch (error) {
+    if (error instanceof UndoQuotaExceeded) {
+      res.status(403).json(planLimitBody('task', error.check, req.locale));
+      return;
+    }
+    if (error instanceof CalendarConnectionChanged) {
+      sendError(res, req, 409, 'GOOGLE_CALENDAR_CONNECTION_CHANGED', 'errors.googleCalendar.connectionChanged');
+      return;
+    }
     console.error('Error restoring task:', error);
     sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }

@@ -31,6 +31,8 @@ const schema = [
       direction TEXT NOT NULL,
       -- What was last copied across (the event for imports, the task for exports)
       fingerprint TEXT,
+      -- A removal initiated by Jarvi can be undone, unlike a user's deletion in Google.
+      export_state TEXT,
       -- Imports: the event's day (YYYY-MM-DD), to tell "cancelled" from "outside the window"
       event_date TEXT,
       -- Set when one side was deleted by the user: the pair is never recreated
@@ -148,6 +150,9 @@ export async function migrateCalendars(database: Pool | Database, postgres: bool
       }
     }
     for (const query of schema) await exec(query);
+    if (!(await columns('google_calendar_links')).includes('export_state')) {
+      await exec('ALTER TABLE google_calendar_links ADD COLUMN export_state TEXT');
+    }
     for (const [table, names] of old) {
       const fields = (await columns(table)).filter(name => names.includes(name)).join(', ');
       await exec(`INSERT INTO ${table} (${fields}, connection_id)

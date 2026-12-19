@@ -1471,6 +1471,126 @@ describe('Google Calendar sync', () => {
       assert.equal(await getDatabase().get("SELECT 1 FROM task_undo_receipts WHERE task_id = 'legacy-task'"), undefined);
     });
 
+    it('accepts undo before the outbound lock wait and rejects replay while queued', async t => {
+      await addTask('waiting', 'Original', '2026-12-16', '09:00');
+      await sync({ connectionId: primaryId, scope: 'export' });
+      const { receipt } = await taskRequest('waiting');
+      assert.ok(receipt);
+      const now = Date.now();
+      const clock = t.mock.method(Date, 'now', () => now);
+      const lock = store.withCalendarWriteLock;
+      let replay: ReturnType<typeof taskRequest> | undefined;
+      t.mock.method(store, 'withCalendarWriteLock', (user: string, work: () => Promise<unknown>) => {
+        if (!replay) {
+          replay = taskRequest('waiting', receipt);
+          clock.mock.mockImplementation(() => now + 125_000);
+        }
+        return lock(user, work);
+      });
+      assert.equal((await taskRequest('waiting', receipt)).status, 201);
+      assert.ok(replay);
+      assert.equal((await replay).status, 404);
+      assert.equal((await listLinks(USER))[0].connection_id, primaryId);
+    });
+
+    it('does not wait for an outbound lock to undo an unrelated task', async t => {
+      await addTask('plain', 'Original', '2026-12-16', null);
+      const { receipt } = await taskRequest('plain');
+      const lock = t.mock.method(store, 'withCalendarWriteLock');
+      assert.equal((await taskRequest('plain', receipt)).status, 201);
+      assert.equal(lock.mock.callCount(), 0);
+    });
+
+    it('rechecks a moved and a cancelled event after undo even when the cursor already advanced', async () => {
+      calendar.token = 'before';
+      calendar.add(meeting('moved', 'Original', '2026-12-16T13:00:00Z'));
+      calendar.add(meeting('gone', 'Cancelled', '2026-12-16T15:00:00Z'));
+      await sync({ connectionId: primaryId });
+      const [moved, gone] = await tasks();
+      const first = await taskRequest(moved.id);
+      const second = await taskRequest(gone.id);
+      const updated = meeting('moved', 'New date', '2027-02-22T16:00:00Z');
+      calendar.add(updated);
+      calendar.userDeletes('gone');
+      calendar.nextList = async () => ({
+        events: [updated, { id: 'gone', status: 'cancelled' }], complete: true, nextSyncToken: 'advanced',
+      });
+      await sync({ connectionId: primaryId });
+      assert.equal((await taskRequest(moved.id, first.receipt)).status, 201);
+      assert.equal((await taskRequest(gone.id, second.receipt)).status, 201);
+      assert.deepEqual(await pendingImports(5), [{ userId: USER, connectionId: primaryId }]);
+      calendar.calls = [];
+      calendar.nextList = async query => {
+        assert.ok('syncToken' in query);
+        assert.equal(query.syncToken, 'advanced');
+        return { events: [], complete: true, nextSyncToken: 'final' };
+      };
+      const result = await sync({ connectionId: primaryId, scope: 'pendingImport' });
+      assert.equal(result.updated, 1);
+      assert.equal(result.removed, 1);
+      assert.deepEqual(calendar.calls.sort(), ['get:gone', 'get:moved', 'list']);
+      assert.deepEqual((await tasks()).map(task => [task.id, task.title, task.due_date]),
+        [[moved.id, 'New date', '2027-02-22']]);
+      assert.deepEqual(other.calls, []);
+      assert.deepEqual(await pendingImports(5), []);
+    });
+
+    it('preserves the recheck through a superseded listing and a failed lookup', async () => {
+      const run = () => sync({ connectionId: primaryId, scope: 'pendingImport' });
+      calendar.token = 'start';
+      calendar.add(meeting('move', 'Before', '2026-12-16T13:00:00Z'));
+      await sync({ connectionId: primaryId });
+      const [task] = await tasks();
+      const { receipt } = await taskRequest(task.id);
+      calendar.nextList = async () => {
+        assert.equal((await taskRequest(task.id, receipt)).status, 201);
+        return { events: [{ id: 'move', status: 'cancelled' }], complete: true, nextSyncToken: 'stale' };
+      };
+      assert.equal((await sync({ connectionId: primaryId })).status, 'throttled');
+      calendar.nextList = async () => ({ events: [], complete: true, nextSyncToken: 'done' });
+      calendar.failGet = new Error('offline');
+      assert.equal((await run()).status, 'failed');
+      assert.deepEqual(await pendingImports(5), []);
+      const queue = await getDatabase().get('SELECT sync_token, retry_event_ids FROM google_calendar_imports WHERE connection_id = ?', primaryId);
+      assert.equal(queue.sync_token, 'start');
+      assert.deepEqual(JSON.parse(queue.retry_event_ids), ['move']);
+      await elapseBackoff();
+      calendar.failGet = null;
+      calendar.add(meeting('move', 'After', '2026-12-17T14:00:00Z'));
+      assert.equal((await run()).updated, 1);
+      assert.deepEqual((await tasks()).map(t => [t.id, t.title]), [[task.id, 'After']]);
+      assert.deepEqual(await pendingImports(5), []);
+    });
+
+    it('does not reactivate an imported mirror if the user disabled its source before undo', async () => {
+      calendar.add(meeting('pause', 'Original', '2026-12-16T13:00:00Z'));
+      await sync({ connectionId: primaryId });
+      const [task] = await tasks();
+      const { receipt } = await taskRequest(task.id);
+      const personal = await getConnection(USER, primaryId);
+      assert.ok(personal);
+      await disableCalendarImports(personal);
+      assert.equal((await taskRequest(task.id, receipt)).status, 409);
+      assert.deepEqual(await tasks(), []);
+      assert.deepEqual(await pendingImports(5), []);
+    });
+
+    it('allows rescheduling an expired task after undo of a confirmed Calendar deletion', async () => {
+      const run = () => sync({ connectionId: primaryId, scope: 'export' });
+      await addTask('expired', 'Original', '2026-12-16', '09:00');
+      await run();
+      await getDatabase().run("UPDATE tasks SET due_date = '2026-12-13' WHERE id = 'expired'");
+      const { receipt } = await taskRequest('expired');
+      assert.equal((await run()).exportRemoved, 1);
+      assert.equal((await taskRequest('expired', receipt)).status, 201);
+      assert.equal((await run()).exported, 0);
+      assert.equal(calendar.events.size, 0);
+      await getDatabase().run("UPDATE tasks SET due_date = '2026-12-17' WHERE id = 'expired'");
+      assert.equal((await run()).exported, 1);
+      assert.deepEqual([...calendar.events.keys()], [exportEventId('expired')]);
+      assert.deepEqual(other.writes(), []);
+    });
+
     it('undo reconnects an imported task without exporting a copy', async () => {
       calendar.add(meeting('meeting', 'Original', '2026-12-16T13:00:00Z'));
       await sync({ connectionId: primaryId });
@@ -1805,8 +1925,8 @@ describe('Google Calendar sync', () => {
       assert.equal(calendar.watches.length, 2);
       assert.deepEqual(calendar.stopped, calendar.watches.map(watch => watch.id));
       assert.equal(await db.get('SELECT * FROM google_calendar_channels'), undefined);
-      // Wait for the queued export to finish before checking that its row is gone.
-      await sync({ scope: 'pendingImport' });
+      // Drain the same per-account queue used by disableCalendarImports.
+      await sync({ scope: 'pendingImport', connectionId: primaryId });
       assert.equal(await state(), undefined);
     });
 
@@ -3295,6 +3415,33 @@ describe('Google Calendar sync', () => {
         await sync({ scope: 'export' });
         assert.deepEqual(calendar.writes(), []);
       }
+    });
+
+    it('keeps the original reservation when reopening a completed task after a lost DELETE', async () => {
+      const db = getDatabase();
+      const id = exportEventId('reopen');
+      await addTask('reopen', 'Original', '2026-12-16', '09:00');
+      const run = () => sync({ scope: 'export' });
+      await run();
+      const remove = calendar.deleteEvent.bind(calendar);
+      calendar.deleteEvent = async eventId => {
+        await remove(eventId);
+        throw new Error('lost DELETE');
+      };
+      await db.run("UPDATE tasks SET calendar_export = FALSE WHERE id = 'reopen'");
+      assert.equal((await run()).exportFailures, 1);
+      await db.run("UPDATE tasks SET calendar_export = TRUE, completed = TRUE WHERE id = 'reopen'");
+      calendar.calls = [];
+      await run();
+      assert.equal(calendar.events.size, 0);
+      assert.deepEqual(calendar.writes(), []);
+      assert.equal((await listLinks(USER))[0].removed_at, null);
+      calendar.calls = [];
+      await run();
+      assert.deepEqual(calendar.calls, []);
+      await db.run("UPDATE tasks SET completed = FALSE WHERE id = 'reopen'");
+      assert.equal((await run()).exported, 1);
+      assert.deepEqual([...calendar.events.keys()], [id]);
     });
 
     it('recovers a failed local commit after a DELETE was applied', async t => {

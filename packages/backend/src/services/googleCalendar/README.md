@@ -41,6 +41,10 @@ O vínculo de saída é único por tarefa. Uma resposta incerta do Google manté
 a reserva na conta original até a reconciliação. O identificador do evento
 é determinístico para que uma nova tentativa possa recuperar o vínculo.
 O valor de `fingerprint` fica nulo durante uma inclusão ou exclusão incerta.
+`export_state` distingue uma remoção iniciada pela Jarvi (`deleting`) de uma
+remoção local já confirmada (`removed`). Nesse último caso a reserva pode
+aguardar a reabertura ou o reagendamento da tarefa sem consultar o Google a
+cada rodada. Uma exclusão manual no Google continua sendo respeitada.
 Restaurar um evento cancelado exige que a tarefa continue aberta, com data
 atual ou futura, mesmo horário e a preferência habilitada.
 
@@ -48,9 +52,17 @@ atual ou futura, mesmo horário e a preferência habilitada.
 
 `DELETE /api/tasks/:id?undo=1` devolve um `receipt` de uso único, válido por
 30 segundos para a mesma tarefa e o mesmo usuário. Guarde-o em memória e
-envie-o no corpo de `POST /api/tasks/:id/restore`. O servidor confere o resumo
-do conteúdo e restaura o ID da tarefa e seu vínculo na mesma transação.
+envie-o no corpo de `POST /api/tasks/:id/restore`. O servidor reserva o pedido
+na entrada, antes de aguardar qualquer envio em andamento. Uma falha permite
+tentar novamente dentro do prazo original.
+
+O ID da tarefa, o vínculo e a eventual vaga no Grátis voltam na mesma transação.
+Somente uma vaga efetivamente devolvida no mês atual precisa ser reservada de
+novo. Se outra tarefa já a ocupou, a API pode responder `403 plan_limit_reached`.
 Se a agenda de origem já apagou o evento, a reserva continua nessa agenda.
+Para tarefas importadas, a fila da conta de origem consulta o evento de novo,
+mesmo se o cursor já avançou. Se a importação foi desativada ou a conexão
+estiver indisponível, restaurar um espelho aberto retorna `409`.
 Um erro ao restaurar nunca deve levar a outra tentativa via criação de tarefa.
 
 Sem `undo=1`, a exclusão mantém a resposta `204`. Clientes novos usam a

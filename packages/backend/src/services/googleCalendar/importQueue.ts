@@ -62,6 +62,29 @@ async function ensureImportRow(connection: CalendarConnection, dueAt: number | n
   );
 }
 
+// Called under the grant lock in the task-restore transaction. A delta that
+// already advanced past this event won't repeat it. Fence an older listing so
+// its commit cannot clear this lookup, while retaining its cursor and backoff.
+export async function recheckRestoredEvent(connection: CalendarConnection, eventId: string): Promise<void> {
+  const { userId, id, connectedAt } = connection;
+  const now = Date.now();
+  await ensureImportRow(connection, now);
+  const row = await db.one<{ retry_event_ids: string | null }>(
+    `UPDATE google_calendar_imports
+     SET revision = revision + 1, due_at = COALESCE(due_at, $1), lease_id = NULL, lease_until = 0
+     WHERE user_id = $2 AND connection_id = $3 AND connected_at = $4 RETURNING retry_event_ids`,
+    [now, userId, id, connectedAt],
+  );
+  if (!row) throw new Error('Calendar import changed during restore');
+  const ids = new Set<string>(JSON.parse(row.retry_event_ids ?? '[]'));
+  ids.add(eventId);
+  await db.exec(
+    `UPDATE google_calendar_imports SET retry_event_ids = $1
+     WHERE user_id = $2 AND connection_id = $3 AND connected_at = $4`,
+    [JSON.stringify([...ids]), userId, id, connectedAt],
+  );
+}
+
 export async function claimImport(connection: CalendarConnection, pendingOnly: boolean): Promise<ImportLease | null> {
   const { userId, connectedAt } = connection;
   return calendarTransaction(userId, async () => {
@@ -121,6 +144,8 @@ export async function renewImportLease(lease: ImportLease, step: 'request' | 'co
   return renewed > 0;
 }
 
+export class CalendarImportSuperseded extends Error {}
+
 export async function checkImport(lease: ImportLease, step: 'request' | 'commit'): Promise<void> {
   if (await renewImportLease(lease, step)) return;
   if (step === 'request') {
@@ -129,7 +154,7 @@ export async function checkImport(lease: ImportLease, step: 'request' | 'commit'
       throw new CalendarQuotaPause(current.quotaRetryAt);
     }
   }
-  throw new Error('Calendar import superseded');
+  throw new CalendarImportSuperseded('Calendar import superseded');
 }
 
 async function saveCheckpoint(lease: ImportLease, checkpoint: ImportCheckpoint): Promise<void> {

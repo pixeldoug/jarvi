@@ -65,6 +65,15 @@ it('atomically upgrades legacy calendar data, including partial imports and disc
     ]);
     assert.equal((await db.get("SELECT fingerprint FROM google_calendar_links WHERE user_id='ana'")).fingerprint, 'sent');
     assert.equal((await db.get('SELECT calendar_export FROM tasks')).calendar_export, 1);
+
+    // Upgrade an existing multi-account database as well as the single-account schema.
+    await db.exec('ALTER TABLE google_calendar_links DROP COLUMN export_state');
+    await migrateCalendars(db, false);
+    assert.deepEqual(await db.get("SELECT fingerprint, export_state FROM google_calendar_links WHERE id='link'"),
+      { fingerprint: 'sent', export_state: null });
+    await db.run("UPDATE google_calendar_links SET fingerprint = NULL, export_state = 'deleting' WHERE id='link'");
+    await migrateCalendars(db, false);
+    assert.equal((await db.get("SELECT export_state FROM google_calendar_links WHERE id='link'")).export_state, 'deleting');
   } finally {
     await db.close();
   }

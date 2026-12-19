@@ -531,13 +531,14 @@ export interface CalendarLink {
   event_id: string;
   direction: LinkDirection;
   fingerprint: string | null;
+  export_state: 'deleting' | 'removed' | null;
   event_date: string | null;
   removed_at: string | null;
 }
 
 export async function listLinks(userId: string, id?: string): Promise<CalendarLink[]> {
   return many<CalendarLink>(
-    `SELECT id, user_id, connection_id, task_id, event_id, direction, fingerprint, event_date, removed_at
+    `SELECT id, user_id, connection_id, task_id, event_id, direction, fingerprint, export_state, event_date, removed_at
      FROM google_calendar_links WHERE user_id = $1 ${id === undefined ? '' : 'AND connection_id = $2'}`,
     id === undefined ? [userId] : [userId, id],
   );
@@ -556,15 +557,16 @@ export async function claimLink(link: {
   direction: LinkDirection;
   fingerprint: string | null;
   eventDate: string | null;
+  exportState?: CalendarLink['export_state'];
 }): Promise<string | null> {
   const id = randomUUID();
   const now = nowIso();
   const inserted = await exec(
     `INSERT INTO google_calendar_links
-       (id, user_id, task_id, event_id, direction, fingerprint, event_date, removed_at, created_at, updated_at, connection_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, $8, $9, $10)
+       (id, user_id, task_id, event_id, direction, fingerprint, event_date, removed_at, created_at, updated_at, connection_id, export_state)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, $8, $9, $10, $11)
      ON CONFLICT DO NOTHING`,
-    [id, link.userId, link.taskId, link.eventId, link.direction, link.fingerprint, link.eventDate, now, now, link.connectionId],
+    [id, link.userId, link.taskId, link.eventId, link.direction, link.fingerprint, link.eventDate, now, now, link.connectionId, link.exportState ?? null],
   );
   return inserted > 0 ? id : null;
 }
@@ -572,11 +574,12 @@ export async function claimLink(link: {
 export async function updateLink(
   userId: string,
   id: string,
-  values: { fingerprint: string | null; eventDate: string | null },
+  values: { fingerprint: string | null; eventDate: string | null; exportState?: CalendarLink['export_state'] },
 ): Promise<void> {
   await exec(
-    'UPDATE google_calendar_links SET fingerprint = $1, event_date = $2, updated_at = $3 WHERE id = $4 AND user_id = $5',
-    [values.fingerprint, values.eventDate, nowIso(), id, userId],
+    `UPDATE google_calendar_links SET fingerprint = $1, event_date = $2, updated_at = $3, export_state = $4
+     WHERE id = $5 AND user_id = $6`,
+    [values.fingerprint, values.eventDate, nowIso(), values.exportState ?? null, id, userId],
   );
 }
 

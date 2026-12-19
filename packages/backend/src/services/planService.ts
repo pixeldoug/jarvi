@@ -260,11 +260,17 @@ export interface UsageHold {
   check: QuotaCheck;
   /** The items were created: the held slots become theirs. Never throws. */
   commit(itemIds: string[]): Promise<void>;
+  /** Bind one reserved slot in the item's own transaction. Call release after commit or rollback. */
+  bindInTransaction(itemId: string, db: { exec(sql: string, params: unknown[]): Promise<number> }): Promise<void>;
   /** Nothing (more) was created: frees what is still held. Never throws. */
   release(): Promise<void>;
 }
 
-const NO_OP_HOLD = { commit: async () => undefined, release: async () => undefined };
+const NO_OP_HOLD = {
+  commit: async () => undefined,
+  bindInTransaction: async () => undefined,
+  release: async () => undefined,
+};
 
 /**
  * Checks the limit and, on Grátis, takes the slots right away (before the
@@ -307,6 +313,16 @@ export async function reserveQuota(userId: string, kind: UsageKind, amount = 1):
 
   return {
     check: { allowed: true, plan, used: taken.used, limit },
+    async bindInTransaction(itemId, db) {
+      // Keep the hold ID until release. After a commit it no longer exists,
+      // after a rollback it must still be released by the caller.
+      if (held.length !== 1 || !itemId) throw new Error('Expected one usage reservation');
+      const changed = await db.exec(
+        'UPDATE plan_usage_items SET item_id = $1 WHERE user_id = $2 AND kind = $3 AND item_id = $4',
+        [itemId, userId, kind, held[0]],
+      );
+      if (!changed) throw new Error('Usage reservation expired');
+    },
     async commit(itemIds) {
       try {
         const ids = [...new Set(itemIds.filter(Boolean))];
