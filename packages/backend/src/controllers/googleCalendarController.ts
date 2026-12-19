@@ -443,6 +443,9 @@ export const googleCalendarSyncNow = async (req: Request, res: Response): Promis
       return;
     }
     if (result.status === 'failed') {
+      // A listing can fail after its grant was replaced or disconnected.
+      // Recheck the original selection even when a legacy client omitted it.
+      await requestedConnection(userId, { connectionId: connection.id, connectedAt: connection.connectedAt });
       sendError(res, req, 502, 'GOOGLE_CALENDAR_SYNC_FAILED', 'errors.googleCalendar.syncFailed', undefined, {
         throttleReason: result.throttleReason, retryAfterSeconds: result.retryAfterSeconds,
       });

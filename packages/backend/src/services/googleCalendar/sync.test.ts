@@ -1212,7 +1212,60 @@ describe('Google Calendar sync', () => {
       assert.deepEqual(other.calls, []);
     });
 
+    for (const status of [401, 503]) {
+      it(`keeps the manual sync error for a current grant when another account reconnects (HTTP ${status})`, async t => {
+        t.mock.method(oauth, 'isGoogleCalendarConfigured', () => true);
+        const personal = await getConnection(USER, primaryId);
+        assert.ok(personal);
+        calendar.nextList = async () => {
+          await connectWork();
+          throw Object.assign(new Error('listing failed'), { code: status });
+        };
+        const result = await request(googleCalendarSyncNow, { connectionId: primaryId, connectedAt: personal.connectedAt });
+        assert.equal(result.http, status === 401 ? 409 : 502);
+        assert.equal(result.data.code, status === 401 ? 'GOOGLE_CALENDAR_RECONNECT' : 'GOOGLE_CALENDAR_SYNC_FAILED');
+        assert.equal((await getConnection(USER, primaryId))?.needsReconnect, status === 401);
+        assert.equal((await getConnection(USER, otherId))?.needsReconnect, false);
+        assert.deepEqual(other.calls, []);
+      });
+    }
+
     for (const change of ['reconnect', 'disconnect'] as const) {
+      it(`rejects a manual sync when the old listing returns 401 after a ${change}`, async t => {
+        t.mock.method(oauth, 'isGoogleCalendarConfigured', () => true);
+        const work = await getConnection(USER, otherId);
+        assert.ok(work);
+        const fresh = { accessToken: 'fresh-work', refreshToken: 'fresh-work-r' };
+        other.nextList = async () => {
+          if (change === 'reconnect') {
+            await saveConnection(USER, fresh, work.email, undefined, work.subject);
+          } else {
+            await deleteConnection(USER, work.connectedAt, undefined, otherId);
+          }
+          throw Object.assign(new Error('previous authorization expired'), { code: 401 });
+        };
+
+        const stale = await request(googleCalendarSyncNow, { connectionId: otherId, connectedAt: work.connectedAt });
+        assert.equal(stale.http, 409);
+        assert.equal(stale.data.code, 'GOOGLE_CALENDAR_CONNECTION_CHANGED');
+        assert.deepEqual(other.calls, ['list']);
+        assert.deepEqual(calendar.calls, []);
+        const current = await getConnection(USER, otherId);
+        if (change === 'disconnect') {
+          assert.equal(current, null);
+          return;
+        }
+        assert.ok(current && current.connectedAt !== work.connectedAt);
+        assert.equal(current.needsReconnect, false);
+        assert.deepEqual(await getConnectionTokens(USER, otherId), fresh);
+        other.nextList = undefined;
+        const retry = await request(googleCalendarSyncNow, { connectionId: otherId, connectedAt: current.connectedAt });
+        assert.equal(retry.http, 200);
+        assert.equal(retry.data.status, 'synced');
+        assert.deepEqual(other.calls, ['list', 'list']);
+        assert.deepEqual(calendar.calls, []);
+      });
+
       it(`rejects a manual sync overtaken by a ${change} in the outbound write queue`, async t => {
         t.mock.method(oauth, 'isGoogleCalendarConfigured', () => true);
         const grant = await getConnection(USER, primaryId);
