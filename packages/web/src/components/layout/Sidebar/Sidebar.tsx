@@ -574,8 +574,13 @@ export function Sidebar({
       data-collapsed={isDesktopCollapsed || undefined}
       data-locked={isSidebarLocked || undefined}
     >
-      {/* ── Collapsed panel (absolutely fills root, fades in when collapsed) ── */}
-      <div className={styles.collapsedPanel}>
+      {/* ── Collapsed panel (absolutely fills root, fades in when collapsed) ──
+          The panel not on screen is inert: its buttons are only transparent, and
+          the expanded panel paints above the rail, so without it they kept
+          answering taps (group header actions on touch screens) and Tab, a
+          second hidden "Fazer upgrade" included. React 18 forwards inert as a
+          presence attribute with an empty string. */}
+      <div className={styles.collapsedPanel} {...(isDesktopCollapsed ? {} : { inert: '' })}>
         {/* Avatar button */}
         <button
           ref={collapsedProfileButtonRef}
@@ -725,7 +730,7 @@ export function Sidebar({
       </div>
 
       {/* ── Expanded panel (fades out when collapsed) ── */}
-      <div className={styles.expandedPanel}>
+      <div className={styles.expandedPanel} {...(isDesktopCollapsed ? { inert: '' } : {})}>
         {/* SidebarHeader */}
         <div className={styles.header}>
           {/* User row */}
