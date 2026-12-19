@@ -431,6 +431,12 @@ const frontendUrl = (): string | null => {
 
 class ExportInterrupted extends Error {}
 
+// A timeout or a closed connection can hide an applied write. Keep the
+// reservation on its original calendar until we reconcile the outcome.
+function isRejectedWrite(status: number | null): boolean {
+  return status !== null && status >= 400 && status < 500 && status !== 408 && status !== 499;
+}
+
 // A lost confirmation response can hide a successful restoration followed
 // by a manual deletion. Only the exact cancellation we saw is safe to retry.
 function canRestoreCancellation(link: CalendarLink, event: CalendarEvent | null): boolean {
@@ -601,8 +607,7 @@ async function exportTasks(
             ? 'exists' : await api.insertEvent({ ...body, id: eventId });
         } catch (error) {
           // An explicit rejection of the first insert never created an event.
-          const status = googleErrorStatus(error);
-          if (!link && (error instanceof ExportInterrupted || (status && status >= 400 && status < 500 && status !== 408))) {
+          if (!link && (error instanceof ExportInterrupted || isRejectedWrite(googleErrorStatus(error)))) {
             await deleteLink(userId, linkId);
           }
           throw error;
@@ -660,7 +665,7 @@ async function exportTasks(
             // A refused request did not restore anything. A precondition
             // failure, however, needs a fresh read of the changed event.
             const status = googleErrorStatus(error);
-            if (isAuthRevoked(error) || (status && status >= 400 && status < 500 && ![408, 412, 499].includes(status))) {
+            if (isAuthRevoked(error) || (isRejectedWrite(status) && status !== 412)) {
               mayHaveRestored = false;
             }
             throw error;
@@ -749,8 +754,7 @@ async function exportTasks(
           outcome = await api.deleteEvent(link.event_id);
         } catch (error) {
           // Timeouts and server errors can leave the outcome unknown.
-          const status = googleErrorStatus(error);
-          if (isAuthRevoked(error) || (status && status >= 400 && status < 500 && status !== 408 && status !== 499)) {
+          if (isAuthRevoked(error) || isRejectedWrite(googleErrorStatus(error))) {
             mayHaveDeleted = false;
           }
           throw error;

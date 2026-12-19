@@ -1266,6 +1266,40 @@ describe('Google Calendar sync', () => {
         assert.deepEqual(calendar.calls, []);
       });
 
+      it(`rejects a manual sync without writes after a ${change} during API setup`, async t => {
+        t.mock.method(oauth, 'isGoogleCalendarConfigured', () => true);
+        const grant = await getConnection(USER, primaryId);
+        assert.ok(grant);
+        await saveSettings(USER, { importEvents: false }, grant);
+        // The API has read the old credentials, but no import or outbound
+        // write will run to check that the grant is still current.
+        __setCalendarApiFactoryForTesting(async (user, version, id) => {
+          const tokens = await store.getCalendarGrant(user, id);
+          assert.equal(tokens?.connectedAt, version);
+          if (version === grant.connectedAt) {
+            if (change === 'reconnect') {
+              await saveConnection(USER, { accessToken: 'new', refreshToken: 'new-r' }, grant.email);
+            } else {
+              await deleteConnection(USER, grant.connectedAt, undefined, primaryId);
+            }
+          }
+          return calendar;
+        });
+        const stale = await request(googleCalendarSyncNow, { connectionId: primaryId, connectedAt: grant.connectedAt });
+        assert.equal(stale.http, 409);
+        assert.equal(stale.data.code, 'GOOGLE_CALENDAR_CONNECTION_CHANGED');
+        const current = await getConnection(USER, primaryId);
+        if (change === 'reconnect') {
+          assert.ok(current && current.connectedAt !== grant.connectedAt);
+          assert.equal(current.lastSyncedAt, null);
+          const retry = await request(googleCalendarSyncNow, { connectionId: primaryId, connectedAt: current.connectedAt });
+          assert.equal(retry.http, 200);
+          assert.equal(retry.data.status, 'synced');
+        } else assert.equal(current, null);
+        assert.deepEqual(calendar.calls, []);
+        assert.deepEqual(other.calls, []);
+      });
+
       it(`rejects a manual sync overtaken by a ${change} in the outbound write queue`, async t => {
         t.mock.method(oauth, 'isGoogleCalendarConfigured', () => true);
         const grant = await getConnection(USER, primaryId);
@@ -2020,6 +2054,39 @@ describe('Google Calendar sync', () => {
         await sync({ connectionId: otherId, scope: 'export' });
         assert.deepEqual(calendar.writes(), []);
         assert.deepEqual(other.writes(), []);
+      });
+    }
+
+    for (const applied of [true, false]) {
+      it(`keeps a 499 INSERT on the original account across destination changes (applied: ${applied})`, async () => {
+        const personal = await getConnection(USER, primaryId);
+        const work = await getConnection(USER, otherId);
+        assert.ok(personal && work);
+        await addTask('interrupted', 'Private', '2026-12-16', '09:00');
+        const eventId = exportEventId('interrupted');
+        const run = (connectionId: string) => sync({ connectionId, scope: 'export' });
+        const insert = calendar.insertEvent.bind(calendar);
+        calendar.insertEvent = async event => {
+          if (applied) await insert(event);
+          throw Object.assign(new Error('request interrupted'), { response: { status: 499 } });
+        };
+        assert.equal((await run(primaryId)).exportFailures, 1);
+        calendar.insertEvent = insert;
+
+        await saveSettings(USER, { exportTasks: true }, work);
+        await run(otherId);
+        assert.deepEqual(other.calls, []);
+        const [pending] = await listLinks(USER, primaryId);
+        assert.equal(pending.event_id, eventId);
+        assert.equal(pending.fingerprint, null);
+
+        await saveSettings(USER, { exportTasks: true }, personal);
+        assert.equal((await run(primaryId)).exported, 1);
+        assert.deepEqual([...calendar.events.keys()], [eventId]);
+        assert.equal((await listLinks(USER)).length, 1);
+        calendar.calls = [];
+        await run(primaryId);
+        assert.deepEqual(calendar.calls, []);
       });
     }
 

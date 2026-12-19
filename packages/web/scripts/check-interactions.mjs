@@ -103,12 +103,36 @@ async function checkCalendar(page, visit) {
     { id: 'work', email: 'work@example.test', connectedAt: 'v1', importEvents: true, exportTasks: true },
     { id: 'home', email: 'home@example.test', connectedAt: 'v2', importEvents: true, exportTasks: false },
   ];
+  let listedAccounts = accounts;
   await page.route('**/api/google-calendar/status', route =>
-    route.fulfill({ json: { configured: true, connected: true, taskExportActive: true, accounts } }));
+    route.fulfill({ json: { configured: true, connected: true, taskExportActive: true, accounts: listedAccounts } }));
   await visit('/apps?app=google-calendar');
   const selector = page.getByRole('combobox', { name: 'Conta do Google' });
   await page.getByRole('button', { name: 'Conectar outra conta' }).waitFor();
+  assert.equal(await selector.inputValue(), 'work');
+
+  // Reauthorization moves the initially displayed account to the end.
+  // A retry must still target that account, using the refreshed grant.
+  const renewed = { ...accounts[0], connectedAt: 'v3' };
+  const staleSync = async nextAccounts => {
+    await page.route('**/api/google-calendar/sync', route => {
+      listedAccounts = nextAccounts;
+      return route.fulfill({ status: 409, json: { code: 'GOOGLE_CALENDAR_CONNECTION_CHANGED' } });
+    }, { times: 1 });
+    await sync.click();
+  };
+  await staleSync([accounts[1], renewed]);
+  await selector.locator('option:first-child[value="home"]').waitFor({ state: 'attached' });
+  assert.equal(await selector.inputValue(), 'work');
+  const retry = page.waitForRequest('**/api/google-calendar/sync');
+  await sync.press('Enter');
+  assert.deepEqual((await retry).postDataJSON(), {
+    connectionId: 'work', connectedAt: 'v3', supportsContinuation: true,
+  });
+
+  await page.getByText(/A sincronização continua/).waitFor();
   await selector.selectOption('home');
+  assert.equal(await selector.inputValue(), 'home');
   const destination = page.getByRole('switch', { name: 'Tarefas na agenda' });
   assert.equal(await destination.isChecked(), false);
   const change = page.waitForRequest('**/api/google-calendar/settings');
@@ -127,6 +151,14 @@ async function checkCalendar(page, visit) {
   await disconnect.click();
   assert.deepEqual((await remove).postDataJSON(), { connectionId: 'home', connectedAt: 'v2' });
   await selector.waitFor();
+
+  // Adopt a replacement only if the selected account disappeared. Keep
+  // that replacement selected even when the previous account comes back.
+  await staleSync([renewed]);
+  await page.getByText(renewed.email, { exact: true }).waitFor();
+  await staleSync([accounts[1], renewed]);
+  await selector.waitFor();
+  assert.equal(await selector.inputValue(), 'work');
 
   // A second tab refreshed the grant during an attempted reconnect.
   let version = 'stale';

@@ -430,22 +430,21 @@ export const googleCalendarSyncNow = async (req: Request, res: Response): Promis
       return;
     }
 
+    // Even a sync with no imports or writes can outlive the selected
+    // grant. Recheck the original selection before any manual response.
+    if (result.status === 'not_connected') return changed(req, res);
+    await requestedConnection(userId, { connectionId: connection.id, connectedAt: connection.connectedAt });
+
     // Older clients treat any successful response as a completed sync.
     if (result.status === 'continuing' && req.body?.supportsContinuation !== true) {
       sendError(res, req, 409, 'GOOGLE_CALENDAR_SYNC_PENDING', 'errors.googleCalendar.syncPending');
       return;
     }
-    // There was a valid selection before enqueueing. A missing or replaced
-    // grant now means the client must reload the account list.
-    if (result.status === 'not_connected') return changed(req, res);
     if (result.status === 'needs_reconnect') {
       sendError(res, req, 409, 'GOOGLE_CALENDAR_RECONNECT', 'errors.googleCalendar.needsReconnect');
       return;
     }
     if (result.status === 'failed') {
-      // A listing can fail after its grant was replaced or disconnected.
-      // Recheck the original selection even when a legacy client omitted it.
-      await requestedConnection(userId, { connectionId: connection.id, connectedAt: connection.connectedAt });
       sendError(res, req, 502, 'GOOGLE_CALENDAR_SYNC_FAILED', 'errors.googleCalendar.syncFailed', undefined, {
         throttleReason: result.throttleReason, retryAfterSeconds: result.retryAfterSeconds,
       });

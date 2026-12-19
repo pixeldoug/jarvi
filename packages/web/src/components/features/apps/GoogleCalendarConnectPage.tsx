@@ -201,12 +201,16 @@ export function GoogleCalendarConnectPage() {
         const all = Array.isArray(data.accounts) && data.accounts.length
           ? data.accounts.map(account => readStatus({ ...data, ...account, connected: true }))
           : [readStatus(data)];
+        // Reconnecting changes the server's sort order. Remember even the
+        // initial selection and any fallback by ID across status refreshes.
+        const justConnected = connectedAccountId;
+        connectedAccountId = undefined;
         setAccounts(all);
+        setSelectedId(current => {
+          const preferred = justConnected ?? current;
+          return all.some(account => account.id === preferred) ? preferred : all[0]?.id;
+        });
         void queryClient.invalidateQueries({ queryKey: ['calendarTaskPreference'] });
-        if (connectedAccountId) {
-          setSelectedId(connectedAccountId);
-          connectedAccountId = undefined;
-        }
 
         // Query params left by the OAuth return
         const params = new URLSearchParams(window.location.search);
