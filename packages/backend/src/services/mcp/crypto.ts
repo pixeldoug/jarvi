@@ -3,6 +3,8 @@ import { lookup } from 'dns/promises';
 import { isIP } from 'net';
 
 export const MCP_SCOPE = 'tasks';
+export const MCP_NOTES_SCOPE = 'notes';
+export const MCP_SUPPORTED_SCOPES = [MCP_SCOPE, MCP_NOTES_SCOPE] as const;
 
 export function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');

@@ -40,6 +40,50 @@ async function mockApp(route) {
   return route.abort();
 }
 
+async function checkTaskConfirmation(browser) {
+  const page = await browser.newPage({
+    locale: 'pt-BR', reducedMotion: 'reduce', viewport: { width: 360, height: 800 },
+  });
+  page.setDefaultTimeout(8000);
+  await page.route('**/*', mockApp);
+  await page.routeWebSocket('**/*', socket => socket.close());
+  await page.addInitScript(() => localStorage.setItem('jarvi_token', 'local-test'));
+  const items = [tasks[0]];
+  await page.route('**/api/tasks', route => {
+    if (route.request().method() === 'POST') {
+      const task = { ...tasks[1], title: route.request().postDataJSON().title };
+      items.push(task);
+      return route.fulfill({ json: task });
+    }
+    return route.fulfill({ json: items });
+  });
+  try {
+    await page.goto(origin + '/tasks');
+    await page.getByRole('button', { name: 'Abrir barra de controle' }).click();
+    const bar = page.locator('[data-control-bar]');
+    await bar.locator('button[aria-pressed=false]').click();
+    const title = bar.locator('input[type=text]');
+    await title.fill('Agendar consulta');
+    await title.press('Enter');
+
+    const toast = page.locator('[data-toast-container]');
+    const view = toast.getByRole('button', { name: 'Visualizar' });
+    const close = toast.getByRole('button', { name: 'Fechar' });
+    await view.focus();
+    const [container, action, dismiss] = await Promise.all([toast.boundingBox(), view.boundingBox(), close.boundingBox()]);
+    assert.ok(container.x >= 0 && container.x + container.width <= page.viewportSize().width);
+    assert.ok(action.x + action.width <= dismiss.x, 'Visualizar must not overlap Fechar');
+    assert.ok(dismiss.x + dismiss.width <= container.x + container.width);
+    await view.press('Tab');
+    assert.ok(await close.evaluate(el => el === document.activeElement));
+    await close.press('Enter');
+    await toast.waitFor({ state: 'detached' });
+    console.log('check:interactions OK mobile task confirmation');
+  } finally {
+    await page.close();
+  }
+}
+
 async function checkGroupedList(browser) {
   const page = await browser.newPage({
     locale: 'pt-BR', timezoneId: 'Europe/Berlin', reducedMotion: 'reduce', viewport: { width: 1440, height: 1280 },
@@ -376,6 +420,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PAT
 try {
   await checkOnboarding(browser);
   await checkChatOwnership(browser);
+  await checkTaskConfirmation(browser);
   await checkGroupedList(browser);
   for (const fallback of [false, true]) {
     const page = await browser.newPage({ locale: 'pt-BR', timezoneId: 'UTC', reducedMotion: 'reduce' });

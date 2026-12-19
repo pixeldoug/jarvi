@@ -107,6 +107,42 @@
   align-items: center;
 }
 
+.notesPermission {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sizes-3);
+  cursor: pointer;
+}
+
+.notesPermission input {
+  flex: none;
+  width: var(--sizes-5);
+  height: var(--sizes-5);
+  accent-color: var(--semantic-surface-accent);
+  cursor: inherit;
+}
+
+.notesPermission .note {
+  display: block;
+  margin-top: var(--sizes-1);
+}
+
+.notesPermission:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+/* Move the action below the details before a date or permission breaks mid-word. */
+.permissionsList > li {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: var(--sizes-2);
+}
+
+.permissionsList > li > :first-child {
+  flex-basis: 10rem;
+}
+
 .helperText {
   font-family: var(--typography-body-md-font-family);
   font-size: var(--typography-body-md-font-size);

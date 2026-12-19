@@ -31,6 +31,8 @@ export interface InsertTaskFields {
 
 export interface InsertTaskOptions {
   source: InsertedTaskSource;
+  /** For unconfirmed MCP creates. Notes already claim each next step by id. */
+  checkPendingDuplicate?: boolean;
   /** Notas: the note the task came from (`tasks.source_note_id`). */
   sourceNoteId?: string | null;
   /** Used to exclude evaluation accounts; read from `users` when omitted. */
@@ -69,6 +71,53 @@ async function readUserEmail(userId: string): Promise<string> {
   return row?.email ?? '';
 }
 
+export class PendingTaskDuplicate extends Error {}
+
+// The same pending task may be submitted twice before either client sees a
+// response. SQLite serializes the conditional insert as a single write. On
+// Postgres take the user lock in a separate statement so the INSERT sees the
+// previous transaction's commit, even when the requests hit different replicas.
+const insertSql = `INSERT INTO tasks
+  (id, user_id, title, description, priority, category, due_date, time, source, source_note_id, created_at, updated_at)
+  SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12`;
+
+const unlessPending = ` WHERE NOT EXISTS (
+  SELECT 1 FROM tasks
+  WHERE user_id = $2 AND completed = FALSE
+    AND LOWER(TRIM(title)) = LOWER($3)
+    AND COALESCE(category, '') = COALESCE($6, '')
+    AND ((due_date IS NULL AND CAST($7 AS TIMESTAMP) IS NULL) OR DATE(due_date) = DATE($7))
+    AND CASE WHEN LOWER(TRIM(time)) IN ('null', 'undefined') THEN ''
+             ELSE COALESCE(TRIM(time), '') END = COALESCE($8, '')
+)`;
+
+async function insertRow(userId: string, values: (string | null)[], checkDuplicate: boolean) {
+  const sql = checkDuplicate ? insertSql + unlessPending : insertSql;
+  if (!isPostgreSQL()) {
+    const result = await getDatabase().run(sql, values);
+    if (checkDuplicate && !result.changes) throw new PendingTaskDuplicate();
+    return;
+  }
+  if (!checkDuplicate) {
+    await getPool().query(sql, values);
+    return;
+  }
+
+  const client = await getPool().connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`mcp:create:${userId}`]);
+    const result = await client.query(sql, values);
+    if (!result.rowCount) throw new PendingTaskDuplicate();
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 /** Inserts the task and returns its id. */
 export async function insertTask(
   userId: string,
@@ -80,21 +129,11 @@ export async function insertTask(
   const { title, description, priority, category, dueDate, time } = fields;
   const sourceNoteId = options.sourceNoteId ?? null;
 
-  if (isPostgreSQL()) {
-    await getPool().query(
-      `INSERT INTO tasks
-        (id, user_id, title, description, priority, category, due_date, time, source, source_note_id, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-      [taskId, userId, title, description, priority, category, dueDate, time, options.source, sourceNoteId, now, now],
-    );
-  } else {
-    await getDatabase().run(
-      `INSERT INTO tasks
-        (id, user_id, title, description, priority, category, due_date, time, source, source_note_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [taskId, userId, title, description, priority, category, dueDate, time, options.source, sourceNoteId, now, now],
-    );
-  }
+  await insertRow(
+    userId,
+    [taskId, userId, title, description, priority, category, dueDate, time, options.source, sourceNoteId, now, now],
+    options.checkPendingDuplicate === true,
+  );
 
   recordTaskCreated({
     userId,

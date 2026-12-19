@@ -221,6 +221,17 @@ const createTables = async (): Promise<void> => {
       updated_at ${timestampType}
     );`,
     
+    // Text and title before an MCP edit or restore. No attachments or transcripts.
+    `CREATE TABLE IF NOT EXISTS note_mcp_versions (
+      id TEXT PRIMARY KEY,
+      note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      content TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );`,
+    `CREATE INDEX IF NOT EXISTS idx_note_mcp_versions_note ON note_mcp_versions (note_id, created_at);`,
+
     `CREATE TABLE IF NOT EXISTS note_shares (
       id TEXT PRIMARY KEY,
       note_id TEXT NOT NULL,

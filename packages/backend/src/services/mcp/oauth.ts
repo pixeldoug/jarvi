@@ -1,6 +1,13 @@
 import type { Request } from 'express';
 import { requireActiveSubscription } from '../../middleware/requireSubscription';
-import { MCP_SCOPE, isAllowedRedirectUri, randomToken, verifyPkce } from './crypto';
+import {
+  MCP_NOTES_SCOPE,
+  MCP_SCOPE,
+  MCP_SUPPORTED_SCOPES,
+  isAllowedRedirectUri,
+  randomToken,
+  verifyPkce,
+} from './crypto';
 import { registerOAuthClient, resolveOAuthClient } from './clients';
 import {
   consumeAuthCode,
@@ -60,6 +67,19 @@ function asString(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }
 
+/** Tasks remain the base grant. Advertising notes must never add them to a grant. */
+function grantScope(notesApproved: boolean): string {
+  return notesApproved === true ? `${MCP_SCOPE} ${MCP_NOTES_SCOPE}` : MCP_SCOPE;
+}
+
+function validatedScope(scope: string): string {
+  const requested = new Set(scope.split(' ').filter(Boolean));
+  if (!requested.has(MCP_SCOPE) || [...requested].some((s) => s !== MCP_SCOPE && s !== MCP_NOTES_SCOPE)) {
+    throw new OAuthError(400, 'invalid_scope', 'errors.mcp.invalidScope');
+  }
+  return grantScope(requested.has(MCP_NOTES_SCOPE));
+}
+
 export function readOAuthRequest(source: Record<string, unknown>): OAuthRequest {
   const resource = asString(source.resource).trim();
   return {
@@ -101,10 +121,7 @@ async function validatedClient(request: OAuthRequest) {
   if (request.codeChallengeMethod !== 'S256' || request.codeChallenge.length < 43) {
     throw new OAuthError(400, 'invalid_request', 'errors.mcp.pkceRequired');
   }
-  if (request.scope.split(' ').some((scope) => scope && scope !== MCP_SCOPE)) {
-    throw new OAuthError(400, 'invalid_scope', 'errors.mcp.invalidScope');
-  }
-  return client;
+  return { ...client, scope: validatedScope(request.scope) };
 }
 
 export async function beginAuthorization(
@@ -119,7 +136,7 @@ export async function beginAuthorization(
       redirect_uri: request.redirectUri,
       code_challenge: request.codeChallenge,
       code_challenge_method: 'S256',
-      scope: MCP_SCOPE,
+      scope: client.scope,
       client_name: client.name,
     });
     if (request.state) params.set('state', request.state);
@@ -190,6 +207,7 @@ export async function approveAuthorization(
   userId: string,
   request: OAuthRequest,
   issuer: string,
+  notesApproved = false,
 ): Promise<{ redirectTo: string }> {
   const account = await getAccount(userId);
   if (!account) throw new OAuthError(401, 'access_denied', 'errors.mcp.accountNotFound');
@@ -202,7 +220,8 @@ export async function approveAuthorization(
     userId,
     redirectUri: request.redirectUri,
     codeChallenge: request.codeChallenge,
-    scopes: MCP_SCOPE,
+    // Older consent screens forward the URL's scope without showing notes.
+    scopes: notesApproved === true ? client.scope : MCP_SCOPE,
     resource: request.resource,
     expiresAt: new Date(Date.now() + CODE_TTL_MS).toISOString(),
   });
@@ -245,6 +264,7 @@ async function issuePair(input: {
   userId: string;
   clientId: string;
   resource: string | null;
+  scope: string;
 }): Promise<IssuedTokens> {
   const accessToken = randomToken('jarvi_oat');
   const refreshToken = randomToken('jarvi_ort');
@@ -255,7 +275,7 @@ async function issuePair(input: {
     kind: 'access',
     clientId: input.clientId,
     userId: input.userId,
-    scopes: MCP_SCOPE,
+    scopes: input.scope,
     resource: input.resource,
     name: null,
     expiresAt: accessExpires,
@@ -265,7 +285,7 @@ async function issuePair(input: {
     kind: 'refresh',
     clientId: input.clientId,
     userId: input.userId,
-    scopes: MCP_SCOPE,
+    scopes: input.scope,
     resource: input.resource,
     name: null,
     expiresAt: refreshExpires,
@@ -275,7 +295,7 @@ async function issuePair(input: {
     token_type: 'Bearer',
     expires_in: ACCESS_TTL_MS / 1000,
     refresh_token: refreshToken,
-    scope: MCP_SCOPE,
+    scope: input.scope,
   };
 }
 
@@ -301,6 +321,7 @@ export async function exchangeToken(body: Record<string, unknown>): Promise<Issu
       userId: stored.user_id,
       clientId,
       resource: stored.resource,
+      scope: validatedScope(stored.scopes),
     });
   }
   if (grantType === 'refresh_token') {
@@ -309,11 +330,19 @@ export async function exchangeToken(body: Record<string, unknown>): Promise<Issu
     if (!stored || stored.kind !== 'refresh' || stored.client_id !== clientId) {
       throw new OAuthError(400, 'invalid_grant', 'errors.mcp.invalidRefreshToken');
     }
-    await revokeCredentialByHash(refreshToken);
+    const granted = validatedScope(stored.scopes);
+    const scope = body.scope === undefined ? granted : validatedScope(asString(body.scope).trim());
+    if (scope !== granted && scope !== MCP_SCOPE) {
+      throw new OAuthError(400, 'invalid_scope', 'errors.mcp.invalidScope');
+    }
+    if (!(await revokeCredentialByHash(refreshToken))) {
+      throw new OAuthError(400, 'invalid_grant', 'errors.mcp.invalidRefreshToken');
+    }
     return issuePair({
       userId: stored.user_id,
       clientId,
       resource: stored.resource,
+      scope,
     });
   }
   throw new OAuthError(400, 'unsupported_grant_type', 'errors.mcp.unsupportedGrant');
@@ -393,7 +422,7 @@ export function authorizationServerMetadata(base: string) {
     token_endpoint_auth_methods_supported: ['none'],
     client_id_metadata_document_supported: true,
     authorization_response_iss_parameter_supported: true,
-    scopes_supported: [MCP_SCOPE],
+    scopes_supported: [...MCP_SUPPORTED_SCOPES],
   };
 }
 
@@ -401,13 +430,17 @@ export function protectedResourceMetadata(base: string) {
   return {
     resource: mcpResourceUrl(base),
     authorization_servers: [base],
-    scopes_supported: [MCP_SCOPE],
+    scopes_supported: [...MCP_SUPPORTED_SCOPES],
     bearer_methods_supported: ['header'],
     resource_name: 'Jarvi',
   };
 }
 
-export async function createPersonalToken(userId: string, name: string): Promise<{ token: string; id: string }> {
+export async function createPersonalToken(
+  userId: string,
+  name: string,
+  notesApproved = false,
+): Promise<{ token: string; id: string }> {
   const account = await getAccount(userId);
   if (!account) throw new OAuthError(401, 'invalid_token', 'errors.mcp.accountNotFound');
   await assertSubscribed(account.id, account.email, account.name);
@@ -423,7 +456,7 @@ export async function createPersonalToken(userId: string, name: string): Promise
     kind: 'personal',
     clientId: null,
     userId,
-    scopes: MCP_SCOPE,
+    scopes: grantScope(notesApproved),
     resource: null,
     name: name.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 60) || DEFAULT_TOKEN_NAME,
     expiresAt: null,
@@ -437,7 +470,7 @@ export async function personalTokenStatus(
   locale?: Locale | string | null,
 ): Promise<{
   mcpUrl: string;
-  tokens: Array<{ id: string; name: string; createdAt: string }>;
+  tokens: Array<{ id: string; name: string; createdAt: string; scopes: string[] }>;
   clients: ConnectedClient[];
 }> {
   const [tokens, clients] = await Promise.all([
@@ -453,6 +486,7 @@ export async function personalTokenStatus(
         ? t(locale, 'common.mcp.defaultTokenName')
         : token.name,
       createdAt: token.created_at,
+      scopes: token.scopes.split(' ').filter(Boolean),
     })),
     clients,
   };

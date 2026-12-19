@@ -1,6 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
 import { getDatabase, getPool, isPostgreSQL } from '../../database';
-import { sha256 } from './crypto';
+import { MCP_SUPPORTED_SCOPES, sha256 } from './crypto';
 
 export interface OAuthClientRow {
   client_id: string;
@@ -216,18 +216,20 @@ export async function revokeCredentialById(id: string, userId: string): Promise<
   return changes > 0;
 }
 
-export async function revokeCredentialByHash(rawToken: string): Promise<void> {
-  await exec(
+export async function revokeCredentialByHash(rawToken: string): Promise<boolean> {
+  const changes = await exec(
     `UPDATE mcp_credentials SET revoked_at = $1 WHERE token_hash = $2 AND revoked_at IS NULL`,
     [new Date().toISOString(), sha256(rawToken)],
   );
+  return changes > 0;
 }
 
 export async function countPersonalTokens(userId: string): Promise<number> {
   const row = await one<{ count: number | string }>(
     `SELECT COUNT(*) AS count FROM mcp_credentials
-     WHERE user_id = $1 AND kind = 'personal' AND revoked_at IS NULL`,
-    [userId],
+     WHERE user_id = $1 AND kind = 'personal' AND revoked_at IS NULL
+       AND (expires_at IS NULL OR expires_at > $2)`,
+    [userId, new Date().toISOString()],
   );
   return Number(row?.count ?? 0);
 }
@@ -237,8 +239,9 @@ export async function listPersonalTokens(userId: string): Promise<CredentialRow[
     `SELECT id, token_hash, kind, client_id, user_id, scopes, resource, name, expires_at, created_at, revoked_at
      FROM mcp_credentials
      WHERE user_id = $1 AND kind = 'personal' AND revoked_at IS NULL
+       AND (expires_at IS NULL OR expires_at > $2)
      ORDER BY created_at DESC`,
-    [userId],
+    [userId, new Date().toISOString()],
   );
 }
 
@@ -246,18 +249,27 @@ export interface ConnectedClient {
   client_id: string;
   client_name: string | null;
   connected_at: string;
+  scopes: string[];
 }
 
 export async function listConnectedClients(userId: string): Promise<ConnectedClient[]> {
-  return many<ConnectedClient>(
-    `SELECT c.client_id, c.client_name, MIN(t.created_at) AS connected_at
+  // A client can have several grants. Count an unexpired access token even
+  // after its matching refresh token has rotated to a narrower scope.
+  const aggregate = isPostgreSQL() ? 'STRING_AGG' : 'GROUP_CONCAT';
+  const rows = await many<Omit<ConnectedClient, 'scopes'> & { scopes: string }>(
+    `SELECT c.client_id, c.client_name, MIN(t.created_at) AS connected_at, ${aggregate}(t.scopes, ' ') AS scopes
      FROM mcp_credentials t
      JOIN oauth_clients c ON c.client_id = t.client_id
-     WHERE t.user_id = $1 AND t.kind = 'refresh' AND t.revoked_at IS NULL
+     WHERE t.user_id = $1 AND t.kind IN ('access', 'refresh') AND t.revoked_at IS NULL
+       AND (t.expires_at IS NULL OR t.expires_at > $2)
      GROUP BY c.client_id, c.client_name
      ORDER BY connected_at DESC`,
-    [userId],
+    [userId, new Date().toISOString()],
   );
+  return rows.map((row) => {
+    const active = new Set(row.scopes.split(' '));
+    return { ...row, scopes: MCP_SUPPORTED_SCOPES.filter((scope) => active.has(scope)) };
+  });
 }
 
 export async function revokeClientAccess(userId: string, clientId: string): Promise<void> {

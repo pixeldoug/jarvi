@@ -154,6 +154,7 @@ router.post('/api/oauth/approve', authenticateToken, async (req, res) => {
       req.user!.id,
       readOAuthRequest((req.body ?? {}) as Record<string, unknown>),
       issuerFromRequest(req),
+      req.body?.notesApproved === true,
     );
     res.json(result);
   } catch (error) {
@@ -185,7 +186,7 @@ router.get('/api/mcp/status', authenticateToken, async (req, res) => {
 router.post('/api/mcp/tokens', authenticateToken, async (req, res) => {
   try {
     const name = typeof req.body?.name === 'string' ? req.body.name : '';
-    const created = await createPersonalToken(req.user!.id, name);
+    const created = await createPersonalToken(req.user!.id, name, req.body?.notesApproved === true);
     res.status(201).json(created);
   } catch (error) {
     sendOAuthError(req, res, error);

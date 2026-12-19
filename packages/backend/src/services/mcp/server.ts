@@ -1,6 +1,10 @@
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { z } from 'zod';
+import { MCP_NOTES_SCOPE } from './crypto';
+import * as notes from './notes';
+import { tasksFromNote } from './noteSteps';
+import { NOTE_TASKS_MAX_ITEMS } from '../noteService';
 import {
   createTask,
   listCategories,
@@ -43,21 +47,20 @@ const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: fa
 const additive = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 const destructive = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
 
-function jarviServer(userId: string, locale: Locale): McpServer {
-  const server = new McpServer({ name: 'jarvi', version: '1.0.0' });
+function jarviServer(userId: string, locale: Locale, scopes: string[]): McpServer {
+  const server = new McpServer({ name: 'jarvi', version: '1.1.0' });
 
   server.registerTool(
     'list_tasks',
     {
-      title: 'Listar tarefas',
-      description:
-        'Lista tarefas da conta. Por padrão só as pendentes, no máximo 20. Use para ver o que está aberto, filtrar por texto, categoria, prioridade ou período.',
+      title: t(locale, 'common.mcp.listTasks'),
+      description: t(locale, 'common.mcp.listTasksHelp'),
       inputSchema: z.object({
-        query: z.string().optional().describe('Texto no título ou na descrição'),
+        query: z.string().optional().describe(t(locale, 'common.mcp.query')),
         category: z.string().optional(),
         priority: z.enum(['low', 'medium', 'high']).optional(),
-        due_from: z.string().optional().describe('Data inicial YYYY-MM-DD'),
-        due_to: z.string().optional().describe('Data final YYYY-MM-DD'),
+        due_from: z.string().optional().describe(t(locale, 'common.mcp.dueFrom')),
+        due_to: z.string().optional().describe(t(locale, 'common.mcp.dueTo')),
         include_completed: z.boolean().optional(),
         limit: z.number().int().min(1).max(50).optional(),
       }),
@@ -83,8 +86,8 @@ function jarviServer(userId: string, locale: Locale): McpServer {
   server.registerTool(
     'get_task',
     {
-      title: 'Ver tarefa',
-      description: 'Devolve uma tarefa da conta, inclusive a descrição.',
+      title: t(locale, 'common.mcp.readTask'),
+      description: t(locale, 'common.mcp.readTaskHelp'),
       inputSchema: z.object({ task_id: z.string() }),
       annotations: readOnly,
     },
@@ -100,8 +103,8 @@ function jarviServer(userId: string, locale: Locale): McpServer {
   server.registerTool(
     'list_categories',
     {
-      title: 'Listar categorias',
-      description: 'Lista as categorias que já existem na conta. Uma tarefa só aceita uma delas.',
+      title: t(locale, 'common.mcp.listCategories'),
+      description: t(locale, 'common.mcp.listCategoriesHelp'),
       inputSchema: z.object({}),
       annotations: readOnly,
     },
@@ -117,22 +120,23 @@ function jarviServer(userId: string, locale: Locale): McpServer {
   server.registerTool(
     'create_task',
     {
-      title: 'Criar tarefa',
-      description:
-        'Cria uma tarefa nesta conta. Não envia WhatsApp, não liga e não cria lembrete. Datas em YYYY-MM-DD e horário em HH:MM.',
+      title: t(locale, 'common.mcp.createTask'),
+      description: t(locale, 'common.mcp.createTaskHelp'),
       inputSchema: z.object({
         title: z.string(),
-        description: z.string().optional(),
-        priority: z.enum(['low', 'medium', 'high']).optional(),
-        due_date: z.string().optional(),
-        time: z.string().optional(),
-        category: z.string().optional(),
+        description: z.string().nullish(),
+        priority: z.enum(['low', 'medium', 'high']).nullish(),
+        due_date: z.string().nullish().describe('YYYY-MM-DD'),
+        time: z.string().nullish().describe('HH:MM'),
+        category: z.string().nullish(),
+        allow_duplicate: z.boolean().optional().describe(t(locale, 'common.mcp.duplicateHelp')),
       }),
       annotations: additive,
     },
     async (args) => {
       try {
         return textResult(await createTask(userId, {
+          allowDuplicate: args.allow_duplicate,
           title: args.title,
           description: args.description,
           priority: args.priority,
@@ -149,16 +153,15 @@ function jarviServer(userId: string, locale: Locale): McpServer {
   server.registerTool(
     'update_task',
     {
-      title: 'Atualizar tarefa',
-      description:
-        'Atualiza campos de uma tarefa existente. Envie null em due_date, time, category, priority ou description para limpar o campo.',
+      title: t(locale, 'common.mcp.updateTask'),
+      description: t(locale, 'common.mcp.updateTaskHelp'),
       inputSchema: z.object({
         task_id: z.string(),
         title: z.string().optional(),
         description: z.string().nullable().optional(),
         priority: z.enum(['low', 'medium', 'high']).nullable().optional(),
-        due_date: z.string().nullable().optional(),
-        time: z.string().nullable().optional(),
+        due_date: z.string().nullish().describe('YYYY-MM-DD'),
+        time: z.string().nullish().describe('HH:MM'),
         category: z.string().nullable().optional(),
       }),
       annotations: destructive,
@@ -182,8 +185,8 @@ function jarviServer(userId: string, locale: Locale): McpServer {
   server.registerTool(
     'complete_task',
     {
-      title: 'Concluir tarefa',
-      description: 'Marca a tarefa como concluída. Se ela for recorrente, a próxima ocorrência é criada como no app.',
+      title: t(locale, 'common.mcp.completeTask'),
+      description: t(locale, 'common.mcp.completeTaskHelp'),
       inputSchema: z.object({ task_id: z.string() }),
       annotations: additive,
     },
@@ -199,8 +202,8 @@ function jarviServer(userId: string, locale: Locale): McpServer {
   server.registerTool(
     'reopen_task',
     {
-      title: 'Reabrir tarefa',
-      description: 'Marca uma tarefa concluída como pendente de novo.',
+      title: t(locale, 'common.mcp.reopenTask'),
+      description: t(locale, 'common.mcp.reopenTaskHelp'),
       inputSchema: z.object({ task_id: z.string() }),
       annotations: additive,
     },
@@ -216,8 +219,8 @@ function jarviServer(userId: string, locale: Locale): McpServer {
   server.registerTool(
     'delete_task',
     {
-      title: 'Excluir tarefa',
-      description: 'Exclui a tarefa de forma permanente. Use só quando a pessoa pedir para apagar.',
+      title: t(locale, 'common.mcp.deleteTask'),
+      description: t(locale, 'common.mcp.deleteTaskHelp'),
       inputSchema: z.object({ task_id: z.string() }),
       annotations: destructive,
     },
@@ -230,7 +233,98 @@ function jarviServer(userId: string, locale: Locale): McpServer {
     },
   );
 
+  // Registration is per authenticated request. A tasks-only token cannot
+  // discover or invoke a notes tool, even by calling its name directly.
+  if (scopes.includes(MCP_NOTES_SCOPE)) registerNoteTools(server, userId, locale);
   return server;
+}
+
+function registerNoteTools(server: McpServer, userId: string, locale: Locale) {
+  const id = z.string().trim().min(1);
+  const offset = z.number().int().nonnegative().optional();
+  const run = async (action: () => Promise<unknown>) => {
+    try {
+      return textResult(await action());
+    } catch (error) {
+      return errorResult(error, locale);
+    }
+  };
+
+  server.registerTool('list_notes', {
+    title: t(locale, 'common.mcp.listNotes'),
+    description: t(locale, 'common.mcp.listNotesHelp'),
+    inputSchema: z.object({
+      query: z.string().optional(),
+      limit: z.number().int().min(1).max(50).optional(),
+      offset,
+    }),
+    annotations: readOnly,
+  }, (args) => run(() => notes.listNotes(userId, args, locale)));
+
+  server.registerTool('get_note', {
+    title: t(locale, 'common.mcp.readNote'),
+    description: t(locale, 'common.mcp.readNoteHelp'),
+    inputSchema: z.object({ note_id: id, offset, steps_offset: offset }),
+    annotations: readOnly,
+  }, (args) => run(() => notes.readNote(userId, args.note_id, args.offset ?? 0, locale, args.steps_offset)));
+
+  server.registerTool('create_note', {
+    title: t(locale, 'common.mcp.createNote'),
+    description: t(locale, 'common.mcp.createNoteHelp'),
+    inputSchema: z.object({ title: z.string().optional(), content: z.string().optional() }),
+    annotations: additive,
+  }, (args) => run(() => notes.createNote(userId, args, locale)));
+
+  server.registerTool('update_note', {
+    title: t(locale, 'common.mcp.updateNote'),
+    description: t(locale, 'common.mcp.updateNoteHelp'),
+    inputSchema: z.object({
+      note_id: id,
+      expected_updated_at: id,
+      title: z.string().optional(),
+      append: z.string().optional(),
+      replace: z.object({ from: z.string(), to: z.string() }).optional(),
+    }),
+    annotations: destructive,
+  }, ({ note_id, ...patch }) => run(() => notes.updateNote(userId, note_id, patch, locale)));
+
+  server.registerTool('pin_note', {
+    title: t(locale, 'common.mcp.pinNote'),
+    description: t(locale, 'common.mcp.pinNoteHelp'),
+    inputSchema: z.object({ note_id: id, pinned: z.boolean() }),
+    annotations: { ...additive, idempotentHint: true },
+  }, ({ note_id, pinned }) => run(() => notes.pinNote(userId, note_id, pinned)));
+
+  server.registerTool('list_note_versions', {
+    title: t(locale, 'common.mcp.listVersions'),
+    description: t(locale, 'common.mcp.listVersionsHelp'),
+    inputSchema: z.object({ note_id: id }),
+    annotations: readOnly,
+  }, ({ note_id }) => run(() => notes.listNoteVersions(userId, note_id)));
+
+  server.registerTool('get_note_version', {
+    title: t(locale, 'common.mcp.readVersion'),
+    description: t(locale, 'common.mcp.readVersionHelp'),
+    inputSchema: z.object({ note_id: id, version_id: id, offset }),
+    annotations: readOnly,
+  }, (args) => run(() => notes.readNoteVersion(userId, args.note_id, args.version_id, args.offset ?? 0, locale)));
+
+  server.registerTool('restore_note_version', {
+    title: t(locale, 'common.mcp.restoreVersion'),
+    description: t(locale, 'common.mcp.restoreVersionHelp'),
+    inputSchema: z.object({ note_id: id, version_id: id, expected_updated_at: id }),
+    annotations: destructive,
+  }, (args) => run(() => notes.restoreNoteVersion(userId, args.note_id, args.version_id, args.expected_updated_at)));
+
+  server.registerTool('create_tasks_from_note', {
+    title: t(locale, 'common.mcp.steps'),
+    description: t(locale, 'common.mcp.stepsHelp'),
+    inputSchema: z.object({
+      note_id: id,
+      steps: z.array(z.object({ step_id: id, link_task_id: id.optional() })).min(1).max(NOTE_TASKS_MAX_ITEMS),
+    }),
+    annotations: additive,
+  }, ({ note_id, steps }) => run(() => tasksFromNote(userId, note_id, steps, locale)));
 }
 
 const mcpHandler = createMcpHandler((ctx) => {
@@ -240,7 +334,7 @@ const mcpHandler = createMcpHandler((ctx) => {
   }
   // Set by mcpRoutes from X-Jarvi-Locale / users.locale / Accept-Language.
   const locale = normalizeLocale(ctx.authInfo?.extra?.locale) ?? DEFAULT_LOCALE;
-  return jarviServer(userId, locale);
+  return jarviServer(userId, locale, ctx.authInfo?.scopes ?? []);
 });
 
 export const handleMcpRequest = toNodeHandler(mcpHandler, {

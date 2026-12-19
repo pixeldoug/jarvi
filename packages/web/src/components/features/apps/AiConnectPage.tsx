@@ -4,6 +4,7 @@ import { Plugs } from '@phosphor-icons/react';
 import { Button, Input, ListCard, ListCardGroup } from '../../ui';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useFormat } from '../../../i18n';
+import { NotesPermission } from './NotesPermission';
 import styles from './AppConnectPages.module.css';
 
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
@@ -12,12 +13,14 @@ interface PersonalToken {
   id: string;
   name: string;
   createdAt: string;
+  scopes?: string[];
 }
 
 interface ConnectedClient {
   client_id: string;
   client_name: string | null;
   connected_at: string;
+  scopes?: string[];
 }
 
 interface McpStatus {
@@ -42,6 +45,7 @@ export function AiConnectPage() {
   const { token } = useAuth();
   const [status, setStatus] = useState<McpStatus | null>(null);
   const [name, setName] = useState('');
+  const [notesApproved, setNotesApproved] = useState(false);
   const [freshToken, setFreshToken] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -81,7 +85,7 @@ export function AiConnectPage() {
   };
 
   const createToken = async () => {
-    if (!token) return;
+    if (!token || creating) return;
     setCreating(true);
     setError('');
     setNotice('');
@@ -92,7 +96,7 @@ export function AiConnectPage() {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ name }),
+        body: JSON.stringify({ name, notesApproved }),
       });
       const data = await readJson(response);
       if (!response.ok || typeof data.token !== 'string') {
@@ -101,6 +105,7 @@ export function AiConnectPage() {
       }
       setFreshToken(data.token);
       setName('');
+      setNotesApproved(false);
       await load();
     } catch {
       setError(t('ai.errors.create'));
@@ -143,6 +148,9 @@ export function AiConnectPage() {
   };
 
   const mcpUrl = status?.mcpUrl || '';
+  const accessLabel = (scopes?: string[]) => scopes?.includes('notes')
+    ? t('ai.tasksAndNotes')
+    : t('ai.tasksOnly');
 
   return (
     <div className={styles.subPageWrapper}>
@@ -178,14 +186,14 @@ export function AiConnectPage() {
       {status && status.clients.length > 0 ? (
         <div className={styles.formSection}>
           <h2 className={styles.sectionTitle}>{t('ai.connectedTitle')}</h2>
-          <ListCardGroup>
+          <ListCardGroup className={styles.permissionsList}>
             {status.clients.map((client) => (
               <ListCard
                 key={client.client_id}
                 as="li"
                 icon={<Plugs size={24} />}
                 title={client.client_name || t('ai.clientFallbackName')}
-                description={t('ai.clientDescription')}
+                description={accessLabel(client.scopes)}
                 action={
                   <Button variant="secondary" size="small" onClick={() => void disconnect(client.client_id)}>
                     {t('common:actions.disconnect')}
@@ -200,17 +208,35 @@ export function AiConnectPage() {
       <div className={styles.formSection}>
         <h2 className={styles.sectionTitle}>{t('ai.keysTitle')}</h2>
         <p className={styles.note}>{t('ai.keysIntro')}</p>
-        <div className={styles.inputRow}>
-          <Input
-            id="jarvi-mcp-key-name"
-            value={name}
-            placeholder={t('ai.keyNamePlaceholder')}
-            onChange={(event) => setName(event.target.value)}
+        <form
+          className={styles.formSection}
+          method="post"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void createToken();
+          }}
+        >
+          <NotesPermission
+            checked={notesApproved}
+            disabled={creating}
+            onChange={setNotesApproved}
           />
-          <Button variant="primary" size="small" disabled={creating} onClick={() => void createToken()}>
-            {creating ? t('ai.creating') : t('ai.create')}
-          </Button>
-        </div>
+          <div className={styles.inputRow}>
+            <Input
+              id="jarvi-mcp-key-name"
+              name="name"
+              value={name}
+              label={t('ai.keyNamePlaceholder')}
+              showLabel={false}
+              placeholder={t('ai.keyNamePlaceholder')}
+              disabled={creating}
+              onChange={(event) => setName(event.target.value)}
+            />
+            <Button type="submit" variant="primary" size="small" disabled={creating}>
+              {creating ? t('ai.creating') : t('ai.create')}
+            </Button>
+          </div>
+        </form>
         {freshToken ? (
           <div className={styles.formSection}>
             <p className={styles.tokenValue}>{freshToken}</p>
@@ -220,14 +246,17 @@ export function AiConnectPage() {
           </div>
         ) : null}
         {status && status.tokens.length > 0 ? (
-          <ListCardGroup>
+          <ListCardGroup className={styles.permissionsList}>
             {status.tokens.map((item) => (
               <ListCard
                 key={item.id}
                 as="li"
                 icon={<Plugs size={24} />}
                 title={item.name}
-                description={t('ai.createdOn', { date: formatDate(item.createdAt, 'numeric') })}
+                description={t('ai.createdOn', {
+                  access: accessLabel(item.scopes),
+                  date: formatDate(item.createdAt, 'numeric'),
+                })}
                 action={
                   <Button variant="secondary" size="small" onClick={() => void revokeToken(item.id)}>
                     {t('ai.revoke')}

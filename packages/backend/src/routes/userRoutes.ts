@@ -1552,6 +1552,7 @@ router.delete('/me', authenticateToken, async (req: Request, res: Response) => {
         );
 
         // Delete notes owned by user
+        await client.query('DELETE FROM note_mcp_versions WHERE user_id = $1', [userId]);
         await client.query('DELETE FROM notes WHERE user_id = $1', [userId]);
 
         // Delete chat history (messages first: FK child of conversations)
@@ -1619,6 +1620,7 @@ router.delete('/me', authenticateToken, async (req: Request, res: Response) => {
         'DELETE FROM note_shares WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR shared_with_user_id = ?',
         [userId, userId]
       );
+      await db.run('DELETE FROM note_mcp_versions WHERE user_id = ?', [userId]);
       await db.run('DELETE FROM notes WHERE user_id = ?', [userId]);
       await db.run('DELETE FROM chat_messages WHERE user_id = ?', [userId]);
       await db.run('DELETE FROM chat_conversations WHERE user_id = ?', [userId]);

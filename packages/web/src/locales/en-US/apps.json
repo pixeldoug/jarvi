@@ -9,7 +9,7 @@
     },
     "ai": {
       "name": "AI assistants",
-      "description": "Use your tasks in ChatGPT, Claude and more."
+      "description": "Use your tasks and notes in ChatGPT, Claude and more."
     },
     "gmail": {
       "name": "Gmail",
@@ -134,17 +134,20 @@
   },
   "ai": {
     "title": "AI assistants",
-    "intro": "Connect ChatGPT, Claude or another compatible app to read and update your tasks. The conversation stays in their app.",
+    "intro": "Connect ChatGPT, Claude or another compatible app to read and update your tasks. You can also choose to grant access to your notes. The conversation stays in the other app.",
     "addressLabel": "Address",
     "addressLoading": "Loading address",
     "steps": {
       "chatgpt": "In ChatGPT, open Settings, then Connectors, and add this address.",
       "claude": "In Claude, open Settings, then Connectors, and use the same address.",
-      "firstTime": "The first time, Jarvi asks you to sign in and allow access to your tasks."
+      "firstTime": "The first time, sign in to Jarvi and review the permissions before connecting."
     },
     "connectedTitle": "Connected",
     "clientFallbackName": "App",
-    "clientDescription": "Can read and update your tasks.",
+    "tasksOnly": "Tasks only",
+    "tasksAndNotes": "Tasks and notes",
+    "notesLabel": "Allow access to my notes (optional)",
+    "notesDescription": "The app can search, read, create, rename and pin your private notes, edit text, add content, view history and restore versions. It can also create or link tasks to next steps. It can’t delete or share notes or access shared notes.",
     "keysTitle": "Key for apps without sign-in",
     "keysIntro": "Only use a key if the app asks for a token instead of signing in. You'll see it just once.",
     "keyNamePlaceholder": "Key name",
@@ -152,7 +155,7 @@
     "creating": "Creating",
     "copyKey": "Copy key",
     "revoke": "Revoke",
-    "createdOn": "Created {{date}}",
+    "createdOn": "{{access}} · Created {{date}}",
     "notices": {
       "addressCopied": "Address copied.",
       "keyCopied": "Key copied."

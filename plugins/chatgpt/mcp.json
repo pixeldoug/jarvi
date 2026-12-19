@@ -13,7 +13,7 @@
               "clientId": "https://chatgpt.com/oauth/client.json",
               "tokenEndpointAuthMethod": "none"
             },
-            "baseScopes": ["tasks"],
+            "baseScopes": ["tasks", "notes"],
             "resource": "https://jarvi-production.up.railway.app/mcp"
           }
         }

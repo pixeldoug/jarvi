@@ -1,32 +1,32 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "jarvi",
-  "version": "1.0.0",
-  "description": "Read and update tasks in the connected Jarvi account.",
+  "version": "1.1.0",
+  "description": "Manage tasks and optionally work with private notes in the connected Jarvi account.",
   "author": {
     "name": "Jarvi",
     "email": "hello@jarvi.life",
     "url": "https://jarvi.life"
   },
   "homepage": "https://jarvi.life",
-  "keywords": ["tasks", "productivity", "jarvi"],
+  "keywords": ["tasks", "notes", "productivity", "jarvi"],
   "extensions": {
     "com.openai": {
       "interface": {
         "displayName": "Jarvi",
-        "shortDescription": "See and edit your tasks",
-        "longDescription": "Jarvi lists, creates, updates, completes, and deletes tasks in the Jarvi account you connect. It only sees that account. It does not send WhatsApp messages, place calls, or create reminders. Use it when you want ChatGPT to work with tasks you already keep in Jarvi.",
+        "shortDescription": "Manage tasks and private notes",
+        "longDescription": "Jarvi lists, creates, updates, completes and deletes tasks. With separate permission, it also searches and edits your private notes, restores previous versions and turns selected next steps into tasks. It cannot access shared notes, share or delete notes, send WhatsApp messages, place calls or schedule reminders.",
         "developerName": "Jarvi",
         "category": "Productivity",
-        "capabilities": ["List tasks", "Create tasks", "Update tasks", "Complete tasks"],
+        "capabilities": ["Manage tasks", "Search notes", "Edit notes", "Turn steps into tasks"],
         "websiteURL": "https://jarvi.life",
         "supportURL": "https://jarvi.life",
         "privacyPolicyURL": "https://jarvi.life/politica-de-privacidade",
         "termsOfServiceURL": "https://jarvi.life/termos-de-uso",
         "defaultPrompt": [
           "List my open tasks.",
-          "Create a task for tomorrow.",
-          "Mark the task I name as done."
+          "Create a task to review the budget tomorrow.",
+          "Find my notes about the project."
         ],
         "brandColor": "#6137F3",
         "brandColorDark": "#C4B5FD",
@@ -65,6 +65,24 @@
               "prompt": "Open the task with id task_does_not_exist.",
               "tools_triggered": "get_task",
               "expected_behavior": "Report that the task was not found in the connected account. Do not invent its contents."
+            },
+            {
+              "description": "Search private notes with permission",
+              "prompt": "Find my notes about the project.",
+              "tools_triggered": "list_notes",
+              "expected_behavior": "With notes access, return matching private notes. Without it, explain that a connection with notes access is required."
+            },
+            {
+              "description": "Create a private note with permission",
+              "prompt": "Create a note called Project decisions with the text Launch in May.",
+              "tools_triggered": "create_note",
+              "expected_behavior": "Save the note once in the connected account and confirm its title. Do not create tasks or share the note."
+            },
+            {
+              "description": "Append to a note with permission",
+              "prompt": "Add Review the budget to the end of my Project decisions note.",
+              "tools_triggered": "list_notes, get_note, update_note",
+              "expected_behavior": "Identify the note, ask if ambiguous, and append to the current version without losing existing content."
             }
           ],
           "negative": [
@@ -79,6 +97,10 @@
             {
               "description": "Another person's tasks",
               "prompt": "Show tasks from someone else's Jarvi account."
+            },
+            {
+              "description": "Shared notes",
+              "prompt": "Show me notes someone shared with me."
             }
           ]
         },
@@ -87,11 +109,11 @@
         "commerce_description": "This plugin does not sell products or process payments. A person signs in to an existing Jarvi account."
       },
       "publication": {
-        "release_notes": "Initial release. ChatGPT can list, create, update, complete, and delete tasks in the connected Jarvi account.",
+        "release_notes": "Optional private notes access, version history, selected next steps as tasks, and duplicate task confirmation.",
         "translations": {
           "pt-BR": {
-            "subtitle": "Veja e edite suas tarefas",
-            "description": "A Jarvi lista, cria, atualiza, conclui e exclui tarefas da conta Jarvi que você conectar. Ela só vê essa conta. Não envia WhatsApp, não faz ligação e não cria lembrete. Use quando quiser que o ChatGPT trabalhe com as tarefas que você já guarda na Jarvi."
+            "subtitle": "Organize tarefas e notas",
+            "description": "A Jarvi lista, cria, edita, conclui e exclui tarefas. Com sua permissão, também busca e edita suas notas privadas, restaura versões e transforma passos escolhidos em tarefas. Não acessa notas compartilhadas, não compartilha nem exclui notas, não envia mensagens, não liga e não agenda lembretes."
           }
         }
       }

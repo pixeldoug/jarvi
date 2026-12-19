@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Trans, useTranslation } from 'react-i18next';
 import { Button, Loading } from '../../components/ui';
+import { NotesPermission } from '../../components/features/apps/NotesPermission';
 import { useAuth } from '../../contexts/AuthContext';
 import styles from './OAuthConsent.module.css';
 
@@ -9,11 +10,18 @@ const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
 
 export function OAuthConsentPage() {
   const [params] = useSearchParams();
+  const { user } = useAuth();
+  // A different request or account must never inherit a previous choice.
+  return <ConsentRequest key={`${user?.id}:${params.toString()}`} params={params} />;
+}
+
+function ConsentRequest({ params }: { params: URLSearchParams }) {
   const navigate = useNavigate();
   const { t } = useTranslation('auth');
   const { token, user, isLoading } = useAuth();
   const [pending, setPending] = useState<'allow' | 'deny' | null>(null);
   const [error, setError] = useState('');
+  const [notesApproved, setNotesApproved] = useState(false);
 
   const clientId = params.get('client_id') || '';
   const redirectUri = params.get('redirect_uri') || '';
@@ -30,6 +38,7 @@ export function OAuthConsentPage() {
     scope: params.get('scope') || 'tasks',
     resource: params.get('resource') || '',
   };
+  const notesRequested = payload.scope.split(' ').includes('notes');
 
   useEffect(() => {
     if (!clientId || !redirectUri) return;
@@ -73,7 +82,9 @@ export function OAuthConsentPage() {
           'Content-Type': 'application/json',
           ...(decision === 'allow' ? { Authorization: `Bearer ${token}` } : {}),
         },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(decision === 'allow'
+          ? { ...payload, notesApproved: notesRequested && notesApproved }
+          : payload),
       });
       const data = (await response.json()) as { redirectTo?: string; error_description?: string };
       if (!response.ok || !data.redirectTo) {
@@ -110,6 +121,13 @@ export function OAuthConsentPage() {
             <p className={styles.body}>
               {t('oauthConsent.limits')}
             </p>
+            {notesRequested && (
+              <NotesPermission
+                checked={notesApproved}
+                disabled={pending !== null}
+                onChange={setNotesApproved}
+              />
+            )}
             <div className={styles.actions}>
               <Button
                 variant="secondary"

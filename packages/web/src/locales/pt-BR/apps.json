@@ -9,7 +9,7 @@
     },
     "ai": {
       "name": "Assistentes de IA",
-      "description": "Use suas tarefas no ChatGPT, Claude e outros."
+      "description": "Use suas tarefas e notas no ChatGPT, Claude e outros."
     },
     "gmail": {
       "name": "Gmail",
@@ -134,17 +134,20 @@
   },
   "ai": {
     "title": "Assistentes de IA",
-    "intro": "Conecte o ChatGPT, o Claude ou outro app compatível para ler e alterar suas tarefas. A conversa fica no app deles.",
+    "intro": "Conecte o ChatGPT, o Claude ou outro app compatível para ler e alterar suas tarefas. Você escolhe se também permite acesso às notas. A conversa fica no outro app.",
     "addressLabel": "Endereço",
     "addressLoading": "Carregando endereço",
     "steps": {
       "chatgpt": "No ChatGPT, abra Configurações, depois Conectores, e adicione este endereço.",
       "claude": "No Claude, abra Configurações, depois Conectores, e use o mesmo endereço.",
-      "firstTime": "Na primeira vez, a Jarvi pede para você entrar e permitir o acesso às tarefas."
+      "firstTime": "Na primeira vez, entre na Jarvi e confira as permissões antes de conectar."
     },
     "connectedTitle": "Conectados",
     "clientFallbackName": "Aplicativo",
-    "clientDescription": "Pode ler e alterar suas tarefas.",
+    "tasksOnly": "Só tarefas",
+    "tasksAndNotes": "Tarefas e notas",
+    "notesLabel": "Permitir acesso às minhas notas (opcional)",
+    "notesDescription": "O app poderá buscar, ler, criar, renomear e fixar suas notas privadas, editar trechos, acrescentar conteúdo, consultar o histórico e restaurar versões. Também poderá criar ou vincular tarefas aos próximos passos. Não poderá excluir nem compartilhar notas ou acessar notas compartilhadas.",
     "keysTitle": "Chave para apps sem login",
     "keysIntro": "Use uma chave só se o app pedir um token no lugar do login. Ela aparece uma vez.",
     "keyNamePlaceholder": "Nome da chave",
@@ -152,7 +155,7 @@
     "creating": "Criando",
     "copyKey": "Copiar chave",
     "revoke": "Revogar",
-    "createdOn": "Criada em {{date}}",
+    "createdOn": "{{access}} · Criada em {{date}}",
     "notices": {
       "addressCopied": "Endereço copiado.",
       "keyCopied": "Chave copiada."

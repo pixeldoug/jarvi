@@ -709,6 +709,7 @@ export async function deleteNote(noteId: string): Promise<void> {
       await client.query('DELETE FROM note_step_wordings WHERE note_id = $1', [noteId]);
       await client.query('DELETE FROM note_pins WHERE note_id = $1', [noteId]);
       await client.query('DELETE FROM note_shares WHERE note_id = $1', [noteId]);
+      await client.query('DELETE FROM note_mcp_versions WHERE note_id = $1', [noteId]);
       await client.query('DELETE FROM notes WHERE id = $1', [noteId]);
       await client.query('COMMIT');
     } catch (err) {
@@ -725,6 +726,7 @@ export async function deleteNote(noteId: string): Promise<void> {
     await db.run('DELETE FROM note_step_wordings WHERE note_id = ?', [noteId]);
     await db.run('DELETE FROM note_pins WHERE note_id = ?', [noteId]);
     await db.run('DELETE FROM note_shares WHERE note_id = ?', [noteId]);
+    await db.run('DELETE FROM note_mcp_versions WHERE note_id = ?', [noteId]);
     await db.run('DELETE FROM notes WHERE id = ?', [noteId]);
   }
 

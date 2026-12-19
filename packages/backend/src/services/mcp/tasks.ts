@@ -1,14 +1,17 @@
+import { z } from 'zod';
 import { getDatabase, getPool, isPostgreSQL } from '../../database';
 import { capitalizeTaskTitle } from '../../utils/taskTitle';
 import { sanitizeTimeString } from '../../utils/taskTime';
 import { generateNextOccurrenceIfRecurring } from '../recurrenceService';
 import { cancelPendingRemindersForTask, rescheduleRemindersForTask } from '../reminderService';
-import { emitTaskEvent, insertTask } from '../taskInsert';
+import { emitTaskEvent, insertTask, PendingTaskDuplicate } from '../taskInsert';
 import { keepTaskDescriptionVersion } from '../taskDescriptionVersionService';
 import { prepareDescriptionForStorage } from '../agent/core/prepareDescriptionForStorage';
 import {
   getTaskById,
   getUserCategories,
+  normalizeTaskDueDate,
+  normalizeTaskTime,
   resolveExistingCategoryName,
   searchUserTasks,
 } from '../agent/core/tasks';
@@ -50,7 +53,7 @@ function notify(userId: string, event: 'task:created' | 'task:changed'): void {
 }
 
 function presentTask(task: TaskRow) {
-  const due = task.due_date instanceof Date ? task.due_date.toISOString() : task.due_date;
+  const time = task.time instanceof Date ? normalizeTaskTime(task.time) : sanitizeTimeString(task.time);
   return {
     id: task.id,
     title: task.title,
@@ -58,8 +61,8 @@ function presentTask(task: TaskRow) {
     completed: Boolean(task.completed),
     priority: task.priority ?? null,
     category: task.category ?? null,
-    due_date: due ? String(due).slice(0, 10) : null,
-    time: task.time ?? null,
+    due_date: normalizeTaskDueDate(task.due_date),
+    time,
     recurrence_type: task.recurrence_type ?? 'none',
   };
 }
@@ -83,12 +86,29 @@ function cleanPriority(priority: string | null | undefined): string | null {
   throw new McpTaskError('errors.mcp.invalidPriority');
 }
 
-function cleanDueDate(dueDate: string | null | undefined): string | null {
-  if (dueDate == null || dueDate === '') return null;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
+const calendarDate = z.iso.date();
+const clockTime = z.iso.time({ precision: -1 });
+
+function cleanTitle(value: string): string {
+  const title = capitalizeTaskTitle(value.trim());
+  if (!title) throw new McpTaskError('errors.mcp.titleRequired');
+  if (title.length > 300) throw new McpTaskError('errors.mcp.titleTooLong');
+  return title;
+}
+
+function cleanDueDate(value: string | null | undefined): string | null {
+  const date = value?.trim();
+  if (!date) return null;
+  if (date.startsWith('0000') || !calendarDate.safeParse(date).success) {
     throw new McpTaskError('errors.mcp.invalidDueDate');
   }
-  return dueDate;
+  return date;
+}
+
+function cleanTime(value: string | null | undefined): string | null {
+  const time = sanitizeTimeString(value);
+  if (time && !clockTime.safeParse(time).success) throw new McpTaskError('errors.mcp.invalidTime');
+  return time;
 }
 
 /** `locale` decides which relative-day words become dates ("hoje" / "today"). */
@@ -96,7 +116,8 @@ function cleanDescription(description: string | null | undefined, locale: Locale
   if (description == null) return null;
   const trimmed = description.trim();
   if (!trimmed) return null;
-  return prepareDescriptionForStorage(trimmed.slice(0, 8000), TIMEZONE, locale);
+  if (trimmed.length > 8000) throw new McpTaskError('errors.mcp.descriptionTooLong');
+  return prepareDescriptionForStorage(trimmed, TIMEZONE, locale);
 }
 
 export async function listTasks(
@@ -115,8 +136,8 @@ export async function listTasks(
     query: filters.query,
     category: filters.category,
     priority: filters.priority,
-    dueFrom: filters.dueFrom,
-    dueTo: filters.dueTo,
+    dueFrom: cleanDueDate(filters.dueFrom) ?? undefined,
+    dueTo: cleanDueDate(filters.dueTo) ?? undefined,
     includeCompleted: filters.includeCompleted,
     limit: filters.limit,
   });
@@ -134,41 +155,40 @@ export async function listCategories(userId: string) {
   return categories.map((category) => ({ id: category.id, name: category.name }));
 }
 
-export async function createTask(userId: string, input: TaskInput) {
-  const title = capitalizeTaskTitle((input.title || '').trim()).slice(0, 300);
-  if (!title) throw new McpTaskError('errors.mcp.titleRequired');
+export async function createTask(userId: string, input: TaskInput & { allowDuplicate?: boolean }) {
+  const title = cleanTitle(input.title ?? '');
   const priority = cleanPriority(input.priority);
   const dueDate = cleanDueDate(input.dueDate);
-  const time = input.time == null || input.time === '' ? null : sanitizeTimeString(input.time);
+  const time = cleanTime(input.time);
   const category = await resolveCategory(userId, input.category);
   const description = cleanDescription(input.description, await getUserLocale(userId));
-  const taskId = await insertTask(
-    userId,
-    { title, description, priority, category, dueDate, time },
-    { source: 'mcp' },
-  );
-  return readTask(userId, taskId);
+  try {
+    const taskId = await insertTask(
+      userId,
+      { title, description, priority, category, dueDate, time },
+      { source: 'mcp', checkPendingDuplicate: !input.allowDuplicate },
+    );
+    return { ...(await readTask(userId, taskId)), reminder_created: false };
+  } catch (error) {
+    if (error instanceof PendingTaskDuplicate) throw new McpTaskError('errors.mcp.pendingDuplicate');
+    throw error;
+  }
 }
 
 export async function updateTask(userId: string, taskId: string, input: TaskInput) {
   const existing = await getTaskById(taskId, userId);
   if (!existing) throw new McpTaskError('errors.mcp.taskNotFound');
 
-  const title =
-    input.title !== undefined ? capitalizeTaskTitle(input.title.trim()).slice(0, 300) : existing.title;
-  if (!title) throw new McpTaskError('errors.mcp.titleRequired');
+  const title = input.title !== undefined ? cleanTitle(input.title) : existing.title;
   const description =
     input.description !== undefined
       ? cleanDescription(input.description, await getUserLocale(userId))
       : existing.description ?? null;
   const priority = input.priority !== undefined ? cleanPriority(input.priority) : existing.priority ?? null;
-  const dueDate = input.dueDate !== undefined ? cleanDueDate(input.dueDate) : presentTask(existing).due_date;
-  const time =
-    input.time !== undefined
-      ? input.time == null || input.time === ''
-        ? null
-        : sanitizeTimeString(input.time)
-      : existing.time ?? null;
+  // Only JSON null clears a schedule. Empty model placeholders mean "keep".
+  const current = presentTask(existing);
+  const dueDate = input.dueDate === null ? null : cleanDueDate(input.dueDate) ?? current.due_date;
+  const time = input.time === null ? null : cleanTime(input.time) ?? current.time;
   const category =
     input.category !== undefined ? await resolveCategory(userId, input.category) : existing.category ?? null;
   const now = new Date().toISOString();
@@ -200,7 +220,7 @@ export async function updateTask(userId: string, taskId: string, input: TaskInpu
     );
   }
 
-  if (input.dueDate !== undefined || input.time !== undefined) {
+  if (dueDate !== current.due_date || time !== current.time) {
     await rescheduleRemindersForTask(taskId);
   }
   notify(userId, 'task:changed');
