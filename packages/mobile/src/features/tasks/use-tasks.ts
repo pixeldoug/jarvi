@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 
-import { errorMessage, getSessionToken } from '@/api/client';
+import { errorMessage, getSessionVersion } from '@/api/client';
 import { categoriesApi, listsApi, tasksApi } from '@/api/endpoints';
 import { compareText, i18n } from '@/i18n';
 import { reminderFromApi, reminderToApi, type ConfiguredReminder } from '@/lib/reminders';
@@ -84,15 +84,27 @@ export function useToggleTask() {
   });
 }
 
+type TaskDeletion = { task: Task; session: number | null };
+
+function isCurrent({ session }: TaskDeletion) {
+  return session !== null && session === getSessionVersion();
+}
+
 // The task screen can close before DELETE finishes. Offer undo only once
 // the server has confirmed the deletion and returned its one-use receipt.
 export function useDeleteTask() {
   const queryClient = useQueryClient();
   const toast = useToast();
-  const session = getSessionToken();
+  // Mutation options can be replaced on re-render. Carry the originating
+  // session with the operation through both requests and their callbacks.
+  const session = getSessionVersion();
+  const refresh = (_data: unknown, _error: unknown, deletion: TaskDeletion) => {
+    if (isCurrent(deletion)) return queryClient.invalidateQueries(taskList);
+  };
   const restore = useMutation({
-    mutationFn: ({ task, receipt }: { task: Task; receipt?: string }) => {
-      if (session !== getSessionToken()) throw new Error(i18n.t('tasks:toast.undoFailed'));
+    mutationFn: (deletion: TaskDeletion & { receipt?: string }) => {
+      if (!isCurrent(deletion)) throw new Error(i18n.t('tasks:toast.undoFailed'));
+      const { task, receipt } = deletion;
       if (receipt) return tasksApi.restore(task.id, receipt);
       // Only old single-account servers omit both the preference and the receipt.
       if (task.calendar_export !== undefined) throw new Error(i18n.t('tasks:toast.undoFailed'));
@@ -109,25 +121,45 @@ export function useDeleteTask() {
         recurrence_until: task.recurrence_until ?? null,
       });
     },
-    onSuccess: (task) => setTasks(queryClient, (tasks) => [...tasks.filter((t) => t.id !== task.id), task]),
-    onError: (error) => toast({ message: errorMessage(error, i18n.t('tasks:toast.undoFailed')) }),
-    onSettled: () => queryClient.invalidateQueries(taskList),
+    onSuccess: (task, deletion) => {
+      if (isCurrent(deletion)) setTasks(queryClient, (tasks) => [...tasks.filter((t) => t.id !== task.id), task]);
+    },
+    onError: (error, deletion) => {
+      if (isCurrent(deletion)) toast({ message: errorMessage(error, i18n.t('tasks:toast.undoFailed')) });
+    },
+    onSettled: refresh,
   });
   const remove = useMutation({
-    mutationFn: (task: Task) => tasksApi.remove(task.id),
-    onMutate: async (task) => {
-      await queryClient.cancelQueries(taskList);
-      setTasks(queryClient, (tasks) => tasks.filter((t) => t.id !== task.id));
+    mutationFn: (deletion: TaskDeletion) => {
+      if (!isCurrent(deletion)) throw new Error(i18n.t('tasks:toast.deleteFailed'));
+      return tasksApi.remove(deletion.task.id);
     },
-    onSuccess: (deleted, task) => toast({
-      message: i18n.t('tasks:detail.deleted'),
-      actionLabel: i18n.t('common:actions.undo'),
-      onAction: () => restore.mutate({ task, receipt: deleted?.receipt }),
-    }),
-    onError: (error) => toast({ message: errorMessage(error, i18n.t('tasks:toast.deleteFailed')) }),
-    onSettled: () => queryClient.invalidateQueries(taskList),
+    onMutate: async (deletion) => {
+      if (!isCurrent(deletion)) return;
+      await queryClient.cancelQueries(taskList);
+      if (isCurrent(deletion)) setTasks(queryClient, (tasks) => tasks.filter((t) => t.id !== deletion.task.id));
+    },
+    onSuccess: (deleted, deletion) => {
+      if (!isCurrent(deletion)) return;
+      toast({
+        message: i18n.t('tasks:detail.deleted'),
+        actionLabel: i18n.t('common:actions.undo'),
+        onAction: () => {
+          if (isCurrent(deletion)) restore.mutate({ ...deletion, receipt: deleted?.receipt });
+        },
+      });
+    },
+    onError: (error, deletion) => {
+      if (isCurrent(deletion)) toast({ message: errorMessage(error, i18n.t('tasks:toast.deleteFailed')) });
+    },
+    onSettled: refresh,
   });
-  return { remove };
+  return {
+    remove: {
+      mutate: (task: Task) => remove.mutate({ task, session }),
+      mutateAsync: (task: Task) => remove.mutateAsync({ task, session }),
+    },
+  };
 }
 
 export function useTaskReminders(taskId: string | undefined) {

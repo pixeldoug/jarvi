@@ -71,3 +71,63 @@ it('keeps legacy undo on a server without per-task calendar support', async () =
   await waitFor(() => expect(tasksApi.create).toHaveBeenCalledWith(expect.objectContaining({ title: task.title })));
   expect(tasksApi.restore).not.toHaveBeenCalled();
 });
+
+const otherTask = { ...task, id: 'two', user_id: 'bea', title: 'Other account' };
+
+function switchAccount(client: QueryClient) {
+  setSessionToken(null);
+  client.clear();
+  setSessionToken('other');
+  client.setQueryData(['tasks'], [otherTask]);
+}
+
+it.each(['restore', 'legacy', 'error'])('ignores a late %s response in another session', async (mode) => {
+  const { result, client, rerender } = await setup();
+  const legacy = mode === 'legacy';
+  jest.mocked(tasksApi.remove).mockResolvedValue(legacy ? undefined : { receipt: 'one-time' });
+  let finish!: () => void;
+  const pending = new Promise<Task>((resolve, reject) => {
+    finish = () => mode === 'error' ? reject(new Error('private error')) : resolve(task);
+  });
+  const save = legacy ? tasksApi.create : tasksApi.restore;
+  jest.mocked(save).mockReturnValueOnce(pending);
+  await act(async () => {
+    await result.current.remove.mutateAsync(legacy ? { ...task, calendar_export: undefined } : task);
+    mockToast.mock.calls[0]![0].onAction();
+  });
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+  switchAccount(client);
+  await rerender(undefined);
+  const invalidate = jest.spyOn(client, 'invalidateQueries');
+  await act(async () => { finish(); });
+  expect(client.getQueryData(['tasks'])).toEqual([otherTask]);
+  expect(invalidate).not.toHaveBeenCalled();
+  expect(mockToast).toHaveBeenCalledTimes(1);
+});
+
+it('discards a late DELETE and does not offer undo in the next session', async () => {
+  const { result, client, rerender } = await setup();
+  let finish!: () => void;
+  jest.mocked(tasksApi.remove).mockReturnValueOnce(new Promise(resolve => {
+    finish = () => resolve({ receipt: 'one-time' });
+  }));
+  await act(async () => { result.current.remove.mutate(task); });
+  await waitFor(() => expect(tasksApi.remove).toHaveBeenCalledTimes(1));
+  switchAccount(client);
+  await rerender(undefined);
+  await act(async () => { finish(); });
+  expect(mockToast).not.toHaveBeenCalled();
+  expect(client.getQueryState(['tasks'])?.isInvalidated).toBe(false);
+});
+
+it('cannot use an old undo action after switching accounts', async () => {
+  const { result, client, rerender } = await setup();
+  jest.mocked(tasksApi.remove).mockResolvedValue({ receipt: 'one-time' });
+  await act(async () => { await result.current.remove.mutateAsync(task); });
+  switchAccount(client);
+  await rerender(undefined);
+  await act(async () => { mockToast.mock.calls[0]![0].onAction(); });
+  expect(tasksApi.restore).not.toHaveBeenCalled();
+  expect(tasksApi.create).not.toHaveBeenCalled();
+  expect(mockToast).toHaveBeenCalledTimes(1);
+});

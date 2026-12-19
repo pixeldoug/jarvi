@@ -202,17 +202,39 @@ async function checkCalendar(page, visit) {
   assert.equal(await toggle.isChecked(), true);
 
   // Undo must use the original identity even when the active account changed.
+  // The details panel also contains this title. Count only list rows and
+  // wait for the cache update on each side of the restore request.
+  const rowTitle = page.locator('[class*="taskItem_"]').getByText(tasks[1].title, { exact: true });
   const restored = { ...tasks[1], calendar_export: true };
   await page.route('**/api/tasks/1?undo=1', route => route.fulfill({ json: { receipt: 'single-use' } }));
   await page.route('**/api/tasks/1/restore', route => route.fulfill({ json: restored }));
   const removed = page.waitForRequest('**/api/tasks/1?undo=1');
   await page.getByRole('button', { name: 'Excluir tarefa', exact: true }).first().click();
   assert.equal((await removed).method(), 'DELETE');
+  await rowTitle.waitFor({ state: 'detached' });
   const restore = page.waitForRequest('**/api/tasks/1/restore');
   await page.getByRole('button', { name: 'Desfazer', exact: true }).click();
   assert.deepEqual((await restore).postDataJSON(), { receipt: 'single-use' });
   await page.getByText('Tarefa restaurada', { exact: true }).waitFor();
-  assert.equal(await page.getByText(tasks[1].title, { exact: true }).count(), 1);
+  await rowTitle.waitFor();
+  assert.equal(await rowTitle.count(), 1);
+
+  // The response belongs to the session that started undo, even if another
+  // tab signs in while the POST is in flight.
+  await visit('/tasks');
+  await page.getByText(tasks[1].title, { exact: true }).first().click();
+  await page.getByRole('button', { name: 'Excluir tarefa', exact: true }).first().click();
+  await rowTitle.waitFor({ state: 'detached' });
+  await page.route('**/api/tasks/1/restore', async route => {
+    await page.evaluate(() => localStorage.setItem('jarvi_token', 'another-session'));
+    await route.fulfill({ json: { ...restored, title: 'Previous session only' } });
+  });
+  const stale = page.waitForResponse('**/api/tasks/1/restore');
+  await page.getByRole('button', { name: 'Desfazer', exact: true }).click();
+  await (await stale).finished();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await page.getByText('Previous session only', { exact: true }).count(), 0);
+  assert.equal(await page.getByText('Tarefa restaurada', { exact: true }).count(), 0);
 
   for (const [status, json] of [
     [200, { configured: false }],

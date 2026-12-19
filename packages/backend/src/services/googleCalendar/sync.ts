@@ -77,6 +77,7 @@ import {
   listTimedTasks,
   markNeedsReconnect,
   markSynced,
+  pruneDeletedExports,
   recordQuotaLimit,
   removeOpenImportedTasksKeepingHistory,
   retryDeadline,
@@ -633,19 +634,36 @@ async function exportTasks(
     });
   }
 
+  // Keep manual deletions while the task exists or can be restored. Prune
+  // old ones in one local pass without spending the outbound write budget.
+  if (exportLinks.some(link => link.removed_at && !exportable.has(link.task_id))) {
+    await writeExportLink(connection, 'commit', () => pruneDeletedExports(userId, connection.id));
+  }
+
   // Events whose task was deleted or no longer has a day and a time.
   for (const link of exportLinks) {
-    if (exportable.has(link.task_id)) continue;
+    if (link.removed_at || exportable.has(link.task_id)) continue;
     if (writes >= MAX_EXPORT_WRITES_PER_RUN) break;
     await guard(async () => {
       if (!await currentLink(link) || await stillEligible(link.task_id)) return;
-      let owned = !link.removed_at && link.export_state !== 'removed';
-      if (owned && link.fingerprint === null) {
+      let owned = link.export_state !== 'removed';
+      // For undoable deletes, check for a cancellation before recording local
+      // intent. A cancelled event may still exist in Google's calendar.
+      if (owned && (link.fingerprint === null || await calendarDb.one(
+        'SELECT 1 FROM task_undo_receipts WHERE user_id = $1 AND task_id = $2', [userId, link.task_id],
+      ))) {
         const event = await api.getEvent(link.event_id);
-        owned = event?.status !== 'cancelled' &&
-          event?.extendedProperties?.private?.[JARVI_TASK_PROPERTY] === link.task_id;
         await checkRequest();
         if (!await currentLink(link) || await stillEligible(link.task_id)) return;
+        if (!event || event.status === 'cancelled') {
+          if (link.export_state !== 'deleting' && (link.fingerprint !== null || event)) {
+            await writeExportLink(connection, 'commit', () => tombstoneLink(userId, link.id));
+            return;
+          }
+          owned = false;
+        } else if (link.fingerprint === null) {
+          owned = event.extendedProperties?.private?.[JARVI_TASK_PROPERTY] === link.task_id;
+        }
       }
       if (owned) {
         // Record intent before the DELETE, including an unconfirmed insert
@@ -654,7 +672,13 @@ async function exportTasks(
           updateLink(userId, link.id, { fingerprint: null, eventDate: null, exportState: 'deleting' }));
         await checkRequest();
         if (!await currentLink({ ...link, fingerprint: null, export_state: 'deleting' }) || await stillEligible(link.task_id)) return;
-        await api.deleteEvent(link.event_id);
+        const outcome = await api.deleteEvent(link.event_id);
+        if (outcome === 'gone' && link.export_state !== 'deleting') {
+          // The user may have deleted the event between the lookup and
+          // DELETE. A retry of our own uncertain DELETE is different.
+          await writeExportLink(connection, 'commit', () => tombstoneLink(userId, link.id));
+          return;
+        }
       }
       await writeExportLink(connection, 'commit', () => deleteLink(userId, link.id));
       if (owned) result.exportRemoved++;

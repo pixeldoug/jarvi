@@ -587,8 +587,25 @@ export async function updateLink(
 export async function tombstoneLink(userId: string, id: string): Promise<void> {
   const now = nowIso();
   await exec(
-    'UPDATE google_calendar_links SET removed_at = $1, updated_at = $2 WHERE id = $3 AND user_id = $4',
+    'UPDATE google_calendar_links SET removed_at = $1, updated_at = $2, export_state = NULL WHERE id = $3 AND user_id = $4',
     [now, now, id, userId],
+  );
+}
+
+// Storage only. An undo received in time can wait behind a Calendar write.
+// The receipt and any Google deletion discovered later must survive that wait.
+export const RECEIPT_CLEANUP_GRACE_MS = 10 * 60_000;
+
+export async function pruneDeletedExports(userId: string, connectionId: string): Promise<void> {
+  await exec(
+    `DELETE FROM google_calendar_links
+     WHERE user_id = $1 AND connection_id = $2 AND direction = 'export' AND removed_at IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM tasks t
+         WHERE t.user_id = google_calendar_links.user_id AND t.id = google_calendar_links.task_id)
+       AND NOT EXISTS (SELECT 1 FROM task_undo_receipts r
+         WHERE r.user_id = google_calendar_links.user_id AND r.task_id = google_calendar_links.task_id
+           AND r.expires_at > $3)`,
+    [userId, connectionId, Date.now() - RECEIPT_CLEANUP_GRACE_MS],
   );
 }
 

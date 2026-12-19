@@ -1,17 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
-  calendarDb, calendarTransaction, CalendarConnectionChanged, claimLink, getConnection, tombstoneLink, type CalendarLink,
+  calendarDb, calendarTransaction, CalendarConnectionChanged, claimLink, getConnection, RECEIPT_CLEANUP_GRACE_MS,
+  tombstoneLink, type CalendarLink,
 } from './googleCalendar/store';
 import { recheckRestoredEvent } from './googleCalendar/importQueue';
 import { serializeCalendarChange } from './googleCalendar/sync';
-import { reserveQuota, usagePeriod, type QuotaCheck } from './planService';
+import { isProUser, restoreTaskUsage, usagePeriod, type QuotaCheck } from './planService';
 
 // Only the client holds the deleted content, in memory until its undo toast
 // closes. The server keeps a single-use digest bound to this user and task.
 const UNDO_WINDOW_MS = 30_000;
-// Leave time for a claimed request to finish behind an expired Calendar lock.
-// This grace applies only to storage cleanup, never to accepting a receipt.
-const RECEIPT_CLEANUP_GRACE_MS = 10 * 60_000;
 const digest = (receipt: string) => createHash('sha256').update(receipt).digest('hex');
 const columns = [
   'title', 'description', 'completed', 'priority', 'category', 'important', 'time', 'due_date',
@@ -100,52 +98,33 @@ async function restoreBinding(userId: string, taskId: string, link: Binding, com
 }
 
 export async function restoreDeletedTask(userId: string, taskId: string, receipt: string) {
-  const receivedAt = Date.now();
-  const original = digest(receipt);
-  const claim = randomUUID();
-  // Exchange the valid receipt for a private, one-use claim before any
-  // quota or Calendar wait. Simultaneous requests cannot both claim it.
-  const claimed = await calendarDb.exec(
-    `UPDATE task_undo_receipts SET digest = $1
-     WHERE user_id = $2 AND task_id = $3 AND digest = $4 AND expires_at > $5`,
-    [claim, userId, taskId, original, receivedAt],
-  );
-  if (!claimed) return null;
+  // Validate before parsing or waiting. Keep the original digest intact until
+  // commit so a crashed worker cannot invalidate a still-usable receipt.
+  const params = [userId, taskId, digest(receipt), Date.now()];
+  const match = 'user_id = $1 AND task_id = $2 AND digest = $3 AND expires_at > $4';
+  if (!await calendarDb.one(`SELECT 1 FROM task_undo_receipts WHERE ${match}`, params)) return null;
 
-  try {
-    const { task, link, chargedPeriod }: UndoSnapshot = JSON.parse(receipt);
-    const restore = async () => {
-      const hold = chargedPeriod === usagePeriod() ? await reserveQuota(userId, 'task') : null;
-      if (hold && !hold.check.allowed) throw new UndoQuotaExceeded(hold.check);
-      try {
-        return await calendarTransaction(userId, async () => {
-          const consumed = await calendarDb.exec(
-            'DELETE FROM task_undo_receipts WHERE user_id = $1 AND task_id = $2 AND digest = $3',
-            [userId, taskId, claim],
-          );
-          if (!consumed) return null;
-          const fields = columns.filter(key => Object.prototype.hasOwnProperty.call(task, key));
-          const values = [taskId, userId, new Date().toISOString(), ...fields.map(key => task[key])];
-          const restored = await calendarDb.one(
-            `INSERT INTO tasks (id, user_id, updated_at, ${fields.join(', ')})
-             VALUES (${values.map((_, i) => '$' + (i + 1)).join(', ')}) RETURNING *`, values,
-          );
-          if (!restored) throw new Error('Could not restore deleted task');
-          if (link) await restoreBinding(userId, taskId, link, Boolean(task.completed));
-          await hold?.bindInTransaction(taskId, calendarDb);
-          return restored;
-        });
-      } finally {
-        await hold?.release();
-      }
-    };
-    return await (link?.direction === 'export' ? serializeCalendarChange(userId, restore) : restore());
-  } catch (error) {
-    // A failed restore can be retried only within the original deadline.
-    await calendarDb.exec(
-      'UPDATE task_undo_receipts SET digest = $1 WHERE user_id = $2 AND task_id = $3 AND digest = $4',
-      [original, userId, taskId, claim],
+  const { task, link, chargedPeriod }: UndoSnapshot = JSON.parse(receipt);
+  // Plan lookup can contact Stripe. Keep it outside both the Calendar lock
+  // and the transaction, and recheck the month after any lock wait.
+  const reclaim = chargedPeriod === usagePeriod() && !await isProUser(userId);
+  const restore = () => calendarTransaction(userId, async () => {
+    // Use the arrival time again, including for a request queued behind a DELETE.
+    const consumed = await calendarDb.exec(`DELETE FROM task_undo_receipts WHERE ${match}`, params);
+    if (!consumed) return null;
+    const fields = columns.filter(key => Object.prototype.hasOwnProperty.call(task, key));
+    const values = [taskId, userId, new Date().toISOString(), ...fields.map(key => task[key])];
+    const restored = await calendarDb.one(
+      `INSERT INTO tasks (id, user_id, updated_at, ${fields.join(', ')})
+       VALUES (${values.map((_, i) => '$' + (i + 1)).join(', ')}) RETURNING *`, values,
     );
-    throw error;
-  }
+    if (!restored) throw new Error('Could not restore deleted task');
+    if (link) await restoreBinding(userId, taskId, link, Boolean(task.completed));
+    if (reclaim && chargedPeriod === usagePeriod()) {
+      const check = await restoreTaskUsage(calendarDb, userId, taskId, chargedPeriod);
+      if (!check.allowed) throw new UndoQuotaExceeded(check);
+    }
+    return restored;
+  });
+  return link?.direction === 'export' ? serializeCalendarChange(userId, restore) : restore();
 }

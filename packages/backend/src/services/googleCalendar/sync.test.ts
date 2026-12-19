@@ -117,7 +117,9 @@ class FakeCalendar implements CalendarApi {
 
   async deleteEvent(eventId: string) {
     this.step(`delete:${eventId}`);
-    if (this.events.delete(eventId)) this.deleted.add(eventId);
+    if (!this.events.delete(eventId)) return 'gone' as const;
+    this.deleted.add(eventId);
+    return 'deleted' as const;
   }
 
   /** The user deletes an event in Google Calendar. */
@@ -214,6 +216,7 @@ describe('Google Calendar sync', () => {
     await db.run('DELETE FROM google_calendar_imports');
     await db.run('DELETE FROM google_calendar_quota');
     await db.run('DELETE FROM google_calendar_write_locks');
+    await db.run('DELETE FROM task_undo_receipts');
     await db.run('DELETE FROM task_reminders');
     await db.run('DELETE FROM tasks');
     await db.run('DELETE FROM google_calendar_links');
@@ -1413,6 +1416,80 @@ describe('Google Calendar sync', () => {
       });
     }
 
+    for (const state of ['cancelled', 'missing', 'during-delete'] as const) {
+      it(`undo respects a manual Google deletion (${state}) before Jarvi cleanup`, async () => {
+        const run = () => sync({ connectionId: primaryId, scope: 'export' });
+        const id = exportEventId('manual');
+        await addTask('manual', 'Private', '2026-12-16', '09:00');
+        await run();
+        if (state === 'during-delete') {
+          const remove = calendar.deleteEvent.bind(calendar);
+          calendar.deleteEvent = async eventId => {
+            calendar.userDeletes(eventId);
+            return remove(eventId);
+          };
+        } else {
+          calendar.userDeletes(id);
+          if (state === 'missing') calendar.deleted.clear();
+        }
+        const { receipt } = await taskRequest('manual');
+        assert.ok(receipt);
+        assert.equal((await run()).exportRemoved, 0);
+        // A second cleanup while the task is absent must not lose the deletion.
+        await run();
+        calendar.calls = [];
+        const work = await getConnection(USER, otherId);
+        const personal = await getConnection(USER, primaryId);
+        assert.ok(personal && work);
+        await saveSettings(USER, { exportTasks: true }, work);
+        assert.equal((await taskRequest('manual', receipt)).status, 201);
+        await sync({ connectionId: otherId, scope: 'export' });
+        await saveSettings(USER, { exportTasks: true }, personal);
+        await getDatabase().run("UPDATE tasks SET time = '10:00' WHERE id = 'manual'");
+        await run();
+        assert.deepEqual(calendar.writes(), []);
+        assert.deepEqual(other.writes(), []);
+        assert.equal(calendar.events.size, 0);
+        assert.ok((await listLinks(USER, primaryId))[0].removed_at);
+      });
+    }
+
+    it('prunes a manual deletion only after the task and its undo window are gone', async () => {
+      await addTask('prune', 'Private', '2026-12-16', '09:00');
+      const run = () => sync({ connectionId: primaryId, scope: 'export' });
+      await run();
+      calendar.userDeletes(exportEventId('prune'));
+      const { receipt } = await taskRequest('prune');
+      assert.ok(receipt);
+      await run();
+      const db = getDatabase();
+      await db.run("UPDATE task_undo_receipts SET expires_at = ? WHERE task_id = 'prune'", Date.now() - 125_000);
+      await run();
+      assert.ok((await listLinks(USER))[0].removed_at);
+      assert.equal((await taskRequest('prune', receipt)).status, 404);
+      await db.run("UPDATE task_undo_receipts SET expires_at = 0 WHERE task_id = 'prune'");
+      await run();
+      assert.deepEqual(await listLinks(USER), []);
+    });
+
+    it('distinguishes a lost Jarvi DELETE from a previous manual deletion on undo', async () => {
+      await addTask('lost', 'Private', '2026-12-16', '09:00');
+      const run = () => sync({ connectionId: primaryId, scope: 'export' });
+      await run();
+      const { receipt } = await taskRequest('lost');
+      assert.ok(receipt);
+      const remove = calendar.deleteEvent.bind(calendar);
+      calendar.deleteEvent = async id => {
+        await remove(id);
+        throw new Error('lost DELETE');
+      };
+      assert.equal((await run()).exportFailures, 1);
+      await run();
+      assert.equal((await taskRequest('lost', receipt)).status, 201);
+      assert.equal((await run()).exported, 1);
+      assert.deepEqual([...calendar.events.keys()], [exportEventId('lost')]);
+    });
+
     it('binds undo receipts to the owner, original content, deletion and expiry', async () => {
       const db = getDatabase();
       await addTask('once', 'Private', '2026-12-16', '09:00');
@@ -1447,7 +1524,7 @@ describe('Google Calendar sync', () => {
       let undo: ReturnType<typeof taskRequest> | undefined;
       calendar.deleteEvent = async id => {
         undo = taskRequest('pending', receipt);
-        await remove(id);
+        return remove(id);
       };
       assert.equal((await run()).exportRemoved, 1);
       assert.ok(undo);
@@ -3318,8 +3395,9 @@ describe('Google Calendar sync', () => {
       assert.ok(connection);
       const remove = calendar.deleteEvent.bind(calendar);
       calendar.deleteEvent = async id => {
-        await remove(id);
+        const outcome = await remove(id);
         await recordQuotaLimit(connection);
+        return outcome;
       };
       await getDatabase().run("UPDATE tasks SET time = NULL WHERE id = 'timed'");
       assert.equal((await sync({ scope: 'export' })).exportRemoved, 1);

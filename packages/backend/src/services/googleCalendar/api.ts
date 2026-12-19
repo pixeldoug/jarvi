@@ -118,8 +118,8 @@ export interface CalendarApi {
   insertEvent(event: CalendarEvent & { id: string }): Promise<'created' | 'exists'>;
   /** 'gone' when the event no longer exists, or is deleted (`cancelled`) and the patch doesn't revive it. */
   patchEvent(eventId: string, changes: CalendarEvent): Promise<'updated' | 'gone'>;
-  /** Deleting an event that is already gone is not an error. */
-  deleteEvent(eventId: string): Promise<void>;
+  /** A prior manual deletion must survive undo of a Jarvi task deletion. */
+  deleteEvent(eventId: string): Promise<'deleted' | 'gone'>;
 }
 
 // ---------------------------------------------------------------------------
@@ -266,9 +266,13 @@ const createGoogleCalendarApi = async (userId: string, expectedGrant?: string, c
 
     async deleteEvent(eventId) {
       try {
-        await calendar.events.delete({ calendarId: CALENDAR_ID, eventId });
+        // Let the sync engine reconcile ambiguous results. A transparent
+        // retry might report our own successful DELETE as already gone.
+        await calendar.events.delete({ calendarId: CALENDAR_ID, eventId }, { retry: false });
+        return 'deleted';
       } catch (error) {
-        if (!isGone(error)) throw error;
+        if (isGone(error)) return 'gone';
+        throw error;
       }
     },
   };

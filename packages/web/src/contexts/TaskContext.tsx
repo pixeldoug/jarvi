@@ -340,7 +340,7 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
   }, [token, queryClient]);
 
   const deleteTask = useCallback(async (taskId: string, _showLoading?: boolean): Promise<DeletedTask | null> => {
-    if (!token) return null;
+    if (!token || localStorage.getItem('jarvi_token') !== token) return null;
 
     const currentTasks = queryClient.getQueryData<Task[]>(['tasks']) ?? [];
     const taskToDelete = currentTasks.find(task => task.id === taskId);
@@ -349,6 +349,7 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
     const originalIndex = currentTasks.findIndex(task => task.id === taskId);
 
     const deleted = await apiClient.delete<{ receipt: string } | undefined>(`/api/tasks/${taskId}?undo=1`);
+    if (localStorage.getItem('jarvi_token') !== token) return null;
 
     applyConfirmedTaskChange<Task>(queryClient, (old) => old.filter(task => task.id !== taskId));
 
@@ -374,10 +375,11 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
             title: task.title, description: task.description, priority: task.priority,
             category: task.category, important: task.important, time: task.time, dueDate: task.due_date,
           });
+      if (localStorage.getItem('jarvi_token') !== token) return null;
       applyConfirmedTaskChange<Task>(queryClient, (old) => insertTaskIfMissing(old, restoredTask, originalIndex));
       return restoredTask;
     } catch {
-      toast.error(i18n.t('tasks:overdueRecap.toast.undoFailed'));
+      if (localStorage.getItem('jarvi_token') === token) toast.error(i18n.t('tasks:overdueRecap.toast.undoFailed'));
       return null;
     }
   }, [token, user?.id, queryClient]);

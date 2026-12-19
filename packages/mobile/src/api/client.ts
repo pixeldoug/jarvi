@@ -78,9 +78,16 @@ export function reportApiFailure(status: number, data: Record<string, unknown>, 
 }
 
 let sessionToken: string | null = null;
+let sessionVersion = 0;
+
+/** Identifies one login without putting its token in mutation state. */
+export function getSessionVersion(): number | null {
+  return sessionToken ? sessionVersion : null;
+}
 
 /** The auth provider keeps this in sync with the stored session. */
 export function setSessionToken(token: string | null): void {
+  if (token !== sessionToken) sessionVersion++;
   sessionToken = token;
 }
 

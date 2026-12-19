@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -83,12 +84,45 @@ describe('task undo through the authenticated router', () => {
     }
   });
 
+  it('can retry the original receipt after a backend process exits before commit', async () => {
+    await add('interrupted');
+    await recordUsage(user.id, 'task', [...slots.slice(1), 'interrupted']);
+    const { data: { receipt } } = await request('interrupted');
+    // Exit a separate worker after the last SQL mutation, without running finally,
+    // so recovery has to come from the database itself.
+    const worker = spawnSync(process.execPath, ['--require', 'ts-node/register/transpile-only', '-e', `
+      const db = require('./src/database');
+      const store = require('./src/services/googleCalendar/store');
+      const { restoreDeletedTask } = require('./src/services/taskUndo');
+      const transaction = store.calendarTransaction;
+      store.calendarTransaction = (user, work) => transaction(user, async () => {
+        await work();
+        process.exit(73);
+      });
+      db.initializeDatabase().then(() =>
+        restoreDeletedTask('test', 'interrupted', require('node:fs').readFileSync(0, 'utf8'))
+      );
+    `], {
+      cwd: path.resolve(__dirname, '../..'), input: receipt, encoding: 'utf8', timeout: 20_000,
+      env: {
+        NODE_ENV: 'test', DATABASE_URL: process.env.DATABASE_URL, JARVI_FORCE_PLAN: 'free',
+        JWT_SECRET: 'a'.repeat(64), RESEND_API_KEY: 're_test',
+      },
+    });
+    assert.equal(worker.status, 73, worker.error?.message ?? worker.stderr);
+    assert.equal(await getDatabase().get("SELECT id FROM tasks WHERE id = 'interrupted'"), undefined);
+    assert.equal((await getUsage(user.id)).task, limit - 1);
+    assert.equal((await request('interrupted', receipt)).status, 201);
+    assert.equal((await request('interrupted', receipt)).status, 404);
+    assert.equal((await getUsage(user.id)).task, limit);
+  });
+
   it('rolls back the task and receipt when restoring the charge fails', async () => {
     await add('rollback');
     await recordUsage(user.id, 'task', ['rollback']);
     const { data: { receipt } } = await request('rollback');
     const db = getDatabase();
-    await db.exec(`CREATE TRIGGER fail_charge BEFORE UPDATE OF item_id ON plan_usage_items
+    await db.exec(`CREATE TRIGGER fail_charge BEFORE INSERT ON plan_usage_items
       WHEN NEW.item_id = 'rollback' BEGIN SELECT RAISE(ABORT, 'charge failed'); END`);
     try {
       assert.equal((await request('rollback', receipt)).status, 500);
