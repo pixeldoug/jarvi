@@ -1,8 +1,7 @@
 import { notifyPlanError } from './plans';
 import { LOCALE_HEADER } from '@jarvi/shared';
 import { getCurrentLocale } from '../i18n/instance';
-
-const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
+import { API_BASE_URL } from './apiBaseUrl';
 
 export class ApiError extends Error {
   constructor(

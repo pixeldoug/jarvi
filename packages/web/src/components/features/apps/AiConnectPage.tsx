@@ -1,19 +1,25 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plugs } from '@phosphor-icons/react';
 import { Button, Input, ListCard, ListCardGroup } from '../../ui';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useFormat } from '../../../i18n';
+import { API_BASE_URL as API_URL } from '../../../lib/apiBaseUrl';
 import { NotesPermission } from './NotesPermission';
 import styles from './AppConnectPages.module.css';
-
-const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
 
 interface PersonalToken {
   id: string;
   name: string;
   createdAt: string;
   scopes?: string[];
+}
+
+interface CreatedKey {
+  id: string;
+  value: string;
+  name: string;
+  scopes: string[];
 }
 
 interface ConnectedClient {
@@ -40,32 +46,48 @@ async function readJson(response: Response): Promise<Record<string, unknown>> {
 }
 
 export function AiConnectPage() {
+  const { user } = useAuth();
+  // A one-time key and its permissions belong to the account that created it.
+  return <AccountConnections key={user?.id} />;
+}
+
+function AccountConnections() {
   const { t } = useTranslation(['apps', 'common']);
   const { formatDate } = useFormat();
   const { token } = useAuth();
   const [status, setStatus] = useState<McpStatus | null>(null);
   const [name, setName] = useState('');
   const [notesApproved, setNotesApproved] = useState(false);
-  const [freshToken, setFreshToken] = useState('');
+  const [freshToken, setFreshToken] = useState<CreatedKey | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [creating, setCreating] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const latestLoad = useRef(0);
 
   const load = async () => {
     if (!token) return;
-    const response = await fetch(`${API_URL}/api/mcp/status`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const data = await readJson(response);
-    if (!response.ok) {
-      setError(typeof data.error_description === 'string' ? data.error_description : t('ai.errors.load'));
-      return;
+    const request = ++latestLoad.current;
+    setLoadFailed(false);
+    try {
+      const response = await fetch(`${API_URL}/api/mcp/status`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await readJson(response);
+      if (request !== latestLoad.current) return;
+      if (!response.ok || typeof data.mcpUrl !== 'string') {
+        setLoadFailed(true);
+        return;
+      }
+      setStatus({
+        mcpUrl: data.mcpUrl,
+        tokens: Array.isArray(data.tokens) ? (data.tokens as PersonalToken[]) : [],
+        clients: Array.isArray(data.clients) ? (data.clients as ConnectedClient[]) : [],
+      });
+    } catch {
+      // A failed refresh does not mean the preceding mutation failed.
+      if (request === latestLoad.current) setLoadFailed(true);
     }
-    setStatus({
-      mcpUrl: typeof data.mcpUrl === 'string' ? data.mcpUrl : '',
-      tokens: Array.isArray(data.tokens) ? (data.tokens as PersonalToken[]) : [],
-      clients: Array.isArray(data.clients) ? (data.clients as ConnectedClient[]) : [],
-    });
   };
 
   useEffect(() => {
@@ -99,11 +121,17 @@ export function AiConnectPage() {
         body: JSON.stringify({ name, notesApproved }),
       });
       const data = await readJson(response);
-      if (!response.ok || typeof data.token !== 'string') {
+      if (!response.ok || typeof data.token !== 'string' || !data.token || typeof data.id !== 'string') {
         setError(typeof data.error_description === 'string' ? data.error_description : t('ai.errors.create'));
         return;
       }
-      setFreshToken(data.token);
+      // Only a successful creation replaces the previous one-time value.
+      setFreshToken({
+        id: data.id,
+        value: data.token,
+        name: name.trim().slice(0, 60),
+        scopes: notesApproved ? ['tasks', 'notes'] : ['tasks'],
+      });
       setName('');
       setNotesApproved(false);
       await load();
@@ -114,40 +142,37 @@ export function AiConnectPage() {
     }
   };
 
-  const revokeToken = async (id: string) => {
+  const revoke = async (kind: 'key' | 'client', id: string) => {
     if (!token) return;
     setError('');
-    const response = await fetch(`${API_URL}/api/mcp/tokens/${id}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!response.ok) {
-      setError(t('ai.errors.revoke'));
-      return;
+    setNotice('');
+    const headers = { Authorization: `Bearer ${token}` };
+    try {
+      const response = kind === 'key'
+        ? await fetch(`${API_URL}/api/mcp/tokens/${id}`, { method: 'DELETE', headers })
+        : await fetch(`${API_URL}/api/mcp/clients/revoke`, {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ clientId: id }),
+        });
+      if (!response.ok) {
+        setError(kind === 'key' ? t('ai.errors.revoke') : t('ai.errors.disconnect'));
+        return;
+      }
+      if (kind === 'key') {
+        setFreshToken((current) => current?.id === id ? null : current);
+        setStatus((s) => s && { ...s, tokens: s.tokens.filter((key) => key.id !== id) });
+      } else {
+        setStatus((s) => s && { ...s, clients: s.clients.filter((app) => app.client_id !== id) });
+      }
+      await load();
+    } catch {
+      setError(kind === 'key' ? t('ai.errors.revoke') : t('ai.errors.disconnect'));
     }
-    if (freshToken) setFreshToken('');
-    await load();
-  };
-
-  const disconnect = async (clientId: string) => {
-    if (!token) return;
-    setError('');
-    const response = await fetch(`${API_URL}/api/mcp/clients/revoke`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ clientId }),
-    });
-    if (!response.ok) {
-      setError(t('ai.errors.disconnect'));
-      return;
-    }
-    await load();
   };
 
   const mcpUrl = status?.mcpUrl || '';
+  const createdKey = freshToken && (status?.tokens.find((item) => item.id === freshToken.id) ?? freshToken);
   const accessLabel = (scopes?: string[]) => scopes?.includes('notes')
     ? t('ai.tasksAndNotes')
     : t('ai.tasksOnly');
@@ -166,7 +191,7 @@ export function AiConnectPage() {
       <div className={styles.formSection}>
         <p className={styles.fieldLabel}>{t('ai.addressLabel')}</p>
         <div className={`${styles.inputRow} ${styles.urlRow}`}>
-          <p className={styles.tokenValue}>{mcpUrl || t('ai.addressLoading')}</p>
+          <p className={styles.tokenValue}>{mcpUrl || (loadFailed ? t('ai.errors.load') : t('ai.addressLoading'))}</p>
           <Button
             variant="secondary"
             size="small"
@@ -195,7 +220,7 @@ export function AiConnectPage() {
                 title={client.client_name || t('ai.clientFallbackName')}
                 description={accessLabel(client.scopes)}
                 action={
-                  <Button variant="secondary" size="small" onClick={() => void disconnect(client.client_id)}>
+                  <Button variant="secondary" size="small" onClick={() => void revoke('client', client.client_id)}>
                     {t('common:actions.disconnect')}
                   </Button>
                 }
@@ -237,13 +262,27 @@ export function AiConnectPage() {
             </Button>
           </div>
         </form>
-        {freshToken ? (
-          <div className={styles.formSection}>
-            <p className={styles.tokenValue}>{freshToken}</p>
-            <Button variant="secondary" size="small" onClick={() => void copy(freshToken, t('ai.notices.keyCopied'))}>
+        {error ? <p role="alert" className={styles.feedbackError}>{error}</p> : null}
+        {freshToken && createdKey ? (
+          <div className={`${styles.formSection} ${styles.createdKey} ph-no-capture`}>
+            <p role="status" className={styles.sectionTitle}>
+              {t('ai.lastCreated', {
+                name: createdKey.name || t('ai.unnamedKey'),
+                access: accessLabel(createdKey.scopes),
+              })}
+            </p>
+            <p className={styles.note}>{t('ai.copyBeforeLeaving')}</p>
+            <p className={styles.tokenValue}>{freshToken.value}</p>
+            <Button variant="secondary" size="small" onClick={() => void copy(freshToken.value, t('ai.notices.keyCopied'))}>
               {t('ai.copyKey')}
             </Button>
           </div>
+        ) : null}
+        {notice ? <p role="status" className={styles.feedbackSuccess}>{notice}</p> : null}
+        {!error && loadFailed && (freshToken || status) ? (
+          <p role="alert" className={styles.feedbackError}>
+            {freshToken ? t('ai.errors.keyCreatedRefreshFailed') : t('ai.errors.load')}
+          </p>
         ) : null}
         {status && status.tokens.length > 0 ? (
           <ListCardGroup className={styles.permissionsList}>
@@ -258,7 +297,7 @@ export function AiConnectPage() {
                   date: formatDate(item.createdAt, 'numeric'),
                 })}
                 action={
-                  <Button variant="secondary" size="small" onClick={() => void revokeToken(item.id)}>
+                  <Button variant="secondary" size="small" onClick={() => void revoke('key', item.id)}>
                     {t('ai.revoke')}
                   </Button>
                 }
@@ -267,9 +306,6 @@ export function AiConnectPage() {
           </ListCardGroup>
         ) : null}
       </div>
-
-      {error ? <p className={styles.feedbackError}>{error}</p> : null}
-      {notice ? <p className={styles.feedbackSuccess}>{notice}</p> : null}
     </div>
   );
 }

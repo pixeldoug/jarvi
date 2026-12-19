@@ -154,6 +154,9 @@
     "create": "Criar",
     "creating": "Criando",
     "copyKey": "Copiar chave",
+    "lastCreated": "Última chave criada · {{name}} · {{access}}",
+    "unnamedKey": "Chave sem nome",
+    "copyBeforeLeaving": "Copie esta chave antes de fechar ou criar outra. Ela só aparece uma vez.",
     "revoke": "Revogar",
     "createdOn": "{{access}} · Criada em {{date}}",
     "notices": {
@@ -162,6 +165,7 @@
     },
     "errors": {
       "load": "Não foi possível carregar a conexão.",
+      "keyCreatedRefreshFailed": "Chave criada. Não foi possível atualizar a lista.",
       "copy": "Não foi possível copiar.",
       "create": "Não foi possível criar a chave.",
       "revoke": "Não foi possível revogar a chave.",

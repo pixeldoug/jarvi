@@ -154,6 +154,9 @@
     "create": "Create",
     "creating": "Creating",
     "copyKey": "Copy key",
+    "lastCreated": "Last key created · {{name}} · {{access}}",
+    "unnamedKey": "Unnamed key",
+    "copyBeforeLeaving": "Copy this key before closing or creating another one. You’ll only see it once.",
     "revoke": "Revoke",
     "createdOn": "{{access}} · Created {{date}}",
     "notices": {
@@ -162,6 +165,7 @@
     },
     "errors": {
       "load": "We couldn't load the connection.",
+      "keyCreatedRefreshFailed": "Key created. We couldn't refresh the list.",
       "copy": "We couldn't copy that.",
       "create": "We couldn't create the key.",
       "revoke": "We couldn't revoke the key.",

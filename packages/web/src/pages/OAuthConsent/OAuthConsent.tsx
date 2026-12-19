@@ -4,9 +4,8 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Button, Loading } from '../../components/ui';
 import { NotesPermission } from '../../components/features/apps/NotesPermission';
 import { useAuth } from '../../contexts/AuthContext';
+import { API_BASE_URL as API_URL } from '../../lib/apiBaseUrl';
 import styles from './OAuthConsent.module.css';
-
-const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
 
 export function OAuthConsentPage() {
   const [params] = useSearchParams();
@@ -126,6 +125,7 @@ function ConsentRequest({ params }: { params: URLSearchParams }) {
                 checked={notesApproved}
                 disabled={pending !== null}
                 onChange={setNotesApproved}
+                hint={t('oauthConsent.previousAccess')}
               />
             )}
             <div className={styles.actions}>
@@ -146,7 +146,7 @@ function ConsentRequest({ params }: { params: URLSearchParams }) {
             </div>
           </>
         )}
-        {error ? <p className={styles.error}>{error}</p> : null}
+        {error ? <p role="alert" className={styles.error}>{error}</p> : null}
       </section>
     </main>
   );

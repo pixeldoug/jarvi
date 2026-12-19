@@ -111,7 +111,6 @@
   display: flex;
   align-items: flex-start;
   gap: var(--sizes-3);
-  cursor: pointer;
 }
 
 .notesPermission input {
@@ -119,17 +118,24 @@
   width: var(--sizes-5);
   height: var(--sizes-5);
   accent-color: var(--semantic-surface-accent);
-  cursor: inherit;
+}
+
+.notesPermission label,
+.notesPermission input {
+  cursor: pointer;
 }
 
 .notesPermission .note {
-  display: block;
   margin-top: var(--sizes-1);
 }
 
 .notesPermission:has(input:disabled) {
-  cursor: not-allowed;
   opacity: 0.6;
+}
+
+.notesPermission input:disabled,
+.notesPermission input:disabled + div label {
+  cursor: not-allowed;
 }
 
 /* Move the action below the details before a date or permission breaks mid-word. */
@@ -190,6 +196,10 @@
   line-height: var(--typography-body-md-line-height);
   letter-spacing: var(--typography-body-md-letter-spacing);
   color: var(--semantic-content-secondary);
+}
+
+.createdKey {
+  overflow-wrap: anywhere;
 }
 
 .tokenValue {

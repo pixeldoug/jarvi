@@ -10,6 +10,7 @@
 .card {
   width: 100%;
   max-width: 440px;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: var(--sizes-4);
@@ -37,6 +38,7 @@
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--sizes-3);
 }

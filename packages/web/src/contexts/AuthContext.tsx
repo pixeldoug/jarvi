@@ -5,6 +5,7 @@ import { shouldEmitProductAnalytics, shouldTrackProductUser } from '../lib/produ
 import { getFbCookies } from '../lib/metaPixel';
 import { clearOnboardingChatSeed } from '../lib/onboardingChatSeed';
 import { readOpenAiAdsContext } from '../lib/attribution';
+import { API_BASE_URL } from '../lib/apiBaseUrl';
 import { isLocale } from '@jarvi/shared';
 import { applyLocale, getCurrentLocale, i18n } from '../i18n';
 
@@ -81,8 +82,6 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const posthog = usePostHog();
-
-  const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
 
   // Language: the one saved for the user wins (docs/decisions/0005-i18n.md).
   // Runs when the user (or their saved locale) changes, not on every UI change.

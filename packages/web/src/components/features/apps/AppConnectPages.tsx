@@ -13,6 +13,7 @@ import { Button, ConnectionChip, Input } from '../../ui';
 import { useAuth } from '../../../contexts/AuthContext';
 import { formatWhatsAppPhone } from '../../../lib/whatsappPhone';
 import { consumeUrlSecret } from '../../../lib/urlSecrets';
+import { API_BASE_URL } from '../../../lib/apiBaseUrl';
 import { i18n } from '../../../i18n';
 import googleCalendarIcon from '../../../assets/icons/google-calendar.png';
 import styles from './AppConnectPages.module.css';
@@ -21,7 +22,7 @@ import styles from './AppConnectPages.module.css';
 // CONSTANTS
 // ============================================================================
 
-export const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
+export const API_URL = API_BASE_URL;
 
 // Returning from Google, the callback hands back a sealed handoff (main.tsx
 // moved it out of the URL before analytics loaded). Redeem it with this user's

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright';
+import { checkMcpAccess } from './check-mcp-access.mjs';
 
 const origin = 'http://jarvi.test';
 const today = new Date().toISOString();
@@ -20,8 +21,7 @@ const note = {
 async function mockApp(route) {
   const request = route.request();
   const url = new URL(request.url());
-  // Local builds can include an /api prefix in VITE_API_URL.
-  const path = url.pathname.replace(/^\/api\/api\//, '/api/');
+  const path = url.pathname;
   if (path.startsWith('/api/')) {
     if (path === '/api/tasks/1' && request.method() === 'PUT') {
       return route.fulfill({ json: { ...tasks[1], title: request.postDataJSON().title } });
@@ -421,6 +421,7 @@ try {
   await checkOnboarding(browser);
   await checkChatOwnership(browser);
   await checkTaskConfirmation(browser);
+  await checkMcpAccess(browser, origin, mockApp);
   await checkGroupedList(browser);
   for (const fallback of [false, true]) {
     const page = await browser.newPage({ locale: 'pt-BR', timezoneId: 'UTC', reducedMotion: 'reduce' });
