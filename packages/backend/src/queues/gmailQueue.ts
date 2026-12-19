@@ -177,15 +177,8 @@ const scanUserEmails = async (userId: string): Promise<void> => {
 
     // Only mark emails that were successfully analyzed — failed ones remain eligible for retry
     await markEmailsAsProcessed(userId, successfullyAnalyzedIds);
-
-    const actionable = results.filter((r) => r.suggestion.isActionable).length;
-    console.log(
-      `[gmailQueue] user=${userId} scanned=${emails.length} actionable=${actionable}`,
-    );
-  } catch (error) {
-    console.error(`[gmailQueue] Failed to scan emails for user ${userId}:`, {
-      error: error instanceof Error ? error.message : String(error),
-    });
+  } catch {
+    console.warn('[gmailQueue] Legacy scan failed');
   }
 };
 
@@ -207,11 +200,8 @@ export const initializeGmailWorker = (): Worker => {
     { connection: queueConnection },
   );
 
-  gmailWorker.on('failed', (job, error) => {
-    console.error('[gmailQueue] Job failed:', {
-      jobId: job?.id,
-      error: error.message,
-    });
+  gmailWorker.on('failed', () => {
+    console.warn('[gmailQueue] Job failed');
   });
 
   return gmailWorker;

@@ -15,7 +15,14 @@ export async function status(user: string, provider: ProviderId) {
     'SELECT id, account_key, sealed FROM mail_connections WHERE user_id = $1 AND provider = $2 ORDER BY id',
     [user, provider],
   );
+  // Surface a legacy link for management without loading its credentials,
+  // using them for previews or treating a Google sign-in as mail consent.
+  const legacy = provider === 'gmail' && (await rows(
+    'SELECT id FROM users WHERE id = $1 AND gmail_connected_at IS NOT NULL AND google_refresh_token IS NOT NULL',
+    [user],
+  )).length > 0;
   return {
+    legacy,
     configured: Boolean(config),
     accounts: accounts.map(row => {
       try {
@@ -63,27 +70,34 @@ export async function callback(config: MailConfig, state: string, code: string |
 
 export async function complete(config: MailConfig, user: string, handoff: string, verifier: string) {
   const hash = digest(handoff);
+  // Claim atomically, retaining a cancellation marker during the HTTP calls.
+  // No second completion can present an empty SHA-256 challenge.
   const [pending] = await rows<{ sealed_code: string }>(
-    'DELETE FROM mail_oauth WHERE user_id = $1 AND provider = $2 AND handoff_hash = $3 AND challenge = $4 ' +
-    'AND expires_at > $5 RETURNING sealed_code',
+    "UPDATE mail_oauth SET challenge = '' WHERE user_id = $1 AND provider = $2 AND handoff_hash = $3 " +
+    'AND challenge = $4 AND expires_at > $5 RETURNING sealed_code',
     [user, config.provider, hash, digest(verifier), Date.now()],
   );
   if (!pending) return false;
-  const code = z.string().parse(open(config, ['code', hash], pending.sealed_code));
-  const { access, refresh } = await requestTokens(config, { code, verifier });
-  const { subject, email } = await providers[config.provider].account(access);
-  const key = fingerprint(config, 'account', user, subject);
-  const id = randomUUID();
-  const sealed = seal(config, ['grant', user, id, key], { email, refresh });
-  // Re-consenting to the same identity rotates its row id. Stale disconnects,
-  // read results and refreshes cannot affect the replacement or another account.
-  const [saved] = await rows(
-    'INSERT INTO mail_connections (id, provider, account_key, sealed, user_id) ' +
-    'SELECT $1,$2,$3,$4,id FROM users WHERE id = $5 ' +
-    'ON CONFLICT (user_id, provider, account_key) DO UPDATE SET id = excluded.id, sealed = excluded.sealed RETURNING id',
-    [id, config.provider, key, sealed, user],
-  );
-  return Boolean(saved);
+  try {
+    const code = z.string().parse(open(config, ['code', hash], pending.sealed_code));
+    const { access, refresh } = await requestTokens(config, { code, verifier });
+    const { subject, email } = await providers[config.provider].account(access);
+    const key = fingerprint(config, 'account', user, subject);
+    const id = randomUUID();
+    const sealed = seal(config, ['grant', user, id, key], { email, refresh });
+    // Re-consenting to the same identity rotates its row id. Stale disconnects,
+    // read results and refreshes cannot affect the replacement or another account.
+    const [saved] = await rows(
+      'INSERT INTO mail_connections (id, account_key, sealed, user_id, provider) ' +
+      'SELECT $1,$2,$3,u.id,f.provider FROM mail_oauth f JOIN users u ON u.id = f.user_id ' +
+      'WHERE u.id = $4 AND f.provider = $5 AND f.handoff_hash = $6 AND f.expires_at > $7 ' +
+      'ON CONFLICT (user_id, provider, account_key) DO UPDATE SET id = excluded.id, sealed = excluded.sealed RETURNING id',
+      [id, key, sealed, user, config.provider, hash, Date.now()],
+    );
+    return Boolean(saved);
+  } finally {
+    await rows('DELETE FROM mail_oauth WHERE handoff_hash = $1', [hash]);
+  }
 }
 
 // No access token at rest. Persist a rotated refresh token before reading the

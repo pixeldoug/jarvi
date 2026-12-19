@@ -225,7 +225,7 @@ const agent = {
     categoryIdRequired: 'category_id é obrigatório',
     categoryNotFound: 'Categoria não encontrada',
     gmailNotConnected:
-      'Gmail não está conectado. O usuário precisa conectar o Gmail em Configurações → Apps → Gmail.',
+      'Para revisar e-mails e criar tarefas, abra Gmail ou Outlook Mail em Apps. As novas conexões só podem ser consultadas lá.',
     gmailEmpty: 'Nenhum email encontrado na caixa de entrada dos últimos 3 dias.',
     queryRequired: 'query é obrigatório',
     webSearchFailed: 'Falha ao pesquisar na web',

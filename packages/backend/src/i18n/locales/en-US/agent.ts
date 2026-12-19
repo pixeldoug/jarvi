@@ -222,7 +222,7 @@ const agent = {
     categoryIdRequired: 'category_id is required',
     categoryNotFound: 'Category not found',
     gmailNotConnected:
-      'Gmail is not connected. The user needs to connect Gmail in Apps → Gmail.',
+      'Open Gmail or Outlook Mail in Apps to review email and create tasks. New connections can only be checked there.',
     gmailEmpty: 'No emails found in the inbox from the last 3 days.',
     queryRequired: 'query is required',
     webSearchFailed: 'The web search failed',

@@ -68,6 +68,10 @@
     }
   },
   "mail": {
+    "legacy": "Legacy Gmail",
+    "legacyShort": "Separate chat connection",
+    "legacyInfo": "The legacy connection lets chat analyze full messages with AI. It is never used to check subjects here. Go back and authorize an account for the new limited access.",
+    "removeLegacy": "Chat will lose its previous Gmail access. You can only reconnect for the new subject review. Google Calendar and your tasks will be kept.",
     "intro": "Choose an account to review up to ten inbox subjects. You decide which ones become tasks.",
     "manual": "Only checked when you ask.",
     "consent": "Connecting lets Jarvi read metadata and identify your account. Jarvi stores encrypted access until you disconnect. It never reads message bodies or attachments, sends mail, or changes messages.",

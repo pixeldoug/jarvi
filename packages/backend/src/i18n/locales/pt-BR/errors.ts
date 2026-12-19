@@ -6,6 +6,7 @@
  * Texts that were already in Portuguese moved here verbatim.
  */
 const errors = {
+  mailLegacy: 'Para conectar uma nova conta, abra Gmail em Apps.',
   mailFailed: 'Não foi possível acessar o e-mail. Tente de novo ou reconecte sua conta.',
   internal: 'Algo deu errado. Tente de novo em instantes.',
   unauthorized: 'Usuário não autenticado',

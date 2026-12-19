@@ -79,7 +79,7 @@ function MailPanel({ provider, token }: { provider: MailProvider; token: string 
     }
   };
 
-  const label = (a: MailAccount) => a.email ?? t('mail.account', { id: a.id.slice(0, 6) });
+  const label = (a: MailAccount) => a.legacy ? t('mail.legacy') : a.email ?? t('mail.account', { id: a.id.slice(0, 6) });
   const icon = <img className={styles.appIcon} src={'/icons/apps/' + provider + '.svg'} alt="" />;
   const confirm = async (id: string, suggestion: Suggestion) => {
     await api.confirm(id, suggestion);
@@ -108,7 +108,7 @@ function MailPanel({ provider, token }: { provider: MailProvider; token: string 
             <ListCardGroup>
               {status.accounts.map(a => (
                 <ListCard as="li" key={a.id} icon={icon} title={label(a)}
-                  description={a.available ? t('mail.manual') : t('mail.unavailable')}
+                  description={a.legacy ? t('mail.legacyShort') : a.available ? t('mail.manual') : t('mail.unavailable')}
                   action={<Button variant="secondary" size="small" disabled={busy}
                     aria-description={label(a)} onClick={() => show(a)}>
                     {t('list.manage')}
@@ -132,13 +132,13 @@ function MailPanel({ provider, token }: { provider: MailProvider; token: string 
           <p className={styles.tokenValue}>{label(selected)}</p>
           {removing ? (
             <>
-              <p className={styles.pageSubtitle}>{t('mail.removeInfo')}</p>
+              <p className={styles.pageSubtitle}>{selected.legacy ? t('mail.removeLegacy') : t('mail.removeInfo')}</p>
               <div className={styles.actionsRow}>
                 <Button variant="secondary" disabled={busy} onClick={() => setRemoving(false)}>
                   {t('common:actions.cancel')}
                 </Button>
                 <Button variant="destructive" loading={busy} onClick={() => run(async () => {
-                  await api.disconnect(selected.id);
+                  await api.disconnect(selected);
                   setStatus(current => current && {
                     ...current, accounts: current.accounts.filter(a => a.id !== selected.id),
                   });
@@ -149,7 +149,7 @@ function MailPanel({ provider, token }: { provider: MailProvider; token: string 
             </>
           ) : (
             <>
-              <p className={styles.note}>{selected.available ? t('mail.review') : t('mail.unavailable')}</p>
+              <p className={styles.note}>{selected.legacy ? t('mail.legacyInfo') : selected.available ? t('mail.review') : t('mail.unavailable')}</p>
               <div className={styles.actionsRow}>
                 {selected.available && <Button disabled={busy} onClick={() => run(async () => {
                   setSuggestions(undefined);

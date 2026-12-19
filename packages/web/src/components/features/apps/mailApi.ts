@@ -6,6 +6,7 @@ export interface MailAccount {
   id: string;
   email: string | null;
   available: boolean;
+  legacy?: boolean;
 }
 export interface MailStatus {
   configured: boolean;
@@ -23,9 +24,10 @@ export class MailError extends Error {
 }
 
 export function mailApi(provider: MailProvider, token: string) {
-  const base = API_URL.replace(/\/(api\/?)?$/, '') + '/api/mail/' + provider;
+  const base = API_URL.replace(/\/(api\/?)?$/, '') + '/api';
+  const path = '/mail/' + provider;
   const storage = 'jarvi:mail:verifier:' + provider;
-  const account = (id: string) => '/accounts/' + encodeURIComponent(id);
+  const account = (id: string) => path + '/accounts/' + encodeURIComponent(id);
 
   async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
     const response = await fetch(base + path, {
@@ -38,9 +40,15 @@ export function mailApi(provider: MailProvider, token: string) {
   }
 
   return {
-    status: () => request<MailStatus>('/status'),
+    async status(): Promise<MailStatus> {
+      const result = await request<MailStatus & { legacy?: boolean }>(path + '/status');
+      if (provider === 'gmail' && result.legacy) {
+        result.accounts.push({ id: 'legacy', legacy: true, available: false, email: null });
+      }
+      return result;
+    },
     async connect() {
-      const { url, verifier } = await request<{ url: string; verifier: string }>('/connect', 'POST', { consent: true });
+      const { url, verifier } = await request<{ url: string; verifier: string }>(path + '/connect', 'POST', { consent: true });
       const origin = provider === 'gmail' ? 'https://accounts.google.com' : 'https://login.microsoftonline.com';
       if (new URL(url).origin !== origin) throw new MailError(400);
       sessionStorage.setItem(storage, verifier);
@@ -57,10 +65,11 @@ export function mailApi(provider: MailProvider, token: string) {
       const verifier = sessionStorage.getItem(storage);
       sessionStorage.removeItem(storage);
       if (outcome !== 'confirm' || !handoff || !verifier) throw new MailError(400);
-      await request('/complete', 'POST', { handoff, verifier });
+      await request(path + '/complete', 'POST', { handoff, verifier });
       return true;
     },
-    disconnect: (id: string) => request(account(id), 'DELETE'),
+    disconnect: (item: MailAccount) =>
+      request(provider === 'gmail' && item.legacy ? '/gmail/disconnect' : account(item.id), 'DELETE'),
     preview: (id: string) => request<{ suggestions: Suggestion[] }>(account(id) + '/preview', 'POST'),
     confirm: (id: string, suggestion: Suggestion) =>
       request(account(id) + '/tasks', 'POST', { ...suggestion, confirmed: true }),

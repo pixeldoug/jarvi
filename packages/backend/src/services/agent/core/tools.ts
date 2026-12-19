@@ -324,7 +324,7 @@ const ALL_TOOLS: Record<ToolName, ChatCompletionTool> = {
     function: {
       name: 'scan_gmail',
       description:
-        'Analisa os emails recentes do Gmail do usuário e cria sugestões de tarefas para emails que requerem ação. Use quando o usuário pedir para verificar o Gmail, checar emails, ver se tem algo no email, ou qualquer variação disso.',
+        'Só para quem pedir explicitamente para verificar a conexão anterior do Gmail. Para as novas contas do Gmail ou Outlook, oriente a pessoa a escolher a conta em Apps e consultar os assuntos lá. Nunca use esta ferramenta para Outlook.',
       parameters: {
         type: 'object',
         properties: {},

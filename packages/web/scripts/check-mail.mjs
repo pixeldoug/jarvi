@@ -24,6 +24,7 @@ try {
     const errors = [];
     let configured = false;
     let connected = false;
+    let legacy = false;
 
     page.setDefaultTimeout(7000);
     page.on('pageerror', error => errors.push(error.message));
@@ -40,7 +41,7 @@ try {
       const path = url.pathname.replace(/^\/api\/api\//, '/api/');
       const prefix = '/api/mail/' + provider;
       if (path === prefix + '/status') {
-        return route.fulfill({ json: { configured, accounts: connected ? [mailbox] : [] } });
+        return route.fulfill({ json: { configured, legacy, accounts: connected ? [mailbox] : [] } });
       }
       if (path.startsWith(prefix + '/')) {
         const step = path.slice(prefix.length);
@@ -103,6 +104,15 @@ try {
     await button('Desconectar', 'Disconnect').click();
     await page.getByText(google ? /Conta desconectada/ : /Account disconnected/).waitFor();
     assert.deepEqual(events[4], ['DELETE', account, null]);
+    if (google) {
+      legacy = true;
+      await page.reload();
+      await page.getByText('Gmail anterior', { exact: true }).waitFor();
+      await button('Gerenciar', 'Manage').click();
+      await page.getByText(/A conexão anterior permite/).waitFor();
+      assert.equal(await button('Consultar assuntos', 'Check subjects').count(), 0);
+      assert.equal(events.length, 5);
+    }
     assert.deepEqual(errors, []);
     await page.close();
     console.log(provider + ' mock interactions OK (' + locale + ')');

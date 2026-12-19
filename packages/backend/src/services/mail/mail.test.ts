@@ -7,6 +7,7 @@ import { getDatabase, initializeDatabase } from '../../database';
 import { callback, complete, start, status } from './connections';
 import { mailConfig, type ProviderId } from './providers';
 import { digest } from './secrets';
+import { FREE_LIMITS, getUsage, recordUsage } from '../planService';
 import { disconnect } from './store';
 import { createMailTask, preview } from './tasks';
 
@@ -40,6 +41,8 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use('/api/mail', (await import('../../routes/mailRoutes')).default);
+  app.use('/api/gmail', (await import('../../routes/gmailRoutes')).default);
+  app.use((await import('../../middleware/errorHandler')).errorHandler);
   server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const address = server.address();
@@ -269,6 +272,69 @@ it('redacts provider failures, permits retry and discards a refresh racing disco
       return fake(...args);
     };
     await assert.rejects(preview(gmail(), 'a', id), /changed/);
+    assert.deepEqual((await status('a', 'gmail')).accounts, []);
+  } finally { global.fetch = fake; }
+});
+
+it('does not issue old grants or use the legacy mailbox for a preview', async () => {
+  const db = getDatabase();
+  await db.run("UPDATE users SET gmail_connected_at = CURRENT_TIMESTAMP WHERE id = 'a'");
+  for (const path of ['connect', 'callback?code=private&state=secret', 'complete']) {
+    const response = await api('../gmail/' + path, 'a', path === 'complete' ? { handoff: 'fake' } : undefined);
+    assert.equal(response.status, 410);
+    assert.doesNotMatch(await response.text(), /private|secret/);
+  }
+  assert.deepEqual(await status('a', 'gmail'), { legacy: true, configured: true, accounts: [] });
+  assert.equal(await preview(gmail(), 'a', 'legacy'), null);
+  assert.deepEqual(calls, []);
+  const id = await connect('gmail');
+  assert.equal((await api('../gmail/disconnect', 'a', undefined, 'DELETE')).status, 200);
+  const updated = await status('a', 'gmail');
+  assert.equal(updated.legacy, false);
+  assert.equal(updated.accounts[0].id, id);
+  assert.equal(calls.length, 2);
+});
+
+it('expires the handoff before exchange and hides malformed requests', async () => {
+  const { url, verifier } = await start(gmail(), 'a');
+  const state = new URL(url).searchParams.get('state')!;
+  const handoff = await callback(gmail(), state, 'code-private');
+  await getDatabase().run('UPDATE mail_oauth SET expires_at = 0');
+  assert.equal(await complete(gmail(), 'a', handoff!, verifier), false);
+  const broken = await localFetch(origin + 'gmail/complete?code=private', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: 'private',
+  });
+  assert.equal(broken.status, 400);
+  assert.doesNotMatch(await broken.text(), /private|stack|detail/);
+  assert.deepEqual(calls, []);
+});
+
+it('requires a current ticket and respects the same monthly limit as manual tasks', async t => {
+  const id = await connect('outlook');
+  const [item] = (await preview(outlook(), 'a', id))!;
+  const now = Date.now();
+  const clock = t.mock.method(Date, 'now', () => now + 601_000);
+  assert.equal(await createMailTask(outlook(), 'a', id, item.ticket, item.title), null);
+  clock.mock.restore();
+  await recordUsage('a', 'task', Array.from({ length: FREE_LIMITS.task }, (_, i) => 'task-' + i));
+  const full = await api('outlook/accounts/' + id + '/tasks', 'a', { confirmed: true, ...item });
+  assert.equal(full.status, 403);
+  assert.equal((await getUsage('a')).task, FREE_LIMITS.task);
+  assert.deepEqual(await getDatabase().all('SELECT * FROM tasks'), []);
+});
+
+it('does not resurrect a disconnected account when a previous OAuth completion is still in flight', async () => {
+  const id = await connect('gmail');
+  const { url, verifier } = await start(gmail(), 'a');
+  const state = new URL(url).searchParams.get('state')!;
+  const handoff = await callback(gmail(), state, 'code');
+  const fake = global.fetch;
+  try {
+    global.fetch = async (...args) => {
+      if (String(args[0]).includes('/profile')) assert.ok(await disconnect('a', 'gmail', id));
+      return fake(...args);
+    };
+    assert.equal(await complete(gmail(), 'a', handoff!, verifier), false);
     assert.deepEqual((await status('a', 'gmail')).accounts, []);
   } finally { global.fetch = fake; }
 });

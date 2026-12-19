@@ -68,6 +68,10 @@
     }
   },
   "mail": {
+    "legacy": "Gmail anterior",
+    "legacyShort": "Conexão separada do chat",
+    "legacyInfo": "A conexão anterior permite analisar mensagens completas com IA no chat. Ela não é usada para consultar assuntos aqui. Para usar a nova leitura limitada, volte e autorize uma conta.",
+    "removeLegacy": "O chat perderá o acesso anterior ao Gmail. Você poderá reconectar somente pela nova leitura de assuntos. O Google Calendar e as tarefas serão mantidos.",
     "intro": "Escolha uma conta para revisar até dez assuntos da caixa de entrada. Você decide quais viram tarefas.",
     "manual": "Leitura só quando você pedir.",
     "consent": "Ao conectar, você autoriza a Jarvi a consultar metadados e identificar a conta. A Jarvi guarda o acesso criptografado até você desconectar. Não lê o corpo nem anexos, não envia e não altera e-mails.",

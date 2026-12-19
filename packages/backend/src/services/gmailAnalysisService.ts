@@ -230,10 +230,9 @@ export const analyzeEmail = async (
         : null,
     };
 
-    console.log(`[gmailAnalysis] "${email.subject.slice(0, 60)}" → actionable=${result.isActionable} priority=${result.priority}`);
     return result;
   } catch (err) {
-    console.error('[gmailAnalysisService] Failed to parse AI response:', err, text);
+    console.warn('[gmailAnalysisService] Invalid analysis response');
     return buildNonActionable();
   }
 };
@@ -268,7 +267,7 @@ export const analyzeEmails = async (
       const suggestion = await analyzeEmail(email, today, locale);
       results.push({ email, suggestion, analyzed: true });
     } catch (err) {
-      console.error(`[gmailAnalysisService] Failed to analyze email ${email.id}:`, err);
+      console.warn('[gmailAnalysisService] Could not analyze a message');
       results.push({ email, suggestion: buildNonActionable(), analyzed: false });
     }
   }

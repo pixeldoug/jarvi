@@ -22,6 +22,13 @@ export async function connection(user: string, provider: ProviderId, id: string)
 }
 
 export async function disconnect(user: string, provider: ProviderId, id: string) {
+  // Cancel an unfinished authorization for this user/provider first. Its
+  // actual mailbox identity may still be unknown until token exchange ends.
+  await rows(
+    'DELETE FROM mail_oauth WHERE user_id = $1 AND provider = $2 AND EXISTS (' +
+    'SELECT 1 FROM mail_connections WHERE user_id = $3 AND provider = $4 AND id = $5)',
+    [user, provider, user, provider, id],
+  );
   const [deleted] = await rows(
     'DELETE FROM mail_connections WHERE user_id = $1 AND provider = $2 AND id = $3 RETURNING id',
     [user, provider, id],
