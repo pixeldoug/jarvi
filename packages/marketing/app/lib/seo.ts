@@ -67,7 +67,7 @@ export async function buildSiteMetadata(locale: Locale): Promise<Metadata> {
 }
 
 /** Bump when the artwork or copy changes so social previews fetch a new URL. */
-export const OG_IMAGE_ID = 'capture-and-organize-v3';
+export const OG_IMAGE_ID = 'capture-and-organize-v4';
 export const OG_IMAGE_SIZE = { width: 1200, height: 630 };
 
 /**
