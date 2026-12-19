@@ -1,7 +1,8 @@
 import { z } from 'zod';
+import { gmailBody, graphBody, readJson, type MailBody } from './body';
 
-const googleScope = 'https://www.googleapis.com/auth/gmail.metadata';
-const graphScope = 'https://graph.microsoft.com/Mail.ReadBasic';
+const googleScope = (body: boolean) => 'https://www.googleapis.com/auth/gmail.' + (body ? 'readonly' : 'metadata');
+const graphScope = (body: boolean) => body ? 'Mail.Read' : 'Mail.ReadBasic';
 const googleApi = 'https://gmail.googleapis.com/gmail/v1/users/me';
 const microsoft = 'https://login.microsoftonline.com/common/oauth2/v2.0';
 const limit = 10;
@@ -18,14 +19,15 @@ interface Message {
 interface Provider {
   authorize: string;
   token: string;
-  scopes: string[];
-  accepts: (granted: string[]) => boolean;
+  scopes: (body: boolean) => string[];
+  accepts: (granted: string[], body: boolean) => boolean;
+  body: (access: string, id: string) => Promise<MailBody>;
   account: (access: string) => Promise<Account>;
   inbox: (access: string) => Promise<Message[]>;
 }
 
 // Only fixed endpoints and GETs for mailbox data. No pagination URLs, HTML,
-// bodies, previews, attachments or requests to URLs found in the messages.
+// attachment endpoints or requests to URLs found in the messages.
 async function get(url: string, access: string, prefer?: string): Promise<unknown> {
   const response = await fetch(url, {
     method: 'GET',
@@ -34,7 +36,7 @@ async function get(url: string, access: string, prefer?: string): Promise<unknow
     signal: AbortSignal.timeout(10_000),
   });
   if (!response.ok) throw new Error('Mail read failed');
-  return response.json();
+  return readJson(response);
 }
 
 const id = z.string().min(1).max(1024);
@@ -47,8 +49,13 @@ const graphMessages = z.object({ value: z.array(z.object({ id, subject: z.string
 const gmail: Provider = {
   authorize: 'https://accounts.google.com/o/oauth2/v2/auth',
   token: 'https://oauth2.googleapis.com/token',
-  scopes: [googleScope],
-  accepts: scopes => scopes.length === 1 && scopes[0] === googleScope,
+  scopes: body => [googleScope(body)],
+  accepts: (scopes, body) => scopes.length === 1 && scopes[0] === googleScope(body),
+  async body(access, id) {
+    if (!/^[a-zA-Z0-9_-]+$/.test(id)) throw new Error('Invalid message id');
+    const query = new URLSearchParams({ format: 'full', fields: 'internalDate,payload' });
+    return gmailBody(await get(googleApi + '/messages/' + id + '?' + query, access));
+  },
   async account(access) {
     const { emailAddress } = z.object({ emailAddress: z.email() }).parse(
       await get(googleApi + '/profile?fields=emailAddress', access),
@@ -73,12 +80,18 @@ const gmail: Provider = {
 const outlook: Provider = {
   authorize: microsoft + '/authorize',
   token: microsoft + '/token',
-  scopes: [graphScope, 'offline_access', 'openid', 'email'],
-  accepts(scopes) {
+  scopes: body => ['https://graph.microsoft.com/' + graphScope(body), 'offline_access', 'openid', 'email'],
+  async body(access, id) {
+    if (!/^[a-zA-Z0-9_+=/-]+$/.test(id)) throw new Error('Invalid message id');
+    const url = 'https://graph.microsoft.com/v1.0/me/messages/' + encodeURIComponent(id) + '?$select=body,receivedDateTime';
+    return graphBody(await get(url, access, 'IdType="ImmutableId", outlook.body-content-type="text"'));
+  },
+  accepts(scopes, body) {
     // Entra can return short names for the Graph resource.
     const names = scopes.map(s => s.replace(/^https:\/\/graph\.microsoft\.com\//i, '').toLowerCase());
-    return names.includes('mail.readbasic') &&
-      names.every(s => ['mail.readbasic', 'offline_access', 'openid', 'email'].includes(s));
+    const mail = graphScope(body).toLowerCase();
+    return names.includes(mail) &&
+      names.every(s => [mail, 'offline_access', 'openid', 'email'].includes(s));
   },
   async account(access) {
     const info = z.object({ sub: id, email: z.email().optional() }).parse(
@@ -130,11 +143,11 @@ export function mailConfig(provider: ProviderId): MailConfig | null {
   return { provider, clientId, secret, redirect, frontend, key: Buffer.from(key, 'hex') };
 }
 
-export function authorizationUrl(config: MailConfig, state: string, challenge: string): string {
+export function authorizationUrl(config: MailConfig, state: string, challenge: string, bodyAccess = false): string {
   const provider = providers[config.provider];
   const params = new URLSearchParams({
     client_id: config.clientId, redirect_uri: config.redirect, response_type: 'code',
-    scope: provider.scopes.join(' '), state, prompt: 'consent',
+    scope: provider.scopes(bodyAccess).join(' '), state, prompt: 'consent',
     code_challenge: challenge, code_challenge_method: 'S256',
   });
   if (config.provider === 'gmail') {
@@ -147,7 +160,7 @@ export function authorizationUrl(config: MailConfig, state: string, challenge: s
 
 type Grant = { code: string; verifier: string } | { refresh: string };
 
-export async function requestTokens(config: MailConfig, grant: Grant) {
+export async function requestTokens(config: MailConfig, grant: Grant, bodyAccess = false) {
   const provider = providers[config.provider];
   const body = new URLSearchParams({ client_id: config.clientId, client_secret: config.secret });
   if ('code' in grant) {
@@ -158,7 +171,7 @@ export async function requestTokens(config: MailConfig, grant: Grant) {
   } else {
     body.set('grant_type', 'refresh_token');
     body.set('refresh_token', grant.refresh);
-    if (config.provider === 'outlook') body.set('scope', provider.scopes.join(' '));
+    if (config.provider === 'outlook') body.set('scope', provider.scopes(bodyAccess).join(' '));
   }
   const response = await fetch(provider.token, {
     method: 'POST', body, redirect: 'error', signal: AbortSignal.timeout(10_000),
@@ -167,7 +180,7 @@ export async function requestTokens(config: MailConfig, grant: Grant) {
   const tokens = z.object({
     scope: z.string(), access_token: z.string().min(1), refresh_token: z.string().min(1).optional(),
   }).parse(await response.json());
-  if (!provider.accepts(tokens.scope.trim().split(/\s+/))) throw new Error('Unexpected mail scope');
+  if (!provider.accepts(tokens.scope.trim().split(/\s+/), bodyAccess)) throw new Error('Unexpected mail scope');
   const refresh = tokens.refresh_token ?? ('refresh' in grant ? grant.refresh : null);
   if (!refresh) throw new Error('Missing refresh token');
   return { access: tokens.access_token, refresh };

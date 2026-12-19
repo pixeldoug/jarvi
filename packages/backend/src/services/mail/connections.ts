@@ -2,9 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { authorizationUrl, mailConfig, providers, requestTokens, type MailConfig, type ProviderId } from './providers';
 import { digest, fingerprint, nonce, open, seal } from './secrets';
-import { rows, type Connection } from './store';
+import { aiConfigured } from './analysis';
+import { connection, rows, type Connection } from './store';
 
-const grant = z.object({ email: z.string().nullable(), refresh: z.string().min(1) });
+// Existing metadata-only grants predate the permission flag.
+const grant = z.object({ bodyAccess: z.boolean().default(false), email: z.string().nullable(), refresh: z.string().min(1) });
 export function readGrant(config: MailConfig, user: string, row: Connection) {
   return grant.parse(open(config, ['grant', user, row.id, row.account_key], row.sealed));
 }
@@ -24,9 +26,13 @@ export async function status(user: string, provider: ProviderId) {
   return {
     legacy,
     configured: Boolean(config),
+    aiConfigured: Boolean(config) && aiConfigured(),
     accounts: accounts.map(row => {
       try {
-        if (config) return { id: row.id, email: readGrant(config, user, row).email, available: true };
+        if (config) {
+          const { email, bodyAccess } = readGrant(config, user, row);
+          return { id: row.id, email, bodyAccess, available: true };
+        }
       } catch {
         // The owner can still remove a connection after key loss.
       }
@@ -37,8 +43,14 @@ export async function status(user: string, provider: ProviderId) {
 
 // Only the initiating tab holds the verifier. A forwarded consent URL, even
 // followed by a valid callback, cannot link a mailbox on its own.
-export async function start(config: MailConfig, user: string) {
-  const state = nonce();
+export async function start(config: MailConfig, user: string, target?: string) {
+  // Only an explicit reauthorization of an existing connection can request
+  // body access. Bind the target to the original state, never the return URL.
+  if (target) {
+    const row = await connection(user, config.provider, target);
+    if (!row || !aiConfigured() || readGrant(config, user, row).bodyAccess) throw new Error('Invalid upgrade');
+  }
+  const state = target ? seal(config, ['upgrade'], { target, nonce: nonce() }) : nonce();
   const verifier = nonce();
   const challenge = digest(verifier);
   await rows('DELETE FROM mail_oauth WHERE expires_at <= $1', [Date.now()]);
@@ -48,7 +60,7 @@ export async function start(config: MailConfig, user: string) {
     'expires_at = excluded.expires_at, handoff_hash = NULL, sealed_code = NULL',
     [user, config.provider, digest(state), challenge, Date.now() + 600_000],
   );
-  return { url: authorizationUrl(config, state, challenge), verifier };
+  return { url: authorizationUrl(config, state, challenge, Boolean(target)), verifier };
 }
 
 export async function callback(config: MailConfig, state: string, code: string | null) {
@@ -58,12 +70,15 @@ export async function callback(config: MailConfig, state: string, code: string |
       [config.provider, stateHash]);
     return null;
   }
+  const target = state.startsWith('v1.')
+    ? z.object({ target: z.uuid() }).parse(open(config, ['upgrade'], state)).target
+    : undefined;
   const handoff = nonce();
   const hash = digest(handoff);
   const [changed] = await rows(
     'UPDATE mail_oauth SET handoff_hash = $1, sealed_code = $2, expires_at = $3 ' +
     'WHERE provider = $4 AND state_hash = $5 AND expires_at > $6 AND handoff_hash IS NULL RETURNING user_id',
-    [hash, seal(config, ['code', hash], code), Date.now() + 120_000, config.provider, stateHash, Date.now()],
+    [hash, seal(config, ['code', hash], { code, target }), Date.now() + 120_000, config.provider, stateHash, Date.now()],
   );
   return changed ? handoff : null;
 }
@@ -79,12 +94,18 @@ export async function complete(config: MailConfig, user: string, handoff: string
   );
   if (!pending) return false;
   try {
-    const code = z.string().parse(open(config, ['code', hash], pending.sealed_code));
-    const { access, refresh } = await requestTokens(config, { code, verifier });
+    const { code, target } = z.object({ code: z.string(), target: z.uuid().optional() }).parse(
+      open(config, ['code', hash], pending.sealed_code),
+    );
+    const original = target && await connection(user, config.provider, target);
+    if (target && (!original || !aiConfigured())) return false;
+    const bodyAccess = Boolean(target);
+    const { access, refresh } = await requestTokens(config, { code, verifier }, bodyAccess);
     const { subject, email } = await providers[config.provider].account(access);
     const key = fingerprint(config, 'account', user, subject);
+    if (original && original.account_key !== key) return false;
     const id = randomUUID();
-    const sealed = seal(config, ['grant', user, id, key], { email, refresh });
+    const sealed = seal(config, ['grant', user, id, key], { email, refresh, bodyAccess });
     // Re-consenting to the same identity rotates its row id. Stale disconnects,
     // read results and refreshes cannot affect the replacement or another account.
     const [saved] = await rows(
@@ -104,8 +125,8 @@ export async function complete(config: MailConfig, user: string, handoff: string
 // inbox, with a compare-and-swap that also fences concurrent disconnects.
 export async function refreshAccess(config: MailConfig, user: string, row: Connection) {
   const old = readGrant(config, user, row);
-  const { access, refresh } = await requestTokens(config, { refresh: old.refresh });
-  const sealed = seal(config, ['grant', user, row.id, row.account_key], { email: old.email, refresh });
+  const { access, refresh } = await requestTokens(config, { refresh: old.refresh }, old.bodyAccess);
+  const sealed = seal(config, ['grant', user, row.id, row.account_key], { ...old, refresh });
   const [updated] = await rows(
     'UPDATE mail_connections SET sealed = $1 WHERE id = $2 AND user_id = $3 AND provider = $4 AND sealed = $5 RETURNING id',
     [sealed, row.id, user, config.provider, row.sealed],
