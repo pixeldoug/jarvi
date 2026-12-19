@@ -702,6 +702,9 @@ export async function deleteNote(noteId: string): Promise<void> {
     try {
       await client.query('BEGIN');
       await client.query('SELECT id FROM notes WHERE id = $1 FOR UPDATE', [noteId]);
+      // A recipient can delete their account at the same time. Lock shared
+      // tasks in the same order as DELETE /users/me before unlinking them.
+      await client.query('SELECT id FROM tasks WHERE source_note_id = $1 ORDER BY id FOR UPDATE', [noteId]);
       taskOwners = (await client.query(
         'UPDATE tasks SET source_note_id = NULL WHERE source_note_id = $1 RETURNING user_id', [noteId],
       )).rows;

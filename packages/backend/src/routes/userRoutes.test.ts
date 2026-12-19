@@ -107,3 +107,37 @@ for (const accountGone of [false, true]) {
     ]);
   });
 }
+
+it('locks the tasks of a shared note in DELETE /me order before unlinking them', async t => {
+  const { deleteNote } = await import('../services/noteService');
+  const plan = await import('../services/planService');
+  const tasks = await import('../services/taskInsert');
+  t.mock.method(plan, 'releaseUsage', async () => {});
+  const calls: string[] = [];
+  t.mock.method(tasks, 'emitTaskEvent', (id: string) => calls.push(`notify ${id}`));
+  const client = {
+    query: async (sql: string, params: unknown[]) => {
+      if (sql.includes('FOR UPDATE')) {
+        assert.deepEqual(params, ['shared']);
+        if (sql.includes('FROM tasks')) {
+          assert.match(sql, /WHERE source_note_id = \$1 ORDER BY id FOR UPDATE/);
+          calls.push('lock tasks');
+        } else if (sql.includes('FROM notes')) {
+          calls.push('lock note');
+        }
+      } else if (sql.includes('UPDATE tasks')) {
+        assert.deepEqual(params, ['shared']);
+        calls.push('unlink');
+        return { rows: [{ user_id: 'recipient' }, { user_id: 'recipient' }] };
+      } else if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(sql)) calls.push(sql);
+      return { rows: [] };
+    },
+    release: () => calls.push('release'),
+  };
+  t.mock.method(database, 'isPostgreSQL', () => true);
+  t.mock.method(database, 'getPool', () => ({ connect: async () => client }));
+  await deleteNote('shared');
+  assert.deepEqual(calls, [
+    'BEGIN', 'lock note', 'lock tasks', 'unlink', 'COMMIT', 'release', 'notify recipient',
+  ]);
+});
