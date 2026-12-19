@@ -1518,6 +1518,9 @@ router.delete('/me', authenticateToken, async (req: Request, res: Response) => {
       try {
         await client.query('BEGIN');
         await lockCalendarConnection(client, userId);
+        // A category rename or deletion takes its category lock before the
+        // notes and tasks that refer to it. Keep that order here too.
+        await client.query('SELECT id FROM categories WHERE user_id = $1 ORDER BY id FOR UPDATE', [userId]);
         // Take the note locks before touching shares, as in deleteNote. A
         // recipient's undo either commits before our UPDATE or sees no note.
         await client.query('SELECT id FROM notes WHERE user_id = $1 ORDER BY id FOR UPDATE', [userId]);

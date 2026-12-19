@@ -23,6 +23,9 @@ it('locks Calendar and notes before deleting tasks and notifies affected recipie
       if (sql.includes('google_calendar_connections') && sql.includes('FOR UPDATE')) {
         assert.deepEqual(params, ['ana']);
         calls.push('lock');
+      } else if (sql.includes('FROM categories') && sql.includes('ORDER BY id FOR UPDATE')) {
+        assert.deepEqual(params, ['ana']);
+        calls.push('lock categories');
       } else if (sql.includes('FROM tasks') && sql.includes('ORDER BY id FOR UPDATE')) {
         assert.match(sql, /source_note_id IN/);
         assert.deepEqual(params, ['ana']);
@@ -53,7 +56,8 @@ it('locks Calendar and notes before deleting tasks and notifies affected recipie
   });
   assert.equal(result.success, true);
   assert.deepEqual(calls, [
-    'BEGIN', 'lock', 'lock notes', 'lock tasks', 'task_subtasks', 'tasks', 'unlink', 'note_shares', 'notes',
+    'BEGIN', 'lock', 'lock categories', 'lock notes', 'lock tasks', 'task_subtasks', 'tasks',
+    'unlink', 'note_shares', 'notes',
     'google_calendar_connections', 'COMMIT', 'release', 'task:changed:notes:bia',
   ]);
 });
