@@ -17,6 +17,7 @@ import * as ioManager from '../../utils/ioManager';
 import { claimImport, commitImport, createImportDrainer, pendingImports, rescheduleImport, scheduleWatches } from './importQueue';
 import { notificationAddress, receiveCalendarNotification } from './push';
 import { getDatabase, initializeDatabase } from '../../database';
+import { migrateCalendars } from '../../database/migrateCalendars';
 import { __setCalendarApiFactoryForTesting, listEventBatch, type CalendarApi, type EventQuery, type EventListing } from './api';
 import { exportEventId, type CalendarEvent } from './mapping';
 import {
@@ -1165,9 +1166,10 @@ describe('Google Calendar sync', () => {
       let http = 200;
       let data: Record<string, unknown> = {};
       await handler({ user: { id: user }, body } as Request, {
+        setHeader() { return this; },
         status(value: number) { http = value; return this; },
         json(value: typeof data) { data = value; },
-      } as Response);
+      } as unknown as Response);
       return { http, data };
     }
 
@@ -1192,6 +1194,22 @@ describe('Google Calendar sync', () => {
       assert.equal((await getConnection(USER, primaryId))?.exportTasks, true);
       assert.deepEqual(calendar.calls, []);
       assert.deepEqual(other.calls, []);
+    });
+
+    it('distinguishes an active export destination from an unavailable or paused integration', async t => {
+      const configured = t.mock.method(oauth, 'isGoogleCalendarConfigured', () => false);
+      const active = async () => (await request(googleCalendarStatus)).data.taskExportActive;
+      assert.equal(await active(), false);
+      configured.mock.mockImplementation(() => true);
+      assert.equal(await active(), true);
+      const work = await getConnection(USER, otherId);
+      assert.ok(work);
+      await saveSettings(USER, { exportTasks: true }, work);
+      assert.equal(await active(), true);
+      await store.markNeedsReconnect(work);
+      assert.equal(await active(), false);
+      await deleteConnection(USER, work.connectedAt, undefined, work.id);
+      assert.equal(await active(), false);
     });
 
     it('validates Google identity, rejects a wrong reconnect and refreshes only the intended grant', async t => {
@@ -1227,6 +1245,104 @@ describe('Google Calendar sync', () => {
       await saveRefreshedTokens(USER, work.connectedAt, secondTokens, otherId);
       assert.equal((await getConnectionTokens(USER, otherId))?.accessToken, 'fresh');
       assert.equal((await getConnectionTokens(USER, primaryId))?.accessToken, 'access');
+    });
+
+    async function anonymousLegacy() {
+      await getDatabase().run(`UPDATE google_calendar_connections SET connection_id = 'legacy', google_email = NULL,
+        access_token = ?, refresh_token = ? WHERE user_id = ? AND connection_id = ?`,
+      oauth.encryptCalendarToken('old', USER), oauth.encryptCalendarToken('old-r', USER), USER, primaryId);
+      primaryId = 'legacy';
+      const original = await getConnection(USER, primaryId);
+      assert.ok(original);
+      return { id: primaryId, connectedAt: original.connectedAt };
+    }
+
+    const authorize = (sub: string, target?: { id: string; connectedAt: string }) => ({
+      handoff: oauth.sealCalendarHandoff({ uid: USER, target, sub, em: sub + '@example.test',
+        at: 'verified', rt: 'verified-r', exp: Date.now() + 60000 }),
+    });
+
+    it('requires explicit confirmation of a verified identity before reclaiming an anonymous grant', async t => {
+      t.mock.method(oauth, 'isGoogleCalendarConfigured', () => true);
+      const target = await anonymousLegacy();
+      await addTask('legacy-task', 'Private', '2026-12-16', '09:00');
+      await sync({ connectionId: primaryId });
+      const [link] = await listLinks(USER, primaryId);
+      const original = await getConnection(USER, primaryId);
+      assert.ok(original);
+      await saveSettings(USER, { exportTasks: false }, original);
+      await store.markNeedsReconnect(original);
+      const start = authorize('personal', target);
+      assert.equal((await request(googleCalendarComplete, authorize('work-sub', target))).http, 409);
+      assert.equal((await request(googleCalendarComplete, { ...start, recovery: 'recover' })).http, 409);
+      const pending = await request(googleCalendarComplete, start);
+      assert.equal(pending.http, 409);
+      assert.equal(pending.data.code, 'GOOGLE_CALENDAR_RECOVERY_REQUIRED');
+      assert.equal(pending.data.email, 'personal@example.test');
+      assert.equal(pending.data.canConnectSeparately, false);
+      assert.equal((await getConnectionTokens(USER, primaryId))?.accessToken, 'old');
+      const confirm = { handoff: pending.data.handoff, recovery: 'recover' };
+      assert.equal((await request(googleCalendarComplete, confirm, 'other')).http, 403);
+      assert.equal((await request(googleCalendarComplete, { ...confirm, recovery: 'separate' })).http, 409);
+      assert.equal((await request(googleCalendarComplete, confirm)).data.connectionId, primaryId);
+      await sync({ connectionId: primaryId });
+      const current = await getConnection(USER, primaryId);
+      assert.equal(current?.subject, 'personal');
+      assert.equal(current?.exportTasks, false);
+      assert.equal(current?.needsReconnect, false);
+      assert.equal((await listLinks(USER, primaryId))[0].id, link.id);
+      assert.equal((await request(googleCalendarComplete, confirm)).http, 409);
+      assert.equal((await getConnectionTokens(USER, otherId))?.accessToken, 'work');
+    });
+
+    it('rejects stale recovery after disconnect and can recover the detached exports', async t => {
+      t.mock.method(oauth, 'isGoogleCalendarConfigured', () => true);
+      const target = await anonymousLegacy();
+      await addTask('old-task', 'Existing event', '2026-12-16', '10:00');
+      await sync({ connectionId: primaryId });
+      const pending = await request(googleCalendarComplete, authorize('personal', target));
+      await deleteConnection(USER, target.connectedAt, undefined, target.id);
+      assert.equal((await request(googleCalendarComplete, { handoff: pending.data.handoff, recovery: 'recover' })).http, 409);
+      const fresh = await request(googleCalendarComplete, authorize('personal'));
+      assert.equal(fresh.data.canConnectSeparately, true);
+      const result = await request(googleCalendarComplete, { handoff: fresh.data.handoff, recovery: 'recover' });
+      assert.equal(result.data.connectionId, primaryId);
+      await sync({ connectionId: primaryId });
+      assert.equal((await listLinks(USER, primaryId))[0].task_id, 'old-task');
+      assert.equal(calendar.writes().length, 1);
+    });
+
+    it('keeps orphaned completed and deleted imports through migration and an unrelated first connection', async t => {
+      t.mock.method(oauth, 'isGoogleCalendarConfigured', () => true);
+      await anonymousLegacy();
+      calendar.add(meeting('done', 'Done', '2026-12-16T13:00:00Z'));
+      calendar.add(meeting('deleted', 'Deleted', '2026-12-16T15:00:00Z'));
+      await sync({ connectionId: primaryId });
+      const db = getDatabase();
+      await db.run("UPDATE tasks SET completed = TRUE WHERE title = 'Done'");
+      await db.run("DELETE FROM tasks WHERE title = 'Deleted'");
+      await deleteConnection(USER, undefined, undefined, primaryId);
+      // The old schema did not record who owned a disconnected calendar.
+      await db.run('DELETE FROM google_calendar_history');
+      await migrateCalendars(db, false);
+      await migrateCalendars(db, false);
+      const separate = await request(googleCalendarComplete, authorize('unrelated'));
+      assert.equal(separate.data.canConnectSeparately, true);
+      const unrelated = new FakeCalendar();
+      unrelated.add(meeting('done', 'Unrelated event', '2026-12-16T13:00:00Z'));
+      __setCalendarApiFactoryForTesting(async (_owner, _grant, id) => id === primaryId ? calendar : unrelated);
+      const connected = await request(googleCalendarComplete, { handoff: separate.data.handoff, recovery: 'separate' });
+      const id = String(connected.data.connectionId);
+      assert.notEqual(id, primaryId);
+      await sync({ connectionId: id });
+      assert.equal((await listLinks(USER, primaryId)).length, 2);
+      assert.equal((await listLinks(USER, id)).length, 1);
+      const pending = await request(googleCalendarComplete, authorize('personal'));
+      const confirmed = await request(googleCalendarComplete, { handoff: pending.data.handoff, recovery: 'recover' });
+      assert.equal(confirmed.data.connectionId, primaryId);
+      assert.equal((await sync({ connectionId: primaryId })).imported, 0);
+      assert.deepEqual((await tasks()).map(task => task.title).sort(), ['Done', 'Unrelated event']);
+      assert.equal(await db.get("SELECT 1 FROM google_calendar_history WHERE account_key = 'unidentified'"), undefined);
     });
 
     it('imports identical IDs independently and never copies an existing export between accounts', async () => {
@@ -2766,6 +2882,26 @@ describe('Google Calendar sync', () => {
       assert.equal((await sync()).status, 'failed');
       await enableExport();
       assert.equal(calendar.writes().length, 1);
+    });
+
+    it('rechecks an opt-out after reserving the link and releases only the unsent reservation', async () => {
+      await addTask('late-opt-out', 'Private', '2026-12-16', '09:00');
+      const db = getDatabase();
+      // Simulate an edit committed between the snapshot and the Google call.
+      await db.exec(`CREATE TRIGGER opt_out_on_reservation AFTER INSERT ON google_calendar_links
+        WHEN NEW.task_id = 'late-opt-out' BEGIN
+          UPDATE tasks SET calendar_export = FALSE WHERE id = NEW.task_id;
+        END`);
+      try {
+        assert.equal((await sync({ scope: 'export' })).exported, 0);
+        assert.deepEqual(calendar.writes(), []);
+        assert.deepEqual(await listLinks(USER), []);
+        assert.equal((await db.get("SELECT calendar_export FROM tasks WHERE id = 'late-opt-out'")).calendar_export, 0);
+      } finally {
+        await db.exec('DROP TRIGGER opt_out_on_reservation');
+      }
+      await db.run("UPDATE tasks SET calendar_export = TRUE WHERE id = 'late-opt-out'");
+      assert.equal((await sync({ scope: 'export' })).exported, 1);
     });
 
     it('writes an event for each open task with a day and a time, once', async () => {

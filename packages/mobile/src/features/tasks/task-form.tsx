@@ -1,10 +1,10 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { errorMessage } from '@/api/client';
-import { categoriesApi } from '@/api/endpoints';
+import { categoriesApi, googleCalendarApi } from '@/api/endpoints';
 import { useAuth } from '@/auth/auth-provider';
 import { useFormat } from '@/i18n';
 import { addDays, nextMonday, parseDateKey, timeToDate, toDateKey, toTimeString } from '@/lib/dates';
@@ -47,6 +47,14 @@ export function TaskForm({ draft, onChange, autoFocusTitle = false, initialField
   const { locale, formatTime } = useFormat();
   const { user } = useAuth();
   const categories = useCategoryNames();
+  const hasSchedule = Boolean(draft.dueDate && draft.time);
+  const calendar = useQuery({
+    queryKey: ['calendarTaskPreference', user?.id],
+    queryFn: googleCalendarApi.status,
+    enabled: hasSchedule && draft.calendarExport !== null && Boolean(user),
+    retry: false,
+    staleTime: 0,
+  });
   const queryClient = useQueryClient();
   const toast = useToast();
   const [open, setOpen] = useState<Field | null>(initialField ?? null);
@@ -176,13 +184,20 @@ export function TaskForm({ draft, onChange, autoFocusTitle = false, initialField
           </>
         ) : null}
 
-        {draft.dueDate && draft.time && draft.calendarExport !== null ? (
-          <ListRow
-            label={t('tasks:form.calendarExport')}
-            icon={<CalendarBlankIcon size={18} color={iconColor} />}
-            switchValue={draft.calendarExport}
-            onSwitchChange={(calendarExport) => set({ calendarExport })}
-          />
+        {hasSchedule && draft.calendarExport !== null && !calendar.isPending && calendar.data?.configured !== false ? (
+          <>
+            <ListRow
+              label={t('tasks:form.calendarExport')}
+              icon={<CalendarBlankIcon size={18} color={iconColor} />}
+              switchValue={draft.calendarExport}
+              onSwitchChange={(calendarExport) => set({ calendarExport })}
+            />
+            {calendar.isError || !calendar.data?.taskExportActive ? (
+              <Expanded>
+                <Text variant="body-sm" color="contentSecondary">{t('tasks:form.calendarExportHint')}</Text>
+              </Expanded>
+            ) : null}
+          </>
         ) : null}
 
         <ListRow

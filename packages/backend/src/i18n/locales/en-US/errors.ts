@@ -262,6 +262,7 @@ const errors = {
     accountMismatch: 'This Google Calendar connection was started from a different account.',
     completeFailed: "We couldn't finish connecting Google Calendar.",
     disconnectFailed: "We couldn't disconnect Google Calendar.",
+    recoveryRequired: 'Confirm whether this is the Google account you used before.',
     connectionChanged: 'Check the selected Google Calendar account and try again.',
     syncPending: "Sync is continuing in the background.",
     notConnected: "Google Calendar isn't connected.",

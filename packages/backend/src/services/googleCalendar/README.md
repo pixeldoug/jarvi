@@ -22,7 +22,13 @@ escolha anterior e habilita a importação da nova conta.
 ## Clientes e sincronização
 
 `GET /api/google-calendar/status` retorna `accounts` e os campos antigos de
-resumo. Envie `connectionId` e `connectedAt` da conta selecionada ao ajustar
+resumo. `configured` indica se o servidor oferece a integração e
+`taskExportActive` indica se há uma conta com exportação habilitada e sem
+pedido de reconexão. O controle da tarefa reflete a preferência individual.
+Oculte-o se o servidor não oferecer a integração. Se o envio estiver pausado,
+explique quando a preferência terá efeito.
+
+Envie `connectionId` e `connectedAt` da conta selecionada ao ajustar
 preferências, reconectar, sincronizar manualmente ou desconectar. Se a escolha
 for ambígua ou estiver desatualizada, o cliente deve atualizar o status após um
 `409 GOOGLE_CALENDAR_CONNECTION_CHANGED`. A sincronização automática com
@@ -41,6 +47,25 @@ conexão antiga e os vínculos para `legacy` dentro de cada usuário, mantendo o
 tokens cifrados, as opções e o progresso da fila. A chave de criptografia
 existente deve ser preservada. Uma falha durante a cópia ou a criação dos
 índices reverte a transação. Conflitos de unicidade exigem revisão dos dados.
+
+### Recuperação sem identidade anterior
+
+Uma conexão antiga sem e-mail ou um histórico sem conexão não identifica a
+conta original. A migração reserva os vínculos desconectados com a chave
+`unidentified` por usuário. Se uma autorização do Google não corresponder
+a nenhuma conta conhecida, `POST /api/google-calendar/complete` responde
+`409 GOOGLE_CALENDAR_RECOVERY_REQUIRED` nesses casos. Nenhuma autorização
+nova é gravada antes da escolha.
+
+Mostre o endereço verificado ao usuário. Só após confirmação explícita,
+repita `/complete` com o novo `handoff` em memória e `recovery` igual a
+`recover` para reutilizar os vínculos. A opção `separate` cria uma conexão
+independente e mantém o histórico reservado. Essa opção só existe ao adicionar
+uma conta. Uma reconexão direcionada exige a conta original. Cancelar descarta
+a autorização pendente. O prazo original não é prorrogado e uma alteração de
+conexão invalida a decisão anterior.
+
+### Implantação
 
 Em uma futura implantação, faça backup e interrompa os processos antigos da API
 e da sincronização antes da migração. Eles consultam as tabelas usando apenas

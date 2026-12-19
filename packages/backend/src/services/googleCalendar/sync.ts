@@ -87,6 +87,7 @@ import {
   withCalendarWriteLock,
   type CalendarLink,
   type CalendarConnection,
+  type SyncTaskRow,
 } from './store';
 
 // ---------------------------------------------------------------------------
@@ -485,11 +486,18 @@ async function exportTasks(
     [link.id, userId, connection.id, link.fingerprint ?? '', link.removed_at ?? ''],
   );
   // A queued snapshot may predate a task opt-out or an edit on another replica.
-  const stillEligible = async (taskId: string) => Boolean(await calendarDb.one(
-    `SELECT 1 FROM tasks WHERE id = $1 AND user_id = $2 AND calendar_export = TRUE
+  const stillEligible = async (taskId: string, beforeInsert?: string) => {
+    const row = await calendarDb.one<SyncTaskRow>(
+      `SELECT id, title, due_date, time, completed, source FROM tasks
+       WHERE id = $1 AND user_id = $2 AND calendar_export = TRUE
        AND due_date IS NOT NULL AND time IS NOT NULL AND time <> ''
        AND COALESCE(source, '') <> 'google_calendar'`, [taskId, userId],
-  ));
+    );
+    if (!row || !beforeInsert) return Boolean(row);
+    const current = toExportableTask(row);
+    return !row.completed && current && current.dueDate >= today &&
+      exportFingerprint(current, timezone) === beforeInsert;
+  };
 
   let writes = 0;
   let failures = 0;
@@ -532,6 +540,13 @@ async function exportTasks(
         let outcome;
         try {
           await checkRequest();
+          // Reserving the link can wait on another account's import. Recheck
+          // after that wait, immediately before disclosing anything to Google.
+          if (!await stillEligible(task.id, fingerprint)) {
+            // An older reservation may represent a successful remote write.
+            if (!link) await deleteLink(userId, linkId);
+            return;
+          }
           outcome = await api.insertEvent({ ...body, id: eventId });
         } catch (error) {
           // An explicit rejection of the first insert never created an event.

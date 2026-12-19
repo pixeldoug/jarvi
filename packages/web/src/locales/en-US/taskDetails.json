@@ -24,7 +24,8 @@
       "remove": "Remove category"
     }
   },
-  "calendarExport": "Allow sending to Google Calendar",
+  "calendarExportHint": "This preference applies when “Tasks on your calendar” is on for a connected account.",
+  "calendarExport": "Sync with Google Calendar",
   "checkbox": {
     "markComplete": "Mark as done",
     "markIncomplete": "Mark as not done",

@@ -294,6 +294,19 @@ const accountKey = (userId: string, subject: string | null, email: string | null
 
 export class CalendarConnectionChanged extends Error {}
 
+// Only a signed-in user can decide which verified Google identity owns an
+// unidentified legacy connection. A version is valid for one state only.
+export class CalendarRecoveryRequired extends Error {
+  constructor(readonly version: string) {
+    super('Calendar recovery requires confirmation');
+  }
+}
+
+interface CalendarRecovery {
+  version: string;
+  choice: 'recover' | 'separate';
+}
+
 /** Reauthorize the same Google identity or append a new primary calendar. */
 export async function saveConnection(
   userId: string,
@@ -302,20 +315,44 @@ export async function saveConnection(
   capture?: (connectedAt: string, id: string) => Promise<void>,
   subject: string | null = null,
   target?: { id: string; connectedAt: string },
+  recovery?: CalendarRecovery,
 ): Promise<string> {
   return calendarTransaction(userId, async () => {
     const accounts = await listConnections(userId);
     const normalized = email?.trim().toLowerCase();
-    const previous = accounts.find(c => subject && c.subject === subject)
+    let previous = accounts.find(c => subject && c.subject === subject)
       ?? accounts.find(c => !c.subject && normalized && c.email?.trim().toLowerCase() === normalized);
+    type History = { connection_id: string; connected_at: string };
+    let history = !previous && normalized ? await one<History>(
+      `SELECT connection_id, connected_at FROM google_calendar_history WHERE user_id = $1 AND account_key IN ($2, $3)`,
+      [userId, accountKey(userId, subject, email), accountKey(userId, null, email)],
+    ) : null;
+    if (previous || history) {
+      // A known identity must never be repurposed for a different connection.
+      if (recovery) throw new CalendarConnectionChanged();
+    } else {
+      const legacy = accounts.find(c => c.id === 'legacy' && !c.subject && !c.email?.trim());
+      if (target && (!legacy || target.id !== legacy.id || target.connectedAt !== legacy.connectedAt)) {
+        throw new CalendarConnectionChanged();
+      }
+      const detached = legacy ? null : await one<History>(
+        `SELECT connection_id, connected_at FROM google_calendar_history
+         WHERE user_id = $1 AND account_key = 'unidentified' AND connection_id = 'legacy'`, [userId],
+      );
+      const version = legacy ? 'active:' + legacy.connectedAt : detached ? 'detached:' + detached.connected_at : null;
+      if (version && !recovery) throw new CalendarRecoveryRequired(version);
+      if (recovery) {
+        if (!subject || !normalized || version !== recovery.version) throw new CalendarConnectionChanged();
+        if (recovery.choice === 'recover') {
+          previous = legacy;
+          history = detached;
+        }
+      }
+    }
     if (target && (previous?.id !== target.id || previous.connectedAt !== target.connectedAt)) {
       throw new CalendarConnectionChanged();
     }
     if (previous) await capture?.(previous.connectedAt, previous.id);
-    const history = !previous && normalized ? await one<{ connection_id: string; connected_at: string }>(
-      `SELECT connection_id, connected_at FROM google_calendar_history WHERE user_id = $1 AND account_key IN ($2, $3)`,
-      [userId, accountKey(userId, subject, email), accountKey(userId, null, email)],
-    ) : null;
     const id = previous?.id ?? history?.connection_id ?? randomUUID();
     if (!previous && accounts.some(c => c.id === id)) throw new CalendarConnectionChanged();
     const context = tokenContext(userId, id);
@@ -477,11 +514,14 @@ export async function deleteConnection(
     await clearImportState(userId, current.id);
     const removed = await removeOpenImportedTasksKeepingHistory(userId, current.id);
     // Never hand an existing export to a different account, even after disconnect.
-    if (current.email || current.subject) {
+    const key = current.email?.trim() || current.subject
+      ? accountKey(userId, current.subject, current.email)
+      : current.id === 'legacy' ? 'unidentified' : null;
+    if (key) {
       await exec(`INSERT INTO google_calendar_history (user_id, account_key, connection_id, connected_at)
         VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, account_key) DO UPDATE SET
           connection_id = excluded.connection_id, connected_at = excluded.connected_at`,
-        [userId, accountKey(userId, current.subject, current.email), current.id, current.connectedAt]);
+        [userId, key, current.id, current.connectedAt]);
     }
     await exec('DELETE FROM google_calendar_quota WHERE user_id = $1 AND connection_id = $2', [userId, current.id]);
     await exec('DELETE FROM google_calendar_connections WHERE user_id = $1 AND connection_id = $2', [userId, current.id]);

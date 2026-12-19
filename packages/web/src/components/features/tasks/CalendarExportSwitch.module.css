@@ -10,3 +10,10 @@
   color: var(--semantic-content-secondary);
   cursor: pointer;
 }
+
+.hint {
+  display: block;
+  margin-top: var(--sizes-1);
+  font-size: var(--typography-body-sm-font-size);
+  line-height: var(--typography-body-sm-line-height);
+}

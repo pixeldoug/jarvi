@@ -28,7 +28,13 @@ import styles from './AppConnectPages.module.css';
 // moved it out of the URL before analytics loaded). Redeem it with this user's
 // token; the backend rejects one issued to a different account. Shared
 // promise: StrictMode runs effects twice.
-let calendarConfirmation: Promise<void> | null = null;
+interface RecoveryPrompt {
+  handoff: string;
+  email: string;
+  canConnectSeparately: boolean;
+}
+
+let calendarConfirmation: Promise<RecoveryPrompt | undefined> | null = null;
 /**
  * The backend's own sentence for a refused /complete. Kept here, not in the
  * URL: what the page shows must not be something a crafted link can write.
@@ -36,9 +42,9 @@ let calendarConfirmation: Promise<void> | null = null;
 let calendarConfirmationError: string | null = null;
 let connectedAccountId: string | undefined;
 
-const completeCalendarConnectFromUrl = (token: string): Promise<void> => {
+const completeCalendarConnectFromUrl = (token: string): Promise<RecoveryPrompt | undefined> => {
   const params = new URLSearchParams(window.location.search);
-  if (params.get('gcal') !== 'confirm') return calendarConfirmation ?? Promise.resolve();
+  if (params.get('gcal') !== 'confirm') return calendarConfirmation ?? Promise.resolve(undefined);
 
   const url = new URL(window.location.href);
   url.searchParams.delete('gcal');
@@ -54,6 +60,10 @@ const completeCalendarConnectFromUrl = (token: string): Promise<void> => {
         body: JSON.stringify({ handoff }),
       });
       const data = await parseApiPayload(res);
+      if (res.status === 409 && data.code === 'GOOGLE_CALENDAR_RECOVERY_REQUIRED' &&
+          typeof data.handoff === 'string' && typeof data.email === 'string') {
+        return { handoff: data.handoff, email: data.email, canConnectSeparately: data.canConnectSeparately === true };
+      }
       if (res.ok && typeof data.connectionId === 'string') connectedAccountId = data.connectionId;
       url.searchParams.set('gcal', res.ok ? 'connected' : 'error');
       if (!res.ok) {
@@ -138,6 +148,7 @@ export function GoogleCalendarConnectPage() {
   const [accounts, setAccounts] = useState<CalendarStatus[]>([]);
   const [selectedId, setSelectedId] = useState<string>();
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [recovery, setRecovery] = useState<RecoveryPrompt>();
   const status = accounts.find(account => account.id === selectedId) ?? accounts[0] ?? INITIAL_STATUS;
   const target = { connectionId: status.id, connectedAt: status.connectedAt };
   const [statusRevision, setStatusRevision] = useState(0);
@@ -173,7 +184,13 @@ export function GoogleCalendarConnectPage() {
     const checkStatus = async () => {
       setStatusLoading(true);
       try {
-        await completeCalendarConnectFromUrl(token);
+        const prompt = await completeCalendarConnectFromUrl(token);
+        if (cancelled) return;
+        calendarConfirmation = null;
+        if (prompt) {
+          setRecovery(prompt);
+          return;
+        }
 
         const res = await fetch(`${API_URL}/api/google-calendar/status`, {
           headers: { Authorization: `Bearer ${token}` },
@@ -185,6 +202,7 @@ export function GoogleCalendarConnectPage() {
           ? data.accounts.map(account => readStatus({ ...data, ...account, connected: true }))
           : [readStatus(data)];
         setAccounts(all);
+        void queryClient.invalidateQueries({ queryKey: ['calendarTaskPreference'] });
         if (connectedAccountId) {
           setSelectedId(connectedAccountId);
           connectedAccountId = undefined;
@@ -220,7 +238,32 @@ export function GoogleCalendarConnectPage() {
     };
     // `t` is read when a message is set, not a reason to re-check the status.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, statusRevision]);
+  }, [token, statusRevision, queryClient]);
+
+  const resolveRecovery = async (choice?: 'recover' | 'separate') => {
+    if (!recovery || connectLoading) return;
+    clearFeedback();
+    setConnectLoading(true);
+    try {
+      if (!choice) return;
+      const res = await fetch(`${API_URL}/api/google-calendar/complete`, {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ handoff: recovery.handoff, recovery: choice }),
+      });
+      const data = await parseApiPayload(res);
+      if (!res.ok) throw new Error(String(data.error || t('googleCalendar.errors.connect')));
+      if (typeof data.connectionId === 'string') setSelectedId(data.connectionId);
+      setSuccessMsg(t('googleCalendar.success.connected'));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('googleCalendar.errors.connect'));
+    } finally {
+      setRecovery(undefined);
+      setConnectLoading(false);
+      setStatusLoading(true);
+      setStatusRevision(value => value + 1);
+    }
+  };
 
   const handleConnect = async (reconnect = false) => {
     clearFeedback();
@@ -230,6 +273,9 @@ export function GoogleCalendarConnectPage() {
         ? '?' + new URLSearchParams({ connectionId: status.id, connectedAt: status.connectedAt }) : '';
       const res = await fetch(`${API_URL}/api/google-calendar/connect${params}`, { headers: authHeaders });
       const data = await parseApiPayload(res);
+      if (res.status === 409 && data.code === 'GOOGLE_CALENDAR_CONNECTION_CHANGED') {
+        setStatusRevision(value => value + 1);
+      }
       if (!res.ok) throw new Error(String(data.error || t('googleCalendar.errors.connect')));
       const url = typeof data.url === 'string' ? data.url : '';
       if (url) window.location.href = url;
@@ -333,6 +379,7 @@ export function GoogleCalendarConnectPage() {
       const data = await parseApiPayload(res);
       if (res.status === 409) setStatusRevision(revision => revision + 1);
       if (!res.ok) throw new Error(String(data.error || t('googleCalendar.errors.settings')));
+      void queryClient.invalidateQueries({ queryKey: ['calendarTaskPreference'] });
       setAccounts(previous => previous.map(account => {
         if (account.id === status.id) return { ...account, [setting]: value };
         if (setting === 'exportTasks' && value) return { ...account, exportTasks: false };
@@ -349,6 +396,28 @@ export function GoogleCalendarConnectPage() {
   const busy = disconnectLoading || syncLoading || connectLoading || savingSetting !== null;
   const connected = status.connected && !status.needsReconnect;
   const waitTime = syncWait && formatNumber(syncWait.seconds, { style: 'unit', unit: 'second', unitDisplay: 'long' });
+
+  if (recovery) {
+    return (
+      <div className={styles.subPageWrapper}>
+        <h1 className={styles.subPageAppName}>{t('googleCalendar.recoveryTitle')}</h1>
+        <p className={styles.note}>{t('googleCalendar.recoveryHint', { email: recovery.email })}</p>
+        <div className={styles.actionsRow}>
+          <Button variant="primary" disabled={busy} onClick={() => void resolveRecovery('recover')}>
+            {t('googleCalendar.recover')}
+          </Button>
+          {recovery.canConnectSeparately && (
+            <Button variant="secondary" disabled={busy} onClick={() => void resolveRecovery('separate')}>
+              {t('googleCalendar.connectSeparately')}
+            </Button>
+          )}
+          <Button variant="secondary" disabled={busy} onClick={() => void resolveRecovery()}>
+            {t('common:actions.cancel')}
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={styles.subPageWrapper}>

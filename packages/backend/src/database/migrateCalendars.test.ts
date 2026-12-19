@@ -60,6 +60,9 @@ it('atomically upgrades legacy calendar data, including partial imports and disc
       sync_token: 'cursor', revision: 7, full_run: 0, continuation: 'page', token_hash: 'hash', quota_attempts: 3,
     });
     assert.equal((await db.get("SELECT removed_at FROM google_calendar_links WHERE user_id='bia'")).removed_at, 'removed');
+    assert.deepEqual(await db.all('SELECT * FROM google_calendar_history'), [
+      { user_id: 'bia', account_key: 'unidentified', connected_at: 'now', connection_id: 'legacy' },
+    ]);
     assert.equal((await db.get("SELECT fingerprint FROM google_calendar_links WHERE user_id='ana'")).fingerprint, 'sent');
     assert.equal((await db.get('SELECT calendar_export FROM tasks')).calendar_export, 1);
   } finally {

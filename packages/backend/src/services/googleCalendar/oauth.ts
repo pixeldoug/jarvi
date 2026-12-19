@@ -166,6 +166,8 @@ export const verifyCalendarState = (state: unknown) => readCalendarState(state)?
 export const CALENDAR_HANDOFF_TTL_MS = 5 * 60 * 1000;
 
 export interface CalendarHandoff extends CalendarState {
+  /** Set only after the first authenticated attempt encounters legacy history. */
+  recoveryVersion?: string;
   sub?: string;
   at: string;
   rt: string;
@@ -198,6 +200,7 @@ export const openCalendarHandoff = (sealed: unknown): CalendarHandoff | null => 
       uid: handoff.uid,
       ...(handoff.sub ? { sub: handoff.sub } : {}),
       ...(handoff.target ? { target: handoff.target } : {}),
+      ...(handoff.recoveryVersion ? { recoveryVersion: handoff.recoveryVersion } : {}),
       at: handoff.at,
       rt: handoff.rt,
       em: typeof handoff.em === 'string' ? handoff.em : null,

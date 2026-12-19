@@ -24,6 +24,7 @@ import {
 import {
   deleteConnection,
   CalendarConnectionChanged,
+  CalendarRecoveryRequired,
   type CalendarConnection,
   listConnections,
   calendarDb,
@@ -150,6 +151,7 @@ export const googleCalendarStatus = async (req: Request, res: Response): Promise
     res.json({
       configured,
       connected: accounts.length > 0,
+      taskExportActive: configured && accounts.some(account => account.exportTasks && !account.needsReconnect),
       accounts,
       email: connection?.email ?? null,
       importEvents: connection?.importEvents ?? true,
@@ -273,10 +275,30 @@ export const googleCalendarComplete = async (req: Request, res: Response): Promi
 
     const userId = req.user.id;
     const retirement = channelRetirement(userId);
-    const connectionId = await serializeCalendarChange(userId, () =>
-      saveConnection(userId, { accessToken: handoff.at, refreshToken: handoff.rt }, handoff.em,
-        retirement.capture, handoff.sub, handoff.target),
-    );
+    const choice = req.body?.recovery;
+    const recovery = handoff.recoveryVersion && (choice === 'recover' || choice === 'separate')
+      ? { version: handoff.recoveryVersion, choice } : undefined;
+    if (Boolean(handoff.recoveryVersion) !== Boolean(recovery) || (choice !== undefined && !recovery)) {
+      return changed(req, res);
+    }
+    let connectionId: string;
+    try {
+      connectionId = await serializeCalendarChange(userId, () =>
+        saveConnection(userId, { accessToken: handoff.at, refreshToken: handoff.rt }, handoff.em,
+          retirement.capture, handoff.sub, handoff.target, recovery),
+      );
+    } catch (error) {
+      if (!(error instanceof CalendarRecoveryRequired)) throw error;
+      // No tokens are saved and no sync starts before confirmation. Bind the
+      // decision to this identity, Jarvi user, snapshot and original expiry.
+      res.setHeader('Cache-Control', 'no-store');
+      return sendError(res, req, 409, 'GOOGLE_CALENDAR_RECOVERY_REQUIRED', 'errors.googleCalendar.recoveryRequired',
+        undefined, {
+          email: handoff.em,
+          canConnectSeparately: !handoff.target,
+          handoff: sealCalendarHandoff({ ...handoff, recoveryVersion: error.version }),
+        });
+    }
     void retirement.stopAfterCommit();
     // First sync in the background: the response doesn't wait for Google.
     void syncUserCalendar(userId, { connectionId });

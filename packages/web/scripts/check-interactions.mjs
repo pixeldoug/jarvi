@@ -104,7 +104,7 @@ async function checkCalendar(page, visit) {
     { id: 'home', email: 'home@example.test', connectedAt: 'v2', importEvents: true, exportTasks: false },
   ];
   await page.route('**/api/google-calendar/status', route =>
-    route.fulfill({ json: { configured: true, connected: true, accounts } }));
+    route.fulfill({ json: { configured: true, connected: true, taskExportActive: true, accounts } }));
   await visit('/apps?app=google-calendar');
   const selector = page.getByRole('combobox', { name: 'Conta do Google' });
   await page.getByRole('button', { name: 'Conectar outra conta' }).waitFor();
@@ -128,9 +128,47 @@ async function checkCalendar(page, visit) {
   assert.deepEqual((await remove).postDataJSON(), { connectionId: 'home', connectedAt: 'v2' });
   await selector.waitFor();
 
+  // A second tab refreshed the grant during an attempted reconnect.
+  let version = 'stale';
+  await page.route('**/api/google-calendar/status', route => route.fulfill({ json: {
+    configured: true, connected: true, accounts: [{ ...accounts[0], connectedAt: version,
+      needsReconnect: version === 'stale' }],
+  } }));
+  await page.route('**/api/google-calendar/connect?*', route => {
+    assert.equal(new URL(route.request().url()).searchParams.get('connectedAt'), 'stale');
+    version = 'fresh';
+    return route.fulfill({ status: 409, json: { code: 'GOOGLE_CALENDAR_CONNECTION_CHANGED' } });
+  });
+  await visit('/apps?app=google-calendar');
+  await page.getByRole('button', { name: 'Conectar de novo' }).click();
+  await sync.waitFor();
+  assert.equal(version, 'fresh');
+
+  // An identity-less history requires a decision before a sync can start.
+  const attempts = [];
+  await page.route('**/api/google-calendar/complete', route => {
+    const body = route.request().postDataJSON();
+    attempts.push(body);
+    return body.recovery
+      ? route.fulfill({ json: { success: true, connectionId: 'work' } })
+      : route.fulfill({ status: 409, json: { code: 'GOOGLE_CALENDAR_RECOVERY_REQUIRED',
+          email: accounts[0].email, handoff: 'sealed-decision', canConnectSeparately: true } });
+  });
+  await visit('/apps?app=google-calendar&gcal=confirm&handoff=first');
+  await page.getByText(/Só recupere o histórico se work@example.test/).waitFor();
+  assert.equal(attempts.length, 1);
+  assert.ok(!page.url().includes('handoff'));
+  await page.getByRole('button', { name: 'Sim, recuperar histórico' }).click();
+  await sync.waitFor();
+  assert.deepEqual(attempts, [{ handoff: 'first' }, { handoff: 'sealed-decision', recovery: 'recover' }]);
+
   await page.unroute('**/api/tasks');
+  let configured = true;
+  let taskExportActive = true;
+  await page.route('**/api/google-calendar/status', route =>
+    route.fulfill({ json: { configured, connected: taskExportActive, taskExportActive } }));
   await visit('/tasks');
-  const toggle = page.getByRole('switch', { name: 'Permitir envio ao Google Calendar' });
+  const toggle = page.getByRole('switch', { name: 'Sincronizar com Google Calendar', exact: true });
   const bar = page.locator('[data-control-bar]');
   await bar.locator('button[aria-pressed=false]').click();
   const title = bar.locator('input[type=text]');
@@ -142,6 +180,7 @@ async function checkCalendar(page, visit) {
   await page.mouse.click(5, 5);
   assert.equal(await toggle.isChecked(), true);
   await toggle.press('Space');
+  assert.equal(await toggle.isChecked(), false);
   const created = page.waitForRequest(req => req.url().endsWith('/api/tasks') && req.method() === 'POST');
   await page.route('**/api/tasks', route => route.fulfill({ json: route.request().method() === 'POST'
     ? { ...task, id: 'created', calendar_export: false } : tasks }));
@@ -156,6 +195,20 @@ async function checkCalendar(page, visit) {
   await toggle.press('Space');
   assert.deepEqual((await edited).postDataJSON(), { calendar_export: false });
   await page.unroute('**/api/tasks');
+
+  taskExportActive = false;
+  await visit('/tasks');
+  await page.getByText(tasks[1].title, { exact: true }).first().click();
+  await page.getByText(/Esta preferência vale quando/).waitFor();
+  assert.equal(await toggle.isChecked(), true);
+
+  configured = false;
+  await visit('/tasks');
+  const unavailable = page.waitForResponse('**/api/google-calendar/status');
+  await page.getByText(tasks[1].title, { exact: true }).first().click();
+  assert.equal((await (await unavailable).json()).configured, false);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await toggle.count(), 0);
 }
 
 async function confirmComposition(field) {

@@ -83,6 +83,12 @@ describe('createInput', () => {
     });
   });
 
+  it('enables automatic Calendar events by default for new timed tasks', () => {
+    const draft = emptyDraft({ title: 'Dentista', dueDate: '2026-10-30', time: '09:00' });
+    expect(draft.calendarExport).toBe(true);
+    expect(createInput(draft)).not.toHaveProperty('calendar_export');
+  });
+
   it('drops a time without a date', () => {
     expect(createInput(emptyDraft({ title: 'x', time: '10:00' }))).toEqual({ title: 'x' });
   });

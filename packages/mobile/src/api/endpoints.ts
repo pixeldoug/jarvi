@@ -105,6 +105,10 @@ export interface OnboardingCompleteResponse {
   firstName?: string;
 }
 
+export const googleCalendarApi = {
+  status: () => api.get<{ configured: boolean; taskExportActive: boolean }>('/api/google-calendar/status'),
+};
+
 export const tasksApi = {
   list: () => api.get<Task[]>('/api/tasks'),
   create: (input: CreateTaskInput) => api.post<Task>('/api/tasks', { important: false, ...input }),

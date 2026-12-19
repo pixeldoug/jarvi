@@ -154,6 +154,18 @@ export async function migrateCalendars(database: Pool | Database, postgres: bool
                   SELECT ${fields}, 'legacy' FROM ${table}_single`);
     }
     for (const table of [...old.keys()].reverse()) await exec(`DROP TABLE ${table}_single`);
+    // Old disconnects kept completed/deleted imports, but no Google identity.
+    // Reserve that history for an explicit recovery instead of handing it to
+    // the next account. Also cover databases already on the composite keys.
+    await exec(`INSERT INTO google_calendar_history (user_id, account_key, connected_at, connection_id)
+      SELECT l.user_id, 'unidentified', MAX(l.updated_at), 'legacy'
+      FROM google_calendar_links l
+      WHERE l.connection_id = 'legacy'
+        AND NOT EXISTS (SELECT 1 FROM google_calendar_connections c
+          WHERE c.user_id = l.user_id AND c.connection_id = 'legacy')
+        AND NOT EXISTS (SELECT 1 FROM google_calendar_history h
+          WHERE h.user_id = l.user_id AND h.connection_id = 'legacy')
+      GROUP BY l.user_id`);
     for (const query of indexes) await exec(query);
     await exec('COMMIT');
   } catch (error) {
