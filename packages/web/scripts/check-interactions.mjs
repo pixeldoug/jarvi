@@ -201,15 +201,32 @@ async function checkCalendar(page, visit) {
   await page.getByText(/Esta preferência vale quando/).waitFor();
   assert.equal(await toggle.isChecked(), true);
 
-  for (const status of [200, 404, 503]) {
-    const json = status === 200 ? { configured: false } : { error: 'Calendar unavailable' };
+  // Undo must use the original identity even when the active account changed.
+  const restored = { ...tasks[1], calendar_export: true };
+  await page.route('**/api/tasks/1?undo=1', route => route.fulfill({ json: { receipt: 'single-use' } }));
+  await page.route('**/api/tasks/1/restore', route => route.fulfill({ json: restored }));
+  const removed = page.waitForRequest('**/api/tasks/1?undo=1');
+  await page.getByRole('button', { name: 'Excluir tarefa', exact: true }).first().click();
+  assert.equal((await removed).method(), 'DELETE');
+  const restore = page.waitForRequest('**/api/tasks/1/restore');
+  await page.getByRole('button', { name: 'Desfazer', exact: true }).click();
+  assert.deepEqual((await restore).postDataJSON(), { receipt: 'single-use' });
+  await page.getByText('Tarefa restaurada', { exact: true }).waitFor();
+  assert.equal(await page.getByText(tasks[1].title, { exact: true }).count(), 1);
+
+  for (const [status, json] of [
+    [200, { configured: false }],
+    [200, { configured: true, connected: true }], // A server that ignores calendar_export.
+    [404, { error: 'Calendar unavailable' }],
+    [503, { error: 'Calendar unavailable' }],
+  ]) {
     await page.route('**/api/google-calendar/status', route => route.fulfill({ status, json }));
     await visit('/tasks');
     const unavailable = page.waitForResponse('**/api/google-calendar/status');
     await page.getByText(tasks[1].title, { exact: true }).first().click();
     const response = await unavailable;
     assert.equal(response.status(), status);
-    if (status === 200) assert.equal((await response.json()).configured, false);
+    assert.deepEqual(await response.json(), json);
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     assert.equal(await toggle.count(), 0);
   }

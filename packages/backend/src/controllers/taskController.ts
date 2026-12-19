@@ -13,6 +13,7 @@ import { RecurrenceType } from '../types/recurrence';
 import { recordTaskCreated } from '../services/taskTelemetry';
 import { sendError } from '../i18n/http';
 import { isProUser, proRequiredBody, releaseUsage } from '../services/planService';
+import { deleteWithUndo, restoreDeletedTask } from '../services/taskUndo';
 import { requestCalendarExport } from '../services/googleCalendar/sync';
 
 const VALID_RECURRENCE_TYPES: RecurrenceType[] = [
@@ -415,56 +416,46 @@ export const deleteTask = async (
       return;
     }
 
-    let existingTask;
-
-    if (isPostgreSQL()) {
-      // PostgreSQL
-      const pool = getPool();
-      const client = await pool.connect();
-      try {
-        // Check if task exists and belongs to user
-        const existingResult = await client.query(
-          'SELECT * FROM tasks WHERE id = $1 AND user_id = $2',
-          [id, userId]
-        );
-
-        if (existingResult.rows.length === 0) {
-          sendError(res, req, 404, 'TASK_NOT_FOUND', 'errors.tasks.notFound');
-          return;
-        }
-
-        await client.query('DELETE FROM tasks WHERE id = $1 AND user_id = $2', [
-          id,
-          userId,
-        ]);
-      } finally {
-        client.release();
-      }
-    } else {
-      // SQLite
-      const db = getDatabase();
-
-      // Check if task exists and belongs to user
-      existingTask = await db.get(
-        'SELECT * FROM tasks WHERE id = ? AND user_id = ?',
-        [id, userId]
-      );
-
-      if (!existingTask) {
-        sendError(res, req, 404, 'TASK_NOT_FOUND', 'errors.tasks.notFound');
-        return;
-      }
-
-      await db.run('DELETE FROM tasks WHERE id = ? AND user_id = ?', [id, userId]);
+    // Existing clients still get an empty 204 and do not reserve an undo.
+    const undo = req.query?.undo === '1';
+    const receipt = undo ? await deleteWithUndo(userId, id) : null;
+    const removed = undo ? Boolean(receipt) : isPostgreSQL()
+      ? (await getPool().query('DELETE FROM tasks WHERE id = $1 AND user_id = $2', [id, userId])).rowCount
+      : (await getDatabase().run('DELETE FROM tasks WHERE id = ? AND user_id = ?', [id, userId])).changes;
+    if (!removed) {
+      sendError(res, req, 404, 'TASK_NOT_FOUND', 'errors.tasks.notFound');
+      return;
     }
 
     // Grátis: a task created this month gives its slot back.
     await releaseUsage(['task'], [id]);
     // Google Calendar: the task's event goes with it.
     requestCalendarExport(userId);
-    res.status(204).send();
+    if (receipt) res.setHeader('Cache-Control', 'no-store').status(200).json({ receipt });
+    else res.status(204).send();
   } catch (error) {
     console.error('Error deleting task:', error);
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
+  }
+};
+
+export const restoreTask = async (req: Request, res: Response): Promise<void> => {
+  const userId = req.user?.id;
+  if (!userId) {
+    sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
+    return;
+  }
+  try {
+    const receipt = req.body?.receipt;
+    const task = typeof receipt === 'string' && await restoreDeletedTask(userId, req.params.id, receipt);
+    if (!task) {
+      sendError(res, req, 404, 'TASK_NOT_FOUND', 'errors.tasks.notFound');
+      return;
+    }
+    requestCalendarExport(userId);
+    res.status(201).json(task);
+  } catch (error) {
+    console.error('Error restoring task:', error);
     sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };

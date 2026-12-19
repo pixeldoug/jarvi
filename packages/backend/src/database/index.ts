@@ -198,6 +198,15 @@ const createTables = async (): Promise<void> => {
       updated_at ${timestampType}
     );`,
     
+    `CREATE TABLE IF NOT EXISTS task_undo_receipts (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      task_id TEXT NOT NULL,
+      digest TEXT NOT NULL,
+      expires_at BIGINT NOT NULL,
+      PRIMARY KEY (user_id, task_id)
+    );`,
+    `CREATE INDEX IF NOT EXISTS idx_task_undo_expiry ON task_undo_receipts (expires_at);`,
+
     `CREATE TABLE IF NOT EXISTS notes (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL,

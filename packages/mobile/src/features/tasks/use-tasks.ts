@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 
-import { errorMessage } from '@/api/client';
+import { errorMessage, getSessionToken } from '@/api/client';
 import { categoriesApi, listsApi, tasksApi } from '@/api/endpoints';
 import { compareText, i18n } from '@/i18n';
 import { reminderFromApi, reminderToApi, type ConfiguredReminder } from '@/lib/reminders';
@@ -84,47 +84,50 @@ export function useToggleTask() {
   });
 }
 
-/**
- * Deletes a task; `restore` re-creates it, which is how the web undo works too.
- * Errors are reported here because the screen that started the delete has
- * usually closed by the time the request fails.
- */
+// The task screen can close before DELETE finishes. Offer undo only once
+// the server has confirmed the deletion and returned its one-use receipt.
 export function useDeleteTask() {
   const queryClient = useQueryClient();
   const toast = useToast();
-  const remove = useMutation({
-    mutationFn: (task: Task) => tasksApi.remove(task.id),
-    onMutate: async (task) => {
-      await queryClient.cancelQueries(taskList);
-      setTasks(queryClient, (tasks) => tasks.filter((t) => t.id !== task.id));
-    },
-    onError: (error) => toast({ message: errorMessage(error, i18n.t('tasks:toast.deleteFailed')) }),
-    onSettled: () => queryClient.invalidateQueries(taskList),
-  });
+  const session = getSessionToken();
   const restore = useMutation({
-    mutationFn: (task: Task) =>
-      tasksApi.create({
+    mutationFn: ({ task, receipt }: { task: Task; receipt?: string }) => {
+      if (session !== getSessionToken()) throw new Error(i18n.t('tasks:toast.undoFailed'));
+      if (receipt) return tasksApi.restore(task.id, receipt);
+      // Only old single-account servers omit both the preference and the receipt.
+      if (task.calendar_export !== undefined) throw new Error(i18n.t('tasks:toast.undoFailed'));
+      return tasksApi.create({
         title: task.title,
         description: task.description ?? undefined,
         priority: task.priority ?? undefined,
         category: task.category ?? undefined,
         important: task.important,
         time: task.time ?? undefined,
-        calendar_export: task.source !== 'google_calendar' && Boolean(task.calendar_export ?? true),
         dueDate: task.due_date ?? undefined,
-        // A recurring task comes back recurring (completing it still schedules the next one).
-        ...(task.recurrence_type && task.recurrence_type !== 'none'
-          ? {
-              recurrence_type: task.recurrence_type,
-              recurrence_config: task.recurrence_config ?? undefined,
-              recurrence_until: task.recurrence_until ?? null,
-            }
-          : {}),
-      }),
-    onSuccess: (task) => setTasks(queryClient, (tasks) => [...tasks, task]),
+        recurrence_type: task.recurrence_type ?? undefined,
+        recurrence_config: task.recurrence_config ?? undefined,
+        recurrence_until: task.recurrence_until ?? null,
+      });
+    },
+    onSuccess: (task) => setTasks(queryClient, (tasks) => [...tasks.filter((t) => t.id !== task.id), task]),
     onError: (error) => toast({ message: errorMessage(error, i18n.t('tasks:toast.undoFailed')) }),
+    onSettled: () => queryClient.invalidateQueries(taskList),
   });
-  return { remove, restore };
+  const remove = useMutation({
+    mutationFn: (task: Task) => tasksApi.remove(task.id),
+    onMutate: async (task) => {
+      await queryClient.cancelQueries(taskList);
+      setTasks(queryClient, (tasks) => tasks.filter((t) => t.id !== task.id));
+    },
+    onSuccess: (deleted, task) => toast({
+      message: i18n.t('tasks:detail.deleted'),
+      actionLabel: i18n.t('common:actions.undo'),
+      onAction: () => restore.mutate({ task, receipt: deleted?.receipt }),
+    }),
+    onError: (error) => toast({ message: errorMessage(error, i18n.t('tasks:toast.deleteFailed')) }),
+    onSettled: () => queryClient.invalidateQueries(taskList),
+  });
+  return { remove };
 }
 
 export function useTaskReminders(taskId: string | undefined) {

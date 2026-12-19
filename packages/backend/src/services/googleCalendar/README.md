@@ -25,8 +25,9 @@ escolha anterior e habilita a importação da nova conta.
 resumo. `configured` indica se o servidor oferece a integração e
 `taskExportActive` indica se há uma conta com exportação habilitada e sem
 pedido de reconexão. O controle da tarefa reflete a preferência individual.
-Oculte-o se o servidor não oferecer a integração. Se o envio estiver pausado,
-explique quando a preferência terá efeito.
+Mostre o controle somente quando `configured` for `true` e `taskExportActive`
+for um booleano. Servidores antigos omitem esse campo e ignoram a preferência.
+Se o envio estiver pausado, explique quando a preferência terá efeito.
 
 Envie `connectionId` e `connectedAt` da conta selecionada ao ajustar
 preferências, reconectar, sincronizar manualmente ou desconectar. Se a escolha
@@ -39,6 +40,23 @@ tentativas e eventos. IDs de evento iguais em contas diferentes são independent
 O vínculo de saída é único por tarefa. Uma resposta incerta do Google mantém
 a reserva na conta original até a reconciliação. O identificador do evento
 é determinístico para que uma nova tentativa possa recuperar o vínculo.
+O valor de `fingerprint` fica nulo durante uma inclusão ou exclusão incerta.
+Restaurar um evento cancelado exige que a tarefa continue aberta, com data
+atual ou futura, mesmo horário e a preferência habilitada.
+
+### Desfazer a exclusão de uma tarefa
+
+`DELETE /api/tasks/:id?undo=1` devolve um `receipt` de uso único, válido por
+30 segundos para a mesma tarefa e o mesmo usuário. Guarde-o em memória e
+envie-o no corpo de `POST /api/tasks/:id/restore`. O servidor confere o resumo
+do conteúdo e restaura o ID da tarefa e seu vínculo na mesma transação.
+Se a agenda de origem já apagou o evento, a reserva continua nessa agenda.
+Um erro ao restaurar nunca deve levar a outra tentativa via criação de tarefa.
+
+Sem `undo=1`, a exclusão mantém a resposta `204`. Clientes novos usam a
+recriação antiga apenas se a tarefa não traz `calendar_export` e a exclusão
+não devolve `receipt`. Clientes antigos precisam de atualização para desfazer
+com preservação de identidade.
 
 ## Migração
 

@@ -539,8 +539,8 @@ async function exportTasks(
       const eventId = exportEventId(task.id);
       await guard(async () => {
         if ((link && !await currentLink(link)) || !await stillEligible(task.id)) return;
-        // NULL is an unconfirmed insert. Keep ownership if a timeout or a
-        // crash leaves the outcome uncertain, even if the destination changes.
+        // NULL means the outcome of an insert or delete is uncertain. Reuse
+        // the deterministic ID and original account until Google confirms it.
         const linkId = link ? link.id : await writeExportLink(connection, 'request', () => claimLink({
           connectionId: connection.id, userId, taskId: task.id, eventId, direction: 'export',
           fingerprint: null, eventDate: null,
@@ -575,8 +575,13 @@ async function exportTasks(
             throw new Error('Calendar event ownership not confirmed');
           }
           await checkRequest();
-          if (!await stillEligible(task.id)) return;
-          if (await api.patchEvent(eventId, { ...body, status: 'confirmed' }) === 'gone') {
+          const restoring = event.status === 'cancelled';
+          if (!await stillEligible(task.id, restoring ? fingerprint : undefined)) {
+            // A 409 and a cancelled event confirm this attempt created nothing.
+            if (restoring && !link) await deleteLink(userId, linkId);
+            return;
+          }
+          if (await api.patchEvent(eventId, restoring ? { ...body, status: 'confirmed' } : body) === 'gone') {
             throw new Error('Calendar event could not be restored');
           }
         }
@@ -622,14 +627,21 @@ async function exportTasks(
     await guard(async () => {
       if (!await currentLink(link) || await stillEligible(link.task_id)) return;
       let owned = !link.removed_at;
-      if (owned && link.fingerprint === null) {
-        const event = await api.getEvent(link.event_id);
-        owned = event?.extendedProperties?.private?.[JARVI_TASK_PROPERTY] === link.task_id;
+      if (owned) {
+        if (link.fingerprint === null) {
+          const event = await api.getEvent(link.event_id);
+          owned = event?.status !== 'cancelled' &&
+            event?.extendedProperties?.private?.[JARVI_TASK_PROPERTY] === link.task_id;
+        } else {
+          // A timeout or failed local commit must not leave a successful
+          // fingerprint for an event Google may already have deleted.
+          await writeExportLink(connection, 'request', () =>
+            updateLink(userId, link.id, { fingerprint: null, eventDate: null }));
+        }
         await checkRequest();
-        // An opt-in during Google's ownership lookup keeps both the event and its link.
-        if (!await currentLink(link) || await stillEligible(link.task_id)) return;
+        if (!await currentLink({ ...link, fingerprint: null }) || await stillEligible(link.task_id)) return;
+        if (owned) await api.deleteEvent(link.event_id);
       }
-      if (owned) await api.deleteEvent(link.event_id);
       await writeExportLink(connection, 'commit', () => deleteLink(userId, link.id));
       if (owned) result.exportRemoved++;
     });

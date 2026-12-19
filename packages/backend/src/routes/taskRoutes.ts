@@ -5,6 +5,7 @@ import {
   getTasks,
   updateTask,
   deleteTask,
+  restoreTask,
   toggleTaskCompletion,
   setTasksCompletion,
   setTasksOrder,
@@ -43,6 +44,7 @@ router.patch('/completion', authenticateToken, setTasksCompletion);
 router.patch('/order', authenticateToken, setTasksOrder);
 router.put('/:id', authenticateToken, updateTask);
 router.delete('/:id', authenticateToken, deleteTask);
+router.post('/:id/restore', authenticateToken, enforceQuota('task'), restoreTask);
 router.patch('/:id/toggle', authenticateToken, toggleTaskCompletion);
 
 // What the description said before each AI change, and going back to it

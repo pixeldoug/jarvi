@@ -13,12 +13,12 @@ export function CalendarExportSwitch({ checked, onChange }: {
   const { user } = useAuth();
   const { data, isError } = useQuery({
     queryKey: ['calendarTaskPreference', user?.id],
-    queryFn: () => apiClient.get<{ configured: boolean; taskExportActive: boolean }>('/api/google-calendar/status'),
+    queryFn: () => apiClient.get<{ configured: boolean; taskExportActive?: boolean }>('/api/google-calendar/status'),
     enabled: Boolean(user),
     retry: false,
     staleTime: 0,
   });
-  if (data?.configured !== true) return null;
+  if (data?.configured !== true || typeof data.taskExportActive !== 'boolean') return null;
   return (
     <label className={styles.row}>
       <span>

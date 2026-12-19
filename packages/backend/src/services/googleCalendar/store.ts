@@ -572,7 +572,7 @@ export async function claimLink(link: {
 export async function updateLink(
   userId: string,
   id: string,
-  values: { fingerprint: string; eventDate: string | null },
+  values: { fingerprint: string | null; eventDate: string | null },
 ): Promise<void> {
   await exec(
     'UPDATE google_calendar_links SET fingerprint = $1, event_date = $2, updated_at = $3 WHERE id = $4 AND user_id = $5',

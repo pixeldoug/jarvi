@@ -184,7 +184,8 @@ export function TaskForm({ draft, onChange, autoFocusTitle = false, initialField
           </>
         ) : null}
 
-        {hasSchedule && draft.calendarExport !== null && calendar.data?.configured === true ? (
+        {hasSchedule && draft.calendarExport !== null && calendar.data?.configured === true &&
+        typeof calendar.data.taskExportActive === 'boolean' ? (
           <>
             <ListRow
               label={t('tasks:form.calendarExport')}

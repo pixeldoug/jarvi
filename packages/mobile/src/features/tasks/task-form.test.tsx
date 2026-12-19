@@ -21,7 +21,7 @@ jest.mock('@/ui/icons', () => ({
 
 const label = 'Sincronizar com Google Calendar';
 
-async function showForm(configured: boolean, taskExportActive: boolean, errorStatus?: number) {
+async function showForm(configured: boolean, taskExportActive: boolean | undefined, errorStatus?: number) {
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
   const status = { configured, taskExportActive };
   const key = ['calendarTaskPreference', 'ana'];
@@ -53,6 +53,11 @@ it.each([404, 503])('hides the preference when status fails with %i without cach
 
 it('hides the preference on a server without Calendar', async () => {
   await showForm(false, false);
+  expect(screen.queryByText(label)).toBeNull();
+});
+
+it('hides the preference when a legacy server ignores per-task settings', async () => {
+  await showForm(true, undefined);
   expect(screen.queryByText(label)).toBeNull();
 });
 

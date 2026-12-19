@@ -27,7 +27,6 @@ import { ModalHeader } from '@/ui/modal-header';
 import { EmptyState, ErrorState, LoadingState } from '@/ui/states';
 import { TaskCheckbox } from '@/ui/task-checkbox';
 import { Text } from '@/ui/text';
-import { useToast } from '@/ui/toast';
 import type { Task } from '@/types/models';
 
 /** What the task list's ⋮ menu asked to edit: `?campo=date` (Reagendar) or `?campo=title` (Editar título). */
@@ -81,9 +80,8 @@ function TaskEditor({ task, reminders, focus }: { task: Task; reminders: Configu
   const { t } = useTranslation(['tasks', 'common']);
   const update = useUpdateTask();
   const replaceReminders = useReplaceReminders(task.id);
-  const { remove, restore } = useDeleteTask();
+  const { remove } = useDeleteTask();
   const toggle = useToggleWithFeedback();
-  const toast = useToast();
   const [original] = useState<TaskDraft>(() => draftFromTask(task, reminders));
   const [draft, setDraft] = useState<TaskDraft>(original);
   const [saving, setSaving] = useState(false);
@@ -120,11 +118,6 @@ function TaskEditor({ task, reminders, focus }: { task: Task; reminders: Configu
           // Failures are reported by the mutation itself: this screen is gone by then.
           remove.mutate(task);
           leave();
-          toast({
-            message: t('tasks:detail.deleted'),
-            actionLabel: t('common:actions.undo'),
-            onAction: () => restore.mutate(task),
-          });
         },
       },
     ]);

@@ -106,7 +106,7 @@ export interface OnboardingCompleteResponse {
 }
 
 export const googleCalendarApi = {
-  status: () => api.get<{ configured: boolean; taskExportActive: boolean }>('/api/google-calendar/status'),
+  status: () => api.get<{ configured: boolean; taskExportActive?: boolean }>('/api/google-calendar/status'),
 };
 
 export const tasksApi = {
@@ -114,7 +114,8 @@ export const tasksApi = {
   create: (input: CreateTaskInput) => api.post<Task>('/api/tasks', { important: false, ...input }),
   update: (id: string, input: UpdateTaskInput) => api.put<Task>(`/api/tasks/${id}`, input),
   toggle: (id: string) => api.patch<ToggleTaskResponse>(`/api/tasks/${id}/toggle`),
-  remove: (id: string) => api.delete<unknown>(`/api/tasks/${id}`),
+  remove: (id: string) => api.delete<{ receipt: string } | undefined>(`/api/tasks/${id}?undo=1`),
+  restore: (id: string, receipt: string) => api.post<Task>(`/api/tasks/${id}/restore`, { receipt }),
   reminders: (id: string) => api.get<TaskReminder[]>(`/api/tasks/${id}/reminders`),
   replaceReminders: (id: string, reminders: Record<string, unknown>[]) =>
     api.put<TaskReminder[]>(`/api/tasks/${id}/reminders`, { reminders }),
