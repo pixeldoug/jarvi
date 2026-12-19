@@ -1,12 +1,12 @@
 // Standalone local Jarvi entry point. Never mount these routes in src/index.ts.
-// Launch via scripts/mail-instance.sh. No dotenv, JWT, OAuth or worker bootstrap.
+// Launch via scripts/mail-instance.sh. No dotenv, JWT, external OAuth or worker bootstrap.
 'use strict';
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const { readFileSync } = require('node:fs');
 const { createServer } = require('node:http');
 const { Socket } = require('node:net');
-const { resolve } = require('node:path');
+const { dirname, resolve } = require('node:path');
 
 // macOS adds its locale variable even under env -i.
 const allowed = new Set(['PATH', 'NODE_ENV', 'DATABASE_URL', '__CF_USER_TEXT_ENCODING']);
@@ -24,6 +24,7 @@ const users = [
 const web = resolve(__dirname, '../../web');
 const servers = [];
 let db;
+let simulate;
 let stopping = false;
 
 async function assets() {
@@ -32,6 +33,16 @@ async function assets() {
   const { build } = await import('vite');
   const result = await build({
     root: web, configFile: false, envFile: false, publicDir: false, logLevel: 'error',
+    plugins: [{
+      name: 'in-memory-locale',
+      enforce: 'pre',
+      resolveId(source, importer) {
+        if (importer && source.startsWith('.') &&
+            resolve(dirname(importer), source) === resolve(web, 'src/i18n/instance')) {
+          return resolve(web, 'scripts/mail-instance/locale.ts');
+        }
+      },
+    }],
     resolve: { dedupe: ['react', 'react-dom'], alias: {
       '@jarvi/shared': resolve(web, '../shared/dist/esm/index.js'),
       'posthog-js': resolve(web, 'scripts/mail-instance/analytics-off.ts'),
@@ -47,8 +58,9 @@ async function assets() {
   const js = result.output.find(item => item.type === 'chunk' && item.isEntry);
   const css = result.output.find(item => item.fileName.endsWith('.css'));
   assert.ok(js && css);
+  assert.ok(Object.hasOwn(js.modules, resolve(web, 'scripts/mail-instance/locale.ts')));
   for (const id of Object.keys(js.modules)) {
-    if (/node_modules\/posthog|\/(openaiPixel|metaPixel|src\/main)\.tsx?$/.test(id)) {
+    if (/node_modules\/posthog|\/(openaiPixel|metaPixel|src\/main|src\/i18n\/instance)\.tsx?$/.test(id)) {
       throw new Error('Unexpected application bootstrap or analytics module');
     }
   }
@@ -66,7 +78,7 @@ async function assets() {
   ]);
 }
 
-const readTasks = id => db.all('SELECT id, title, source, due_date FROM tasks WHERE user_id = ?', [id]);
+const readTasks = id => db.all('SELECT id, title, source, due_date FROM tasks WHERE user_id = ? ORDER BY rowid DESC', [id]);
 
 async function prepareDatabase() {
   const { getDatabase, initializeDatabase, isPostgreSQL } = require('../src/database');
@@ -93,8 +105,7 @@ async function prepareDatabase() {
   } finally {
     await db.exec('ROLLBACK TO isolation_check; RELEASE isolation_check');
   }
-  await db.exec('PRAGMA query_only = ON');
-  assert.equal((await db.get('PRAGMA query_only')).query_only, 1);
+  assert.equal((await db.get('PRAGMA query_only')).query_only, 0);
   assert.equal((await db.get('SELECT count(*) AS n FROM tasks')).n, 0);
 }
 
@@ -115,7 +126,7 @@ async function serve(user, files, port) {
     /\/src\/(queues\/|index\.ts$|services\/(posthogService|.*Scheduler)\.ts$)/.test(path)));
   for (const provider of ['gmail', 'outlook']) {
     const current = await status(user.id, provider);
-    assert.ok(!current.configured && !current.aiConfigured && !current.legacy && !current.accounts.length);
+    assert.ok(current.configured && current.aiConfigured && !current.legacy && !current.accounts.length);
   }
   const server = createServer(async (req, res) => {
     const authority = host + ':' + server.address().port;
@@ -132,8 +143,25 @@ async function serve(user, files, port) {
           (site && site !== 'same-origin' && site !== 'none' && !landing)) {
         return reply(403);
       }
-      if (req.method !== 'GET') return reply(405);
       if (req.headers.authorization || req.url.includes('?')) return reply(400);
+      if (req.method === 'POST' && (req.url.startsWith('/api/mail/') || req.url === '/api/instance/reset')) {
+        if (origin !== 'http://' + authority || req.headers['x-jarvi-simulation'] !== '1') return reply(403);
+        if (req.headers['content-type'] !== 'application/json') return reply(415);
+        const chunks = [];
+        let bytes = 0;
+        for await (const chunk of req) {
+          bytes += chunk.length;
+          if (bytes > 8192) return reply(413);
+          chunks.push(chunk);
+        }
+        let input;
+        try { input = JSON.parse(Buffer.concat(chunks).toString()); }
+        catch { return reply(400); }
+        const locale = req.headers['x-jarvi-locale'] === 'en-US' ? 'en-US' : 'pt-BR';
+        const { code, data } = await simulate(user, req.url, input, locale);
+        return reply(code, 'application/json', JSON.stringify(data));
+      }
+      if (req.method !== 'GET') return reply(405);
       const file = files.get(req.url);
       if (file) return reply(200, ...file);
       if (req.url === '/api/auth/profile') {
@@ -143,13 +171,13 @@ async function serve(user, files, port) {
       if (req.url === '/api/instance') {
         const { query_only } = await db.get('PRAGMA query_only');
         const { count } = await db.get('SELECT COUNT(*) AS count FROM users WHERE has_password = 0');
-        return json({ storage: 'memory', readOnly: Boolean(query_only), users: count,
+        return json({ storage: 'memory', simulated: true, readOnly: Boolean(query_only), users: count,
           workers: false, telemetry: false, external: false });
       }
       const match = /^\/api\/mail\/(gmail|outlook)\/status$/.exec(req.url);
       if (!match) return reply(404);
       const state = await status(user.id, match[1]);
-      assert.ok(!state.configured && !state.aiConfigured && !state.legacy && !state.accounts.length);
+      assert.ok(state.configured && state.aiConfigured && !state.legacy);
       return json(state);
     } catch {
       reply(500);
@@ -179,6 +207,7 @@ async function main() {
   const files = await assets();
   require('ts-node/register/transpile-only');
   await prepareDatabase();
+  simulate = require('./mail-simulation.cjs')(db);
   const ephemeral = process.argv[2] === '--ephemeral';
   const urls = [];
   for (const [index, user] of users.entries()) {

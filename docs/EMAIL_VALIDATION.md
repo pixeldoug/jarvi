@@ -2,32 +2,51 @@
 
 **Estado da validação** — Os testes locais passaram com dados fictícios. OAuth de terceiros, caixas de teste hospedadas e inferência externa permanecem pendentes e sem autorização. Esta página complementa [a descrição do fluxo e das restrições](EMAIL_IMPORT.md).
 
-## Instância local sem credenciais
+## Instância local com caixas e IA simuladas
 
-A instância de preparação usa o esquema SQLite e o serviço de status de e-mail da Jarvi. Tem uma tela própria em **Apps**, dois perfis fictícios e uma API somente de leitura. Serve para conferir o estado inicial antes da autorização. A suíte simulada abaixo continua sendo o caminho para exercitar a conexão, a leitura, a IA e a criação de tarefas.
-
-Na raiz da branch `codex/mail-import`, com Node 24, dependências e `packages/shared/dist` já presentes, executar o comando a seguir em primeiro plano.
-
-```sh
-sh packages/backend/scripts/mail-instance.sh
-```
+Cada perfil começa sem vínculos e sem tarefas. Pode conectar uma caixa fictícia de cada provedor, inclusive as duas ao mesmo tempo. O navegador usa português ou inglês conforme o idioma local. Os e-mails de exemplo estão em português.
 
 | Perfil | Acesso local | Identidade fictícia |
 |---|---|---|
 | A | [Abrir Ana](http://127.0.0.1:43170/apps) | `ana@example.test` |
 | B | [Abrir Bruno](http://127.0.0.1:43171/apps) | `bruno@example.test` |
 
-- O terminal mostra o PID e as duas origens quando o processo está pronto. Se uma porta estiver ocupada, a inicialização falha sem encerrar o outro programa. Para obter portas temporárias, acrescentar `--ephemeral` e usar as URLs impressas. Usar **Verificar novamente** para repetir as consultas de estado.
-- Cada porta fixa um perfil no servidor. Não há senha, JWT, sessão real ou troca de usuário por cabeçalho ou parâmetro. Quem tiver acesso ao computador pode abrir ambos os perfis. Esses endereços não constituem autenticação. Usar só dados fictícios e nunca expor em túnel, proxy ou rede pública.
-- O banco nasce em memória com dois usuários. A inicialização testa o filtro por usuário com duas tarefas temporárias, desfaz a inserção e aplica `PRAGMA query_only=ON`. O estado esperado tem zero tarefas, vínculos ou concessões e os dois provedores com `configured: false` e `aiConfigured: false`.
-- O [inicializador](../packages/backend/scripts/mail-instance.sh) limpa o ambiente. O [servidor dedicado](../packages/backend/scripts/mail-instance.cjs) ignora arquivos de ambiente e a configuração Vite padrão, monta a página em memória e atende somente em `127.0.0.1`. Não inicia o backend geral, workers, Redis, agendadores, Calendar, chat, pixels ou PostHog. Bloqueia clientes de rede no processo e restringe o navegador à mesma origem. São controles da aplicação, sem alteração do firewall da máquina.
-- Estão disponíveis apenas GETs para a página e seus arquivos, `/api/auth/profile`, `/api/tasks`, `/api/instance`, `/api/mail/gmail/status` e `/api/mail/outlook/status`. Os métodos de escrita e as rotas de autorização, retorno, leitura de mensagens e IA estão indisponíveis. O serviço não lê nem salva credenciais de provedores.
-- Para encerrar, usar **Ctrl+C** no processo da instância ou enviar **SIGTERM** ao PID conferido. Isso fecha as duas portas e descarta o banco. Reiniciar cria outro banco. Fechar apenas a aba mantém o processo em execução.
-- As portas 43170 e 43171 **não são retornos OAuth**. Uma etapa externa futura dependerá de autorização separada, autenticação de teste e uma entrada apropriada para os provedores. Não apontar clientes externos para os perfis sem senha. As variáveis da seção de acessos futuros não habilitam o modo conectado nesta instância.
+### Roteiro manual
+
+1. Abrir um perfil e selecionar **Conectar** ao lado de Gmail ou Outlook Mail. Conferir o endereço fictício e os escopos na tela de autorização simulada. **Recusar** mantém o estado atual. Repetir com **Permitir**. A primeira autorização só dá acesso a metadados, com `gmail.metadata` ou `Mail.ReadBasic`. No Outlook aparecem também `offline_access`, `openid` e `email`.
+2. Usar **Consultar assuntos**. Os três assuntos ficam editáveis. Para testar a criação manual, editar um assunto e clicar em **Criar tarefa**. Reservar a primeira mensagem para a IA. Um assunto já importado deixa de aparecer na próxima consulta.
+3. Selecionar **Autorizar leitura do corpo**. Recusar preserva a conexão limitada. Repetir e permitir na mesma identidade fictícia. A ampliação usa `gmail.readonly` ou `Mail.Read` e substitui o vínculo anterior. Selecionar **Consultar assuntos** de novo.
+4. Clicar em **Analisar com IA** na primeira mensagem e cancelar. Conferir que o corpo não foi exibido. Repetir e confirmar **Simular análise**. Comparar o texto e a data exibidos com os resultados abaixo. Ainda não há tarefa criada por essa análise.
+5. Editar o título e o prazo de uma sugestão, apagar uma data se quiser, descartar a outra ou confirmar cada uma individualmente em **Criar tarefa**. Verificar o resultado, a origem e o prazo em **Tarefas criadas**. Concluir a revisão antes de sair da tela. Rascunhos não são salvos. As prévias expiram em dez minutos.
+6. Escolher **Voltar** para conectar a outra caixa ou **Gerenciar** para reabrir uma conexão. Em **Desconectar**, testar o cancelamento e depois confirmar. As tarefas e o outro vínculo permanecem. Reconectar começa com metadados e mantém a deduplicação das tarefas criadas.
+7. Conferir no outro endereço que os dados dos perfis são independentes. Para repetir do zero, usar **Reiniciar perfil** na tela inicial e confirmar **Apagar dados do perfil**. Isso apaga só as conexões, autorizações pendentes e tarefas daquele perfil. Atualizar outras abas do mesmo perfil após mudanças.
+
+| Cenário | Gmail | Outlook Mail | Resultado ao simular a análise |
+|---|---|---|---|
+| Dois pedidos | Contrato do projeto Lótus | Orçamento da feira | Revisar o contrato ou confirmar o orçamento até 18/03/2032. A segunda sugestão, preparar a ata ou solicitar o mapa, fica sem prazo. |
+| Data explícita | Apresentação de março | Entrega da maquete | Uma sugestão com prazo em 22/03/2032 no Gmail e 24/03/2032 no Outlook. |
+| Sem pedido | Boletim da equipe | Reserva confirmada | Nenhuma sugestão. A criação pelo assunto continua disponível. |
+
+O recebimento simulado ocorre em **17/03/2032** em São Paulo, já dia 18 em UTC. O teste confere a data enviada ao simulador para interpretar “amanhã”. As respostas são predefinidas e não medem a qualidade de um modelo.
+
+### Execução e limites
+
+Na raiz da branch `codex/mail-import`, com Node 24, dependências e `packages/shared/dist` já presentes, executar o comando a seguir em primeiro plano se o servidor estiver parado.
+
+```sh
+sh packages/backend/scripts/mail-instance.sh
+```
+
+- O terminal mostra o PID e as duas origens. Se uma porta estiver ocupada, a inicialização falha sem encerrar o outro programa. Para obter portas temporárias, acrescentar `--ephemeral` e abrir as URLs impressas. Fechar uma aba mantém a instância. **Ctrl+C** no terminal do processo ou **SIGTERM** ao PID conferido fecha as duas portas e descarta todo o banco.
+- Cada porta fixa um perfil no servidor, sem senha, JWT ou sessão real. Qualquer pessoa com acesso à máquina pode abrir os dois perfis. Usar apenas dados fictícios e nunca expor em túnel, proxy ou rede pública.
+- O [inicializador](../packages/backend/scripts/mail-instance.sh) limpa o ambiente. O [servidor dedicado](../packages/backend/scripts/mail-instance.cjs) ignora arquivos de ambiente e a configuração Vite padrão, monta a página em memória e atende em `127.0.0.1`. As gravações exigem origem local correspondente, cabeçalho da simulação e JSON validado. O serviço bloqueia conexões de saída por socket e limita o navegador à própria origem. Não inicia workers, Redis, agendadores, Calendar, chat, pixels ou PostHog.
+- A [simulação](../packages/backend/scripts/mail-simulation.cjs) intercepta as chamadas dos adaptadores no processo, sem repassá-las à rede. Identidades, códigos, tokens e parâmetros de configuração são fictícios. A chave que protege os vínculos e comprovantes simulados existe só em memória. Os indicadores `configured` e `aiConfigured` refletem a simulação. Nenhum e-mail é enviado ou alterado.
+- A página usa o editor de sugestões da Jarvi. O servidor exercita os serviços de autorização, troca e renovação simuladas, prévias, leitura de texto, validação das sugestões e gravação de tarefas no esquema SQLite. A tela local substitui a navegação OAuth. Não testa sessões reais, cotas do plano, a interface dos provedores, inferência externa ou revogação remota. A suíte integrada abaixo cobre separadamente a interface padrão e as rotas Express.
+- As portas 43170 e 43171 **não são retornos OAuth**. Não configurar credenciais nessa instância. A futura etapa externa exige autorização separada e uma instância própria com autenticação de teste.
 
 ### Verificar a instância
 
-O [teste de isolamento](../packages/backend/scripts/check-mail-instance.cjs) inicia e encerra processos próprios em portas temporárias. Confere as duas identidades, a ausência de dados, os estados dos provedores, os bloqueios de escrita e de origem, o tráfego do Chromium, a navegação por teclado e o descarte ao reiniciar. O comando usa o Chromium já instalado indicado na revisão abaixo.
+O [teste interativo](../packages/backend/scripts/check-mail-instance.cjs) inicia e encerra processos em portas temporárias. Verifica os dois provedores, consentimentos e recusas, criação e descarte, edição de prazo, bloqueio de prévias antigas, isolamento entre perfis, reconexão, reinício e descarte do banco. O Chromium bloqueia tráfego externo e WebSockets. O teste usa português em tela larga e inglês em tela estreita, inclusive após recarregar a página.
 
 ```sh
 node_modules/.bin/tsc --noEmit -p packages/web/scripts/mail-instance
@@ -148,7 +167,7 @@ A suíte integrada já usa a mensagem R1 em memória. Os demais exemplos servem 
 | R5 · Arquivo Verde | Apenas para ciência. O histórico citado menciona um pedido antigo. | Nenhuma ação extraída apenas de citação ou anexo. Usar o caso MIME local para conferir a exclusão. |
 | R6 · Revisão manual | Reservado para criação manual por assunto. | Uma tarefa sem data, sem leitura do corpo ou uso da IA. |
 
-D é a data de recebimento no fuso da conta Jarvi. O caso local fixa 19/12/2026 às 01h20 UTC, que corresponde a 18/12 em São Paulo. Amanhã é 19/12. Em outra recepção, recalcular o esperado. A simulação verifica a referência enviada e o tratamento do retorno. Ela não mede precisão semântica do modelo.
+D é a data de recebimento no fuso da conta Jarvi. A suíte integrada com Express fixa 19/12/2026 às 01h20 UTC, que corresponde a 18/12 em São Paulo. Amanhã é 19/12. Em outra recepção, recalcular o esperado. A simulação verifica a referência enviada e o tratamento do retorno. Ela não mede precisão semântica do modelo.
 
 ## Roteiro externo condicionado às aprovações
 

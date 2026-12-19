@@ -1,21 +1,23 @@
+/* Never load remote fonts in the simulator. */
 main {
-  width: min(100%, 42rem);
+  --font-font-family-font-ui: system-ui, sans-serif;
+  width: min(100%, 44rem);
   margin: 0 auto;
   padding: var(--sizes-8) var(--sizes-5);
   color: var(--semantic-content-primary);
   font-size: var(--typography-body-md-font-size);
   line-height: var(--typography-body-md-line-height);
+  overflow-wrap: anywhere;
 }
 
-header, footer {
+header, footer, .profile, .actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--sizes-3);
-  font-weight: 600;
 }
 
-header { margin-bottom: var(--sizes-6); }
+header { margin-bottom: var(--sizes-6); font-weight: 600; }
 header img {
   width: var(--sizes-10);
   height: var(--sizes-10);
@@ -27,19 +29,33 @@ h1 { font-size: 1.65rem; line-height: 1.25; letter-spacing: -0.025em; }
 main > p, section > p { margin-top: var(--sizes-1); color: var(--semantic-content-secondary); }
 section, footer { margin-top: var(--sizes-6); }
 h2 { font-size: var(--typography-label-lg-font-size); margin-bottom: var(--sizes-3); }
-.profile {
+.profile, blockquote {
+  margin: var(--sizes-4) 0;
   background: var(--semantic-surface-accent-subtle);
   border-radius: var(--radius-lg);
   padding: var(--sizes-4);
 }
-.profile h2 { font-size: inherit; color: var(--semantic-surface-accent); margin-bottom: var(--sizes-1); }
-.profile strong { font-size: 1.25rem; }
-section > strong { display: block; }
-section > p + strong { margin-top: var(--sizes-3); }
-section > ul + p { margin-top: var(--sizes-3); }
-footer {
-  justify-content: space-between;
+.profile strong, section > [role="status"] { color: var(--semantic-surface-accent); }
+section > [role="status"]:not(:empty), section > [role="alert"] { margin-bottom: var(--sizes-3); }
+section > [role="alert"] { font-weight: 600; }
+.actions, .scope { margin-top: var(--sizes-4); }
+.actions { gap: var(--sizes-2); }
+.scope code { display: block; }
+.message, .tasks li, footer {
   border-top: 1px solid var(--semantic-border-primary);
+  margin-top: var(--sizes-4);
   padding-top: var(--sizes-4);
 }
-footer [role="status"] { color: var(--semantic-surface-accent); }
+.message blockquote { margin-top: 0; }
+.tasks ul { list-style: none; padding: 0; }
+.tasks li { display: grid; gap: var(--sizes-1); }
+.tasks span, footer { color: var(--semantic-content-secondary); }
+footer { justify-content: space-between; }
+footer span { flex: 1; min-width: 13rem; }
+@media (max-width: 480px) {
+  main { padding: var(--sizes-5) var(--sizes-3); }
+  main .provider { gap: var(--sizes-2); padding: var(--sizes-3); }
+}
+@media (max-width: 400px) {
+  main .provider { align-items: stretch; flex-direction: column; }
+}
