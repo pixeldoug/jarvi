@@ -600,6 +600,11 @@ export async function tombstoneLink(userId: string, id: string): Promise<void> {
 // The receipt and any Google deletion discovered later must survive that wait.
 export const RECEIPT_CLEANUP_GRACE_MS = 10 * 60_000;
 
+// Both cleanup queries pass the storage cutoff as their third parameter.
+const noPendingUndo = `NOT EXISTS (SELECT 1 FROM task_undo_receipts r
+  WHERE r.user_id = google_calendar_links.user_id AND r.task_id = google_calendar_links.task_id
+    AND r.expires_at > $3)`;
+
 export async function pruneDeletedExports(userId: string, connectionId: string): Promise<void> {
   await exec(
     `DELETE FROM google_calendar_links
@@ -607,9 +612,7 @@ export async function pruneDeletedExports(userId: string, connectionId: string):
        AND (removed_at IS NOT NULL OR export_state = 'removed')
        AND NOT EXISTS (SELECT 1 FROM tasks t
          WHERE t.user_id = google_calendar_links.user_id AND t.id = google_calendar_links.task_id)
-       AND NOT EXISTS (SELECT 1 FROM task_undo_receipts r
-         WHERE r.user_id = google_calendar_links.user_id AND r.task_id = google_calendar_links.task_id
-           AND r.expires_at > $3)`,
+       AND ${noPendingUndo}`,
     [userId, connectionId, Date.now() - RECEIPT_CLEANUP_GRACE_MS],
   );
 }
@@ -662,8 +665,9 @@ export async function deleteImportLinksBefore(userId: string, id: string, date: 
   );
   await exec(
     `DELETE FROM google_calendar_links
-     WHERE user_id = $1 AND direction = 'import' AND event_date < $2 AND connection_id = $3`,
-    [userId, date, id],
+     WHERE user_id = $1 AND connection_id = $2 AND direction = 'import'
+       AND ${noPendingUndo} AND event_date < $4`,
+    [userId, id, Date.now() - RECEIPT_CLEANUP_GRACE_MS, date],
   );
 }
 

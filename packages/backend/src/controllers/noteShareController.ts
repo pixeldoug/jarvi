@@ -1,5 +1,7 @@
 import { Request, Response } from 'express';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
+import { withSqliteTransaction } from '../database/sqliteWrites';
+import { emitTaskEvent } from '../services/taskInsert';
 import { v4 as uuidv4 } from 'uuid';
 import { sendError } from '../i18n/http';
 import { t } from '../i18n';
@@ -368,23 +370,53 @@ export const unshareNote = async (req: Request, res: Response): Promise<void> =>
       return;
     }
 
-    // Verificar se a nota pertence ao usuário
+    // Lock in the same order as task undo. DELETE waits for an in-flight
+    // restore holding the share, then the next statement sees its new task.
     let note;
+    let deletedShare;
+    let tasksChanged = false;
     if (isPostgreSQL()) {
-      const pool = getPool();
-      const client = await pool.connect();
+      const client = await getPool().connect();
       try {
-        const result = await client.query(
-          'SELECT * FROM notes WHERE id = $1 AND user_id = $2',
-          [noteId, userId]
-        );
-        note = result.rows[0];
+        await client.query('BEGIN');
+        note = (await client.query(
+          'SELECT id FROM notes WHERE id = $1 AND user_id = $2 FOR KEY SHARE', [noteId, userId],
+        )).rows[0];
+        if (note) {
+          deletedShare = (await client.query(
+            'DELETE FROM note_shares WHERE id = $1 AND note_id = $2 AND owner_id = $3 RETURNING *',
+            [shareId, noteId, userId],
+          )).rows[0];
+          if (deletedShare) {
+            const result = await client.query(
+              'UPDATE tasks SET source_note_id = NULL WHERE source_note_id = $1 AND user_id = $2',
+              [noteId, deletedShare.shared_with_user_id],
+            );
+            tasksChanged = Boolean(result.rowCount);
+          }
+        }
+        await client.query('COMMIT');
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
       } finally {
         client.release();
       }
     } else {
-      const db = getDatabase();
-      note = await db.get('SELECT * FROM notes WHERE id = ? AND user_id = ?', [noteId, userId]);
+      await withSqliteTransaction(async db => {
+        note = await db.get('SELECT id FROM notes WHERE id = ? AND user_id = ?', [noteId, userId]);
+        if (!note) return;
+        deletedShare = await db.get(
+          'DELETE FROM note_shares WHERE id = ? AND note_id = ? AND owner_id = ? RETURNING *',
+          [shareId, noteId, userId],
+        );
+        if (!deletedShare) return;
+        const result = await db.run(
+          'UPDATE tasks SET source_note_id = NULL WHERE source_note_id = ? AND user_id = ?',
+          [noteId, deletedShare.shared_with_user_id],
+        );
+        tasksChanged = Boolean(result.changes);
+      });
     }
 
     if (!note) {
@@ -392,41 +424,12 @@ export const unshareNote = async (req: Request, res: Response): Promise<void> =>
       return;
     }
 
-    // Remover compartilhamento
-    let deletedShare;
-    if (isPostgreSQL()) {
-      const pool = getPool();
-      const client = await pool.connect();
-      try {
-        const result = await client.query(
-          `DELETE FROM note_shares 
-           WHERE id = $1 AND note_id = $2 AND owner_id = $3 
-           RETURNING *`,
-          [shareId, noteId, userId]
-        );
-        deletedShare = result.rows[0];
-      } finally {
-        client.release();
-      }
-    } else {
-      const db = getDatabase();
-      deletedShare = await db.get(
-        'SELECT * FROM note_shares WHERE id = ? AND note_id = ? AND owner_id = ?',
-        [shareId, noteId, userId]
-      );
-      if (deletedShare) {
-        await db.run(
-          'DELETE FROM note_shares WHERE id = ? AND note_id = ? AND owner_id = ?',
-          [shareId, noteId, userId]
-        );
-      }
-    }
-
     if (!deletedShare) {
       sendError(res, req, 404, 'SHARE_NOT_FOUND', 'errors.notes.shareNotFound');
       return;
     }
 
+    if (tasksChanged) emitTaskEvent(deletedShare.shared_with_user_id, 'task:changed', 'notes');
     res.json({ message: t(req.locale, 'common.messages.notes.unshared'), deletedShare });
   } catch (error) {
     console.error('Error unsharing note:', error);

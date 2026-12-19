@@ -123,16 +123,18 @@ export async function restoreDeletedTask(userId: string, taskId: string, receipt
     const consumed = await calendarDb.exec(`DELETE FROM task_undo_receipts WHERE ${match}`, params);
     if (!consumed) return null;
     if (task.source_note_id) {
-      // A note can disappear while its task is absent. Hold the note until
-      // the restored row is visible to deleteNote's unlink operation.
-      const note = await calendarDb.one(
-        `SELECT n.id FROM notes n WHERE n.id = $1 AND (n.user_id = $2 OR EXISTS (
-           SELECT 1 FROM note_shares s WHERE s.note_id = n.id AND s.shared_with_user_id = $3
-             AND s.permission IN ('read', 'write')))
-         ${isPostgreSQL() ? 'FOR KEY SHARE OF n' : ''}`,
-        [task.source_note_id, userId, userId],
+      // Lock the note first, then the grant itself. A concurrent deletion
+      // either wins before this read or unlinks the task after our commit.
+      const lock = isPostgreSQL() ? 'FOR KEY SHARE' : '';
+      const note = await calendarDb.one<{ user_id: string }>(
+        `SELECT user_id FROM notes WHERE id = $1 ${lock}`, [task.source_note_id],
       );
-      if (!note) task.source_note_id = null;
+      const accessible = note && (note.user_id === userId || await calendarDb.one(
+        `SELECT 1 FROM note_shares WHERE note_id = $1 AND shared_with_user_id = $2
+           AND permission IN ('read', 'write') ${lock}`,
+        [task.source_note_id, userId],
+      ));
+      if (!accessible) task.source_note_id = null;
     }
     const fields = columns.filter(key => Object.prototype.hasOwnProperty.call(task, key));
     const values = [taskId, userId, new Date().toISOString(), ...fields.map(key => task[key])];

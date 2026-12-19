@@ -27,6 +27,15 @@ async function request(id: string, receipt?: string) {
   return { status: response.status, data: await response.json() as { id: string; receipt: string; error: string; source_note_id?: string | null } };
 }
 
+async function revoke(note: string, owner = 'author') {
+  const { generateToken } = await import('../middleware/auth');
+  const auth = generateToken({ id: owner, name: owner, email: `${owner}@example.test` });
+  const response = await fetch(new URL(`/api/notes/${note}/shares/${note}`, endpoint), {
+    method: 'DELETE', headers: { Authorization: `Bearer ${auth}` },
+  });
+  return response.status;
+}
+
 async function add(id: string, source = 'manual') {
   await getDatabase().run('INSERT INTO tasks (id, user_id, title, source) VALUES (?, ?, ?, ?)', id, user.id, id, source);
 }
@@ -43,7 +52,9 @@ describe('task undo through the authenticated router', () => {
     const { default: users } = await import('../routes/userRoutes');
     const { localeMiddleware } = await import('../middleware/locale');
     token = generateToken(user);
-    const app = express().use(express.json(), localeMiddleware).use('/api/tasks', routes).use('/api/users', users);
+    const { default: shares } = await import('../routes/noteShareRoutes');
+    const app = express().use(express.json(), localeMiddleware)
+      .use('/api/tasks', routes).use('/api/users', users).use('/api', shares);
     await new Promise<void>((resolve, reject) => {
       server = app.listen(0, '127.0.0.1', resolve).on('error', reject);
     });
@@ -85,7 +96,7 @@ describe('task undo through the authenticated router', () => {
     }
   });
 
-  for (const state of ['owned', 'shared', 'deleted', 'unshared']) {
+  for (const state of ['owned', 'shared', 'deleted', 'unshared', 'revoking']) {
     it(`restores a task with only an accessible source note (${state})`, async () => {
       const db = getDatabase();
       const id = 'note-' + state;
@@ -103,15 +114,54 @@ describe('task undo through the authenticated router', () => {
         const { deleteNote } = await import('./noteService');
         await deleteNote(id);
       }
-      if (state === 'unshared') await db.run('DELETE FROM note_shares WHERE note_id = ?', id);
-      const restored = await request(id, receipt);
+      if (state === 'unshared') assert.equal(await revoke(id), 200);
+      const [restored, revocation] = await Promise.all([
+        request(id, receipt),
+        state === 'revoking' ? revoke(id) : undefined,
+      ]);
       const expected = state === 'owned' || state === 'shared' ? id : null;
       assert.equal(restored.status, 201);
-      assert.equal(restored.data.source_note_id, expected);
+      // Either request may finish first. Once both commit, access must be gone.
+      if (state === 'revoking') assert.equal(revocation, 200);
+      else assert.equal(restored.data.source_note_id, expected);
       assert.deepEqual(await db.get('SELECT source, source_note_id, calendar_export FROM tasks WHERE id = ?', id),
         { source: 'notes', source_note_id: expected, calendar_export: 0 });
     });
   }
+
+  it('unlinks only the revoked recipient after undo, atomically with the share', async () => {
+    const db = getDatabase();
+    await db.exec(`
+      INSERT OR IGNORE INTO users (id, email, name, password) VALUES
+        ('author', 'author@example.test', 'Author', '-'), ('reader', 'reader@example.test', 'Reader', '-');
+      INSERT INTO notes (id, user_id, title, content) VALUES ('shared', 'author', 'Note', '{}');
+      INSERT INTO note_shares (id, note_id, owner_id, shared_with_user_id, permission) VALUES
+        ('shared', 'shared', 'author', 'test', 'read'), ('other', 'shared', 'author', 'reader', 'write');
+      INSERT INTO tasks (id, user_id, title, source, source_note_id, calendar_export)
+        SELECT id, id, 'Keep', 'notes', 'shared', FALSE FROM users WHERE id IN ('test', 'author', 'reader');
+    `);
+    const { data: { receipt } } = await request(user.id);
+    assert.equal((await request(user.id, receipt)).data.source_note_id, 'shared');
+    assert.equal(await revoke('shared', 'reader'), 404);
+    await db.exec(`CREATE TRIGGER block_unlink BEFORE UPDATE OF source_note_id ON tasks
+      WHEN OLD.id = 'test' BEGIN SELECT RAISE(ABORT, 'unlink failed'); END`);
+    try {
+      assert.equal(await revoke('shared'), 500);
+      assert.ok(await db.get("SELECT 1 FROM note_shares WHERE id = 'shared'"));
+      assert.equal((await db.get("SELECT source_note_id FROM tasks WHERE id = 'test'")).source_note_id, 'shared');
+    } finally {
+      await db.exec('DROP TRIGGER block_unlink');
+    }
+    assert.equal(await revoke('shared'), 200);
+    assert.equal(await revoke('shared'), 404);
+    assert.deepEqual(await db.all('SELECT user_id, source_note_id FROM tasks ORDER BY user_id'), [
+      { user_id: 'author', source_note_id: 'shared' },
+      { user_id: 'reader', source_note_id: 'shared' },
+      { user_id: user.id, source_note_id: null },
+    ]);
+    assert.deepEqual(await db.get("SELECT title, source, calendar_export FROM tasks WHERE id = 'test'"),
+      { title: 'Keep', source: 'notes', calendar_export: 0 });
+  });
 
   it('unlinks a restored task only when deletion of its source note commits', async () => {
     const db = getDatabase();

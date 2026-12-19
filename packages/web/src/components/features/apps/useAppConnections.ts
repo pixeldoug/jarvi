@@ -4,7 +4,7 @@
  * `reload` re-reads them (e.g. after the app dialog closes).
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../../contexts/AuthContext';
 import { API_URL, parseApiPayload } from './AppConnectPages';
 
@@ -19,6 +19,8 @@ export interface AppConnections {
   googleCalendarCount: number;
 }
 
+export type CalendarChange = (status: { configured: boolean; count: number; email?: string | null }) => void;
+
 export function useAppConnections() {
   const { token, user } = useAuth();
   const [connections, setConnections] = useState<AppConnections>(() => ({
@@ -31,6 +33,19 @@ export function useAppConnections() {
     googleCalendarCount: 0,
   }));
   const [isLoading, setIsLoading] = useState(true);
+
+  // The dialog can confirm a disconnect while the list's GET is in flight.
+  const calendarRevision = useRef(0);
+  const onCalendarChange = useCallback<CalendarChange>(({ configured, count, email }) => {
+    calendarRevision.current++;
+    setConnections(prev => ({
+      ...prev,
+      googleCalendarConfigured: configured,
+      googleCalendarLinked: count > 0,
+      googleCalendarCount: count,
+      googleCalendarEmail: count === 1 ? email ?? '' : '',
+    }));
+  }, []);
 
   const reload = useCallback(async () => {
     if (!token) return;
@@ -65,25 +80,24 @@ export function useAppConnections() {
     };
 
     const loadGoogleCalendar = async () => {
+      const revision = ++calendarRevision.current;
       try {
         const res = await fetch(`${API_URL}/api/google-calendar/status`, { headers });
         const data = await parseApiPayload(res);
-        if (!res.ok) return;
-        setConnections((prev) => ({
-          ...prev,
-          googleCalendarConfigured: Boolean(data.configured),
-          googleCalendarLinked: Boolean(data.connected),
-          googleCalendarCount: Array.isArray(data.accounts) ? data.accounts.length : 0,
-          googleCalendarEmail: typeof data.email === 'string' ? data.email : '',
-        }));
+        if (!res.ok || revision !== calendarRevision.current) return;
+        onCalendarChange({
+          configured: Boolean(data.configured),
+          count: Array.isArray(data.accounts) ? data.accounts.length : Number(Boolean(data.connected)),
+          email: typeof data.email === 'string' ? data.email : null,
+        });
       } catch {
-        // Keep it "Em breve" if the status request fails.
+        // Keep the last confirmed state if a refresh fails.
       }
     };
 
     await Promise.all([loadWhatsapp(), loadAi(), loadGoogleCalendar()]);
     setIsLoading(false);
-  }, [token]);
+  }, [token, onCalendarChange]);
 
   useEffect(() => {
     void reload();
@@ -104,5 +118,5 @@ export function useAppConnections() {
     return () => window.removeEventListener('jarvi:whatsapp-link-changed', handleChange);
   }, []);
 
-  return { connections, isLoading, reload };
+  return { connections, isLoading, reload, onCalendarChange };
 }

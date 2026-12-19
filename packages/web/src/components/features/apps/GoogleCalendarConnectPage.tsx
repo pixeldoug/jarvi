@@ -17,6 +17,7 @@ import { useFormat } from '../../../i18n';
 import { consumeUrlSecret } from '../../../lib/urlSecrets';
 import { readCalendarSyncWait, refreshCalendarSyncWait, type CalendarSyncWait } from './calendarSyncWait';
 import { API_URL, parseApiPayload } from './AppConnectPages';
+import type { CalendarChange } from './useAppConnections';
 import googleCalendarIcon from '../../../assets/icons/google-calendar.png';
 import styles from './AppConnectPages.module.css';
 
@@ -146,7 +147,7 @@ type CalendarSetting = 'importEvents' | 'exportTasks';
 // COMPONENT
 // ============================================================================
 
-export function GoogleCalendarConnectPage() {
+export function GoogleCalendarConnectPage({ onCalendarChange }: { onCalendarChange: CalendarChange }) {
   const { t } = useTranslation(['apps', 'common']);
   const { token } = useAuth();
   const queryClient = useQueryClient();
@@ -213,6 +214,8 @@ export function GoogleCalendarConnectPage() {
         const oauthTarget = oauthAccountId;
         oauthAccountId = undefined;
         setAccounts(all);
+        const [first] = all;
+        onCalendarChange({ configured: first.configured, count: first.connected ? all.length : 0, email: first.email });
         setSelectedId(current => {
           const preferred = oauthTarget ?? current;
           return all.some(account => account.id === preferred) ? preferred : all[0]?.id;
@@ -249,7 +252,7 @@ export function GoogleCalendarConnectPage() {
     };
     // `t` is read when a message is set, not a reason to re-check the status.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, statusRevision, queryClient]);
+  }, [token, statusRevision, queryClient, onCalendarChange]);
 
   const resolveRecovery = async (choice?: 'recover' | 'separate') => {
     if (!recovery || connectLoading) return;
@@ -317,6 +320,7 @@ export function GoogleCalendarConnectPage() {
       // A confirmed DELETE is final even if the next status request fails.
       const remaining = accounts.filter(account => account.id !== status.id);
       setAccounts(remaining.length ? remaining : [{ ...INITIAL_STATUS, configured: status.configured }]);
+      onCalendarChange({ configured: status.configured, count: remaining.length, email: remaining[0]?.email });
       setSelectedId(remaining[0]?.id);
       void queryClient.invalidateQueries({ queryKey: ['calendarTaskPreference'] });
       setStatusRevision(value => value + 1);

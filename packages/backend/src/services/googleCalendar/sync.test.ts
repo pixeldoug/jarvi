@@ -1952,6 +1952,44 @@ describe('Google Calendar sync', () => {
       assert.deepEqual(other.writes(), []);
     });
 
+    it('keeps old import links during undo when a paused calendar resumes', async () => {
+      const db = getDatabase();
+      const personal = await getConnection(USER, primaryId);
+      assert.ok(personal);
+      for (const id of ['valid', 'waiting', 'expired']) {
+        calendar.add(meeting(id, id, '2026-12-16T13:00:00Z'));
+      }
+      await sync({ connectionId: primaryId });
+      const byEvent = new Map((await listLinks(USER, primaryId)).map(link => [link.event_id, link.task_id]));
+      const valid = byEvent.get('valid');
+      const waiting = byEvent.get('waiting');
+      const expired = byEvent.get('expired');
+      assert.ok(valid && waiting && expired);
+      await db.run('UPDATE tasks SET completed = TRUE WHERE user_id = ?', USER);
+      assert.equal(await disableCalendarImports(personal), 0);
+
+      calendar.events.clear();
+      const { receipt } = await taskRequest(valid);
+      const queued = await taskRequest(waiting);
+      await taskRequest(expired);
+      assert.ok(receipt && queued.receipt);
+      await db.run('UPDATE task_undo_receipts SET expires_at = ? WHERE task_id = ?', Date.now() - 125_000, waiting);
+      await db.run('UPDATE task_undo_receipts SET expires_at = 0 WHERE task_id = ?', expired);
+      await saveSettings(USER, { importEvents: true }, personal);
+      await sync({ connectionId: primaryId, now: new Date('2027-03-01T15:00:00Z') });
+
+      assert.deepEqual((await listLinks(USER, primaryId)).map(link => link.event_id).sort(), ['valid', 'waiting']);
+      assert.equal((await taskRequest(waiting, queued.receipt)).status, 404);
+      assert.equal((await taskRequest(valid, receipt)).status, 201);
+      assert.equal((await taskRequest(valid, receipt)).status, 404);
+      assert.deepEqual((await tasks()).map(t => [t.id, t.completed]), [[valid, 1]]);
+      const link = (await listLinks(USER, primaryId)).find(link => link.event_id === 'valid');
+      assert.equal(link?.task_id, valid);
+      assert.equal(link?.removed_at, null);
+      assert.deepEqual(calendar.writes(), []);
+      assert.deepEqual(other.calls, []);
+    });
+
     it('undo reconnects an imported task without exporting a copy', async () => {
       calendar.add(meeting('meeting', 'Original', '2026-12-16T13:00:00Z'));
       await sync({ connectionId: primaryId });
