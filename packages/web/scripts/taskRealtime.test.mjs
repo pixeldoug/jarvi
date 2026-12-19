@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { it } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { taskDateGroup } from '../src/lib/taskDateGroup.ts';
+import { getCurrentWeekUpcomingBounds, getNextWeekBounds, taskDateGroup } from '../src/lib/taskDateGroup.ts';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import {
   applyConfirmedTaskChange, createTaskOrderQueue, insertTaskIfMissing, refreshTaskList, saveTaskEdit, subscribeToTaskRefresh,
@@ -66,10 +66,24 @@ it('reconciles a failed group immediately while preserving newer and unrelated r
   assert.deepEqual(tasks(), rows);
 });
 
+it('uses local calendar days for the list and reorder boundaries', () => {
+  const today = new Date(2026, 11, 16);
+  const group = taskDateGroup(today, 1);
+  assert.equal(group({ due_date: '2026-12-27' }), 'proximaSemana');
+  assert.equal(group({ due_date: '2026-12-28' }), 'maisTarde');
+  assert.equal(group({ due_date: '2026-12-15' }), 'vencidas');
+  assert.equal(group({ due_date: '2026-12-16' }), 'hoje');
+  assert.equal(group({ due_date: '2026-12-17' }), 'amanha');
+  assert.equal(group({ due_date: '2026-12-20' }), 'estaSemana');
+  assert.equal(group({ due_date: '2026-12-21' }), 'proximaSemana');
+  assert.deepEqual(getCurrentWeekUpcomingBounds(today, 1), { start: '2026-12-18', end: '2026-12-21' });
+  assert.deepEqual(getNextWeekBounds(today, 1), { start: '2026-12-21', end: '2026-12-28' });
+});
+
 it('keeps pending order inside a week but ignores it after a move to another group', async t => {
   const pending = Promise.withResolvers();
   const group = taskDateGroup(new Date(2026, 11, 15, 12), 1);
-  const today = new Date(2026, 11, 15).toISOString().split('T')[0];
+  const today = '2026-12-15';
   let rows = ranked('a', 'b').map(row => ({ ...row, due_date: '2026-12-18' }));
   const { orderQueue, tasks, socket } = observeTasks(t, () => rows);
   await setImmediate();

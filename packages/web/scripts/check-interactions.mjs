@@ -40,6 +40,78 @@ async function mockApp(route) {
   return route.abort();
 }
 
+async function checkGroupedList(browser) {
+  const page = await browser.newPage({
+    locale: 'pt-BR', timezoneId: 'Europe/Berlin', reducedMotion: 'reduce', viewport: { width: 1440, height: 1280 },
+  });
+  page.setDefaultTimeout(10000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  // Wednesday 00:30 in Berlin, still Tuesday in UTC.
+  await page.clock.setFixedTime(new Date('2026-12-16T00:30:00+01:00'));
+  await page.route('**/*', mockApp);
+  await page.routeWebSocket('**/*', socket => socket.close());
+  await page.addInitScript(() => localStorage.setItem('jarvi_token', 'local-test'));
+  const dueDates = ['2026-12-15', '2026-12-16', '2026-12-17', '2026-12-20', '2026-12-21', '2026-12-27', '2026-12-28', null];
+  const items = dueDates.map((due_date, i) => ({ ...tasks[i], due_date }));
+  items.push({ ...tasks[items.length], due_date: '2026-12-14', completed: true });
+  const suggestion = { id: 'pending', source: 'gmail', suggested_title: 'Enviar o catálogo' };
+  await page.route('**/api/tasks', route => route.fulfill({ json: items }));
+  await page.route('**/api/pending-tasks', route => route.fulfill({ json: [suggestion] }));
+  try {
+    await page.goto(origin + '/tasks');
+    const button = name => page.getByRole('button', { name, exact: true });
+    const section = async label => {
+      const id = await button('Recolher ' + label).getAttribute('aria-controls');
+      return page.locator(`[id="${id}"]`);
+    };
+    await button('Recolher Sugestões a confirmar (1)').waitFor();
+    await button('Expandir Após a próxima semana').waitFor();
+    await button('Expandir Vencidas').press('Enter');
+    await button('Recolher Vencidas').waitFor();
+    await button('Expandir Restante da semana').press('Space');
+    await button('Recolher Restante da semana').waitFor();
+    await button('Expandir tudo, exceto Concluídas').click();
+    await button('Recolher Após a próxima semana').waitFor();
+    await button('Expandir Concluídas').waitFor();
+    await button('Recolher tudo').click();
+    await button('Expandir Sugestões a confirmar (1)').waitFor();
+    await page.getByRole('heading', { name: 'Vencidas (1)', exact: true }).waitFor();
+
+    await button('Expandir tudo, exceto Concluídas').click();
+    const nextWeek = await section('Próxima semana');
+    const later = await section('Após a próxima semana');
+    const sunday = items.find(item => item.due_date === '2026-12-27');
+    const monday = items.find(item => item.due_date === '2026-12-28');
+    await nextWeek.getByText(sunday.title, { exact: true }).waitFor();
+    await later.getByText(monday.title, { exact: true }).waitFor();
+
+    // Dropping into the later group saves its first local day, Monday.
+    const current = items.find(item => item.due_date === '2026-12-16');
+    const path = '**/api/tasks/' + current.id;
+    await page.route(path, route => {
+      current.due_date = route.request().postDataJSON().dueDate;
+      return route.fulfill({ json: current });
+    });
+    const handle = (await section('Hoje')).locator('[data-drag-handle]');
+    await Promise.all([
+      page.waitForResponse(path),
+      page.waitForResponse('**/api/tasks/order'),
+      handle.dragTo(button('Recolher Após a próxima semana')),
+    ]);
+    assert.equal(current.due_date, '2026-12-28');
+    // Reload to check the saved group after the temporary drag copies are gone.
+    await page.reload();
+    await button('Expandir Após a próxima semana').click();
+    const savedGroup = await section('Após a próxima semana');
+    await savedGroup.getByText(current.title, { exact: true }).waitFor();
+    assert.deepEqual(errors, []);
+    console.log('check:interactions OK grouped list (Europe/Berlin)');
+  } finally {
+    await page.close();
+  }
+}
+
 // Exercise the nested weekend and undated columns with a known weekday.
 async function checkCalendar(page, visit) {
   await page.clock.setFixedTime(new Date('2026-12-16T12:00:00Z'));
@@ -260,7 +332,8 @@ async function checkOnboarding(browser) {
   assert.deepEqual(empty.trackingMethods, []);
   assert.deepEqual(empty.painPoints, []);
   assert.equal(empty.idealOutcomeText, '');
-  await page.getByText('Nada por aqui ainda', { exact: true }).waitFor();
+  await page.getByText('Nenhuma tarefa', { exact: true }).waitFor();
+  await page.getByText('Crie sua primeira tarefa.', { exact: true }).waitFor();
 
   // An ad-only redirect must not erase acquisition, even on the following visit.
   await Promise.all([waitStep(), page.goto(origin + '/criar-conta?ad_id=creative')]);
@@ -303,6 +376,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PAT
 try {
   await checkOnboarding(browser);
   await checkChatOwnership(browser);
+  await checkGroupedList(browser);
   for (const fallback of [false, true]) {
     const page = await browser.newPage({ locale: 'pt-BR', timezoneId: 'UTC', reducedMotion: 'reduce' });
     page.setDefaultTimeout(10000);

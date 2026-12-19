@@ -7,6 +7,7 @@
  */
 
 import type { Task } from '../contexts/TaskContext';
+import { getLocalDateKey } from './taskDateGroup';
 
 export type TaskStatusFilter = 'overdue' | 'recurring' | 'inbox' | 'completed';
 export type TaskPriorityFilter = 'high' | 'medium' | 'low' | 'none';
@@ -36,13 +37,6 @@ export const EMPTY_TASK_FILTERS: TaskFilters = {
 export const NO_CATEGORY = '__none__';
 
 const FACETS = Object.keys(EMPTY_TASK_FILTERS) as TaskFilterFacet[];
-
-/** Same "today" as the Tasks page sections (Vencidas, Hoje…) */
-function todayKey(): string {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return today.toISOString().split('T')[0];
-}
 
 /** The option values `task` belongs to in `facet` */
 function facetValues(task: Task, facet: TaskFilterFacet, today: string): string[] {
@@ -83,7 +77,7 @@ function matches(task: Task, filters: TaskFilters, today: string, except?: TaskF
 
 export function applyTaskFilters(tasks: Task[], filters: TaskFilters): Task[] {
   if (countActiveFilters(filters) === 0) return tasks;
-  const today = todayKey();
+  const today = getLocalDateKey(new Date());
   return tasks.filter((task) => matches(task, filters, today));
 }
 
@@ -96,7 +90,7 @@ export function countFacetOptions(
   filters: TaskFilters,
   facet: TaskFilterFacet,
 ): Map<string, number> {
-  const today = todayKey();
+  const today = getLocalDateKey(new Date());
   const counts = new Map<string, number>();
   for (const task of tasks) {
     if (!matches(task, filters, today, facet)) continue;

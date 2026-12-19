@@ -138,26 +138,28 @@
       "pendingUpdateFailed": "Não foi possível atualizar a sugestão de tarefa."
     },
     "header": {
-      "collapseAll": "Colapsar tudo",
+      "collapseAll": "Recolher tudo",
       "expandAll": "Expandir tudo",
+      "expandAllExceptCompleted": "Expandir tudo, exceto Concluídas",
       "filter": "Filtrar",
       "filterWithCount": "Filtrar ({{total}})",
       "reviewOverdue": "Revisar tarefas vencidas",
       "recap": "Recap"
     },
-    "dropHere": "✨ Solte aqui para mover",
+    "dropHere": "Solte aqui para mover",
     "loading": "Carregando tarefas...",
     "empty": {
       "categoryHint": "Use categorias para filtrar, priorizar e visualizar melhor o que importa.",
       "listEmpty": "Nenhuma tarefa encontrada nesta lista.",
-      "filteredTitle": "Nenhuma tarefa encontrada",
-      "filteredDescription": "Ajuste ou limpe os filtros para ver outras tarefas.",
-      "firstTask": "Crie sua primeira tarefa para começar a organizar seu dia."
+      "filteredTitle": "Nenhum resultado",
+      "filteredDescription": "Ajuste ou limpe os filtros.",
+      "firstTaskTitle": "Nenhuma tarefa",
+      "firstTask": "Crie sua primeira tarefa."
     },
     "integrations": {
-      "title": "Integrações",
-      "titleWithCount": "Integrações ({{total}})",
-      "loading": "Carregando sugestões..."
+      "title": "Sugestões a confirmar",
+      "titleWithCount": "Sugestões a confirmar ({{total}})",
+      "loading": "Buscando sugestões…"
     },
     "sections": {
       "overdue": {
@@ -166,23 +168,23 @@
       },
       "today": {
         "title": "Hoje",
-        "empty": "Nenhuma tarefa para hoje"
+        "empty": "Nada para hoje"
       },
       "tomorrow": {
         "title": "Amanhã",
-        "empty": "Nenhuma tarefa para amanhã"
+        "empty": "Nada para amanhã"
       },
       "thisWeek": {
-        "title": "Esta semana",
-        "empty": "Nenhuma tarefa para esta semana"
+        "title": "Restante da semana",
+        "empty": "Nada para o restante da semana"
       },
       "nextWeek": {
         "title": "Próxima semana",
-        "empty": "Nenhuma tarefa para a próxima semana"
+        "empty": "Nada para a próxima semana"
       },
       "later": {
-        "title": "Mais tarde",
-        "empty": "Nenhuma tarefa futura com data"
+        "title": "Após a próxima semana",
+        "empty": "Nada após a próxima semana"
       },
       "noDate": {
         "title": "Sem data",
@@ -190,7 +192,7 @@
       },
       "completed": {
         "title": "Concluídas",
-        "empty": "Nenhuma tarefa concluída"
+        "empty": "Nenhuma outra tarefa concluída"
       }
     }
   }

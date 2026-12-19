@@ -24,6 +24,7 @@ import { Button, Chip, Tooltip } from '../../../ui';
 import { NoteActionsMenu } from '../../notes/NoteActionsMenu';
 import { useScrollFade } from '../../notes/useScrollFade';
 import { parseDateString } from '../../../../lib/utils';
+import { getLocalDateKey } from '../../../../lib/taskDateGroup';
 import { i18n, useFormat } from '../../../../i18n';
 import { formatFrequencyChip, parseRecurrenceConfig } from '../../../../lib/recurrence';
 import { formatRemindersChipLabel } from '../../../../lib/reminders';
@@ -335,7 +336,7 @@ function TaskDetails({
     if (!task) return;
     if (!date) return handleDateClear();
     try {
-      await onUpdateTask(task.id, { dueDate: date.toISOString().split('T')[0] });
+      await onUpdateTask(task.id, { dueDate: getLocalDateKey(date) });
     } catch (error) {
       console.error('Failed to update task date:', error);
     }
@@ -436,16 +437,11 @@ function TaskDetails({
     if (!task) return;
 
     // Recurrence needs a starting due date to anchor to — default to today
-    // when the user configures a frequency before picking a date. Hours must
-    // be zeroed before the dueDate is later serialized with toISOString(),
-    // otherwise evening local time in negative UTC-offset zones rolls over
-    // to tomorrow's date once converted to UTC.
+    // when the user configures a frequency before picking a date.
     const needsDefaultDate = next.recurrenceType !== 'none' && !selectedDate;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
     try {
       await onUpdateTask(task.id, {
-        ...(needsDefaultDate && { dueDate: today.toISOString().split('T')[0] }),
+        ...(needsDefaultDate && { dueDate: getLocalDateKey(new Date()) }),
         recurrence_type: next.recurrenceType,
         recurrence_config: next.recurrenceConfig ? JSON.stringify(next.recurrenceConfig) : null,
         recurrence_until:

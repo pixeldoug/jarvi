@@ -1,3 +1,11 @@
+/** Due dates are local calendar days. Converting midnight to UTC can return the previous day. */
+export function getLocalDateKey(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 /**
  * Weeks start on the locale's first weekday (`getWeekStartsOn`: Monday in
  * pt-BR, Sunday in en-US). `weekStartsOn` is 0 = Sunday … 6 = Saturday.
@@ -24,8 +32,8 @@ export function getNextWeekBounds(today: Date, weekStartsOn: number): { start: s
   weekStartAfterNextWeek.setDate(nextWeekStart.getDate() + 7);
 
   return {
-    start: nextWeekStart.toISOString().split('T')[0],
-    end: weekStartAfterNextWeek.toISOString().split('T')[0],
+    start: getLocalDateKey(nextWeekStart),
+    end: getLocalDateKey(weekStartAfterNextWeek),
   };
 }
 
@@ -40,7 +48,7 @@ export function getCurrentWeekUpcomingBounds(today: Date, weekStartsOn: number):
   const { start: nextWeekStartStr } = getNextWeekBounds(today, weekStartsOn);
 
   return {
-    start: dayAfterTomorrow.toISOString().split('T')[0],
+    start: getLocalDateKey(dayAfterTomorrow),
     end: nextWeekStartStr,
   };
 }
@@ -49,10 +57,10 @@ export function getCurrentWeekUpcomingBounds(today: Date, weekStartsOn: number):
 export function taskDateGroup(now: Date, weekStartsOn: number) {
   const today = new Date(now);
   today.setHours(0, 0, 0, 0);
-  const todayStr = today.toISOString().split('T')[0];
+  const todayStr = getLocalDateKey(today);
   const tomorrow = new Date(today);
   tomorrow.setDate(today.getDate() + 1);
-  const tomorrowStr = tomorrow.toISOString().split('T')[0];
+  const tomorrowStr = getLocalDateKey(tomorrow);
   const nextWeek = getNextWeekBounds(today, weekStartsOn);
 
   return (task: { due_date?: string | null; completed?: boolean }) => {

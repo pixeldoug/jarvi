@@ -140,24 +140,26 @@
     "header": {
       "collapseAll": "Collapse all",
       "expandAll": "Expand all",
+      "expandAllExceptCompleted": "Expand all except Completed",
       "filter": "Filter",
       "filterWithCount": "Filter ({{total}})",
       "reviewOverdue": "Review overdue tasks",
       "recap": "Recap"
     },
-    "dropHere": "✨ Drop here to move",
+    "dropHere": "Drop here to move",
     "loading": "Loading tasks...",
     "empty": {
       "categoryHint": "Use categories to filter, prioritize, and see what matters at a glance.",
       "listEmpty": "No tasks in this list.",
-      "filteredTitle": "No tasks found",
-      "filteredDescription": "Adjust or clear the filters to see other tasks.",
-      "firstTask": "Create your first task to start organizing your day."
+      "filteredTitle": "No results",
+      "filteredDescription": "Adjust or clear your filters.",
+      "firstTaskTitle": "No tasks",
+      "firstTask": "Create your first task."
     },
     "integrations": {
-      "title": "Integrations",
-      "titleWithCount": "Integrations ({{total}})",
-      "loading": "Loading suggestions..."
+      "title": "Suggestions to confirm",
+      "titleWithCount": "Suggestions to confirm ({{total}})",
+      "loading": "Loading suggestions…"
     },
     "sections": {
       "overdue": {
@@ -173,16 +175,16 @@
         "empty": "Nothing due tomorrow"
       },
       "thisWeek": {
-        "title": "This week",
-        "empty": "Nothing due this week"
+        "title": "Rest of this week",
+        "empty": "Nothing due for the rest of this week"
       },
       "nextWeek": {
         "title": "Next week",
         "empty": "Nothing due next week"
       },
       "later": {
-        "title": "Later",
-        "empty": "No upcoming tasks with a date"
+        "title": "After next week",
+        "empty": "Nothing due after next week"
       },
       "noDate": {
         "title": "No date",
@@ -190,7 +192,7 @@
       },
       "completed": {
         "title": "Completed",
-        "empty": "No completed tasks"
+        "empty": "No other completed tasks"
       }
     }
   }
