@@ -1,0 +1,26 @@
+.suggestion {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--sizes-3);
+}
+
+.suggestion > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.suggestion .title {
+  width: 100%;
+  field-sizing: content;
+  min-height: var(--typography-label-md-line-height);
+  max-height: 18rem;
+  overflow-wrap: anywhere;
+  font-family: var(--typography-body-md-font-family);
+}
+
+@media (max-width: 540px) {
+  .suggestion {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

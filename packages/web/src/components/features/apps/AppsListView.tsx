@@ -37,6 +37,8 @@ export function AppIcon({ app }: { app: AppDefinition }) {
 }
 
 export function isAppConnected(appId: AppId, connections: AppConnections): boolean {
+  if (appId === 'gmail') return connections.mail.gmail.linked;
+  if (appId === 'outlook-mail') return connections.mail.outlook.linked;
   if (appId === 'whatsapp') return connections.whatsappLinked;
   if (appId === 'ai') return connections.aiLinked;
   if (appId === 'google-calendar') return connections.googleCalendarLinked;
@@ -45,6 +47,10 @@ export function isAppConnected(appId: AppId, connections: AppConnections): boole
 
 /** Google Calendar needs the backend's Google OAuth settings; until then it is "Em breve". */
 export function isAppAvailable(app: AppDefinition, connections: AppConnections): boolean {
+  if (app.id === 'gmail' || app.id === 'outlook-mail') {
+    const mail = connections.mail[app.id === 'gmail' ? 'gmail' : 'outlook'];
+    return app.available && (mail.configured || mail.linked);
+  }
   if (app.id === 'google-calendar') {
     return app.available && (connections.googleCalendarConfigured || connections.googleCalendarLinked);
   }

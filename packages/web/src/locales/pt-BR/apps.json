@@ -13,11 +13,11 @@
     },
     "gmail": {
       "name": "Gmail",
-      "description": "Deixe a Jarvi te ajudar com seus emails do Google."
+      "description": "Crie tarefas a partir dos assuntos dos seus e-mails."
     },
     "outlook-mail": {
       "name": "Outlook Mail",
-      "description": "Deixe a Jarvi te ajudar com seus emails do Outlook."
+      "description": "Crie tarefas a partir dos assuntos dos seus e-mails."
     },
     "google-calendar": {
       "name": "Google Calendar",
@@ -67,29 +67,26 @@
       "unlinked": "WhatsApp desvinculado com sucesso."
     }
   },
-  "gmail": {
-    "title": "Gmail",
-    "subtitle": "Conecte seu Gmail para que a Jarvi identifique emails que precisam de ação e os transforme em tarefas automaticamente.",
-    "connectWithGoogle": "Conectar com Google",
-    "redirectHelper": "Você será redirecionado para autenticação do Google. Jarvi solicitará apenas acesso de leitura aos seus emails.",
-    "syncNew": "Sincronizar novos",
-    "reanalyzeAll": "Re-analisar tudo",
-    "syncHelper": "\"Sincronizar novos\" analisa apenas emails ainda não verificados. \"Re-analisar tudo\" refaz a análise dos últimos 3 dias completos.",
-    "syncResultCreated": "{{created}} tarefa(s) sugerida(s) a partir de {{analyzed}} email(s) analisado(s).",
-    "syncResultNone": "{{analyzed}} email(s) analisado(s). Nenhuma ação necessária encontrada.",
-    "success": {
-      "connected": "Gmail conectado com sucesso!",
-      "disconnected": "Gmail desconectado com sucesso."
-    },
-    "errors": {
-      "connectFailed": "Falha ao conectar Gmail: {{reason}}",
-      "status": "Erro ao verificar status do Gmail",
-      "startConnect": "Erro ao iniciar conexão com Gmail",
-      "connect": "Erro ao conectar Gmail",
-      "disconnect": "Erro ao desconectar Gmail",
-      "sync": "Erro ao sincronizar emails",
-      "resync": "Erro ao re-sincronizar emails"
-    }
+  "mail": {
+    "intro": "Escolha uma conta para revisar até dez assuntos da caixa de entrada. Você decide quais viram tarefas.",
+    "manual": "Leitura só quando você pedir.",
+    "consent": "Ao conectar, você autoriza a Jarvi a consultar metadados e identificar a conta. A Jarvi guarda o acesso criptografado até você desconectar. Não lê o corpo nem anexos, não envia e não altera e-mails.",
+    "connect": "Autorizar leitura no {{app}}",
+    "connected": "Conta conectada. Abra Gerenciar para consultar os assuntos.",
+    "connectFailed": "Não foi possível concluir a conexão. Tente de novo na mesma aba.",
+    "failed": "Não foi possível concluir a operação. Tente novamente ou reconecte a conta.",
+    "changed": "A prévia expirou, a conta mudou ou a tarefa já existe. Consulte os assuntos de novo.",
+    "limit": "Não foi possível criar a tarefa. Confira sua sessão e o limite do seu plano.",
+    "account": "Conta {{id}}",
+    "unavailable": "Acesso indisponível. Reconecte a conta.",
+    "review": "Confira os assuntos e edite o título antes de criar cada tarefa. Só o título confirmado será salvo e usado como qualquer tarefa da Jarvi.",
+    "preview": "Consultar assuntos",
+    "title": "Título da tarefa {{number}}",
+    "create": "Criar tarefa",
+    "created": "Tarefa criada na lista Sem data.",
+    "empty": "Nenhum assunto novo para revisar.",
+    "removeInfo": "Desconectar apaga o acesso desta conta na Jarvi e mantém as tarefas criadas. Para revogar a permissão também no provedor, use as configurações de segurança dele.",
+    "disconnected": "Conta desconectada da Jarvi."
   },
   "googleCalendar": {
     "title": "Google Calendar",

@@ -13,11 +13,11 @@
     },
     "gmail": {
       "name": "Gmail",
-      "description": "Let Jarvi help you with your Gmail inbox."
+      "description": "Turn email subjects into tasks."
     },
     "outlook-mail": {
       "name": "Outlook Mail",
-      "description": "Let Jarvi help you with your Outlook inbox."
+      "description": "Turn email subjects into tasks."
     },
     "google-calendar": {
       "name": "Google Calendar",
@@ -67,29 +67,26 @@
       "unlinked": "WhatsApp disconnected."
     }
   },
-  "gmail": {
-    "title": "Gmail",
-    "subtitle": "Connect Gmail so Jarvi can spot the emails that need action and turn them into tasks for you.",
-    "connectWithGoogle": "Connect with Google",
-    "redirectHelper": "You'll be sent to Google to sign in. Jarvi only asks for read access to your email.",
-    "syncNew": "Sync new",
-    "reanalyzeAll": "Re-check everything",
-    "syncHelper": "\"Sync new\" only checks emails Jarvi hasn't seen yet. \"Re-check everything\" goes over the last 3 full days again.",
-    "syncResultCreated": "{{created}} suggested task(s) from {{analyzed}} email(s) checked.",
-    "syncResultNone": "{{analyzed}} email(s) checked. Nothing needs your action.",
-    "success": {
-      "connected": "Gmail connected!",
-      "disconnected": "Gmail disconnected."
-    },
-    "errors": {
-      "connectFailed": "Couldn't connect Gmail: {{reason}}",
-      "status": "We couldn't check your Gmail status",
-      "startConnect": "We couldn't start connecting Gmail",
-      "connect": "We couldn't connect Gmail",
-      "disconnect": "We couldn't disconnect Gmail",
-      "sync": "We couldn't sync your emails",
-      "resync": "We couldn't re-sync your emails"
-    }
+  "mail": {
+    "intro": "Choose an account to review up to ten inbox subjects. You decide which ones become tasks.",
+    "manual": "Only checked when you ask.",
+    "consent": "Connecting lets Jarvi read metadata and identify your account. Jarvi stores encrypted access until you disconnect. It never reads message bodies or attachments, sends mail, or changes messages.",
+    "connect": "Allow read access to {{app}}",
+    "connected": "Account connected. Open Manage to review subjects.",
+    "connectFailed": "Could not finish connecting. Try again in the same tab.",
+    "failed": "Something went wrong. Try again or reconnect your account.",
+    "changed": "The preview expired, the account changed, or the task already exists. Check subjects again.",
+    "limit": "Could not create the task. Check your session and plan limit.",
+    "account": "Account {{id}}",
+    "unavailable": "Access unavailable. Reconnect your account.",
+    "review": "Check the subjects and edit the title before creating each task. Only the confirmed title is saved and used like any other Jarvi task.",
+    "preview": "Check subjects",
+    "title": "Task title {{number}}",
+    "create": "Create task",
+    "created": "Task created with no due date.",
+    "empty": "No new subjects to review.",
+    "removeInfo": "Disconnecting removes this account’s access from Jarvi and keeps the tasks you created. To revoke access with the provider too, visit its security settings.",
+    "disconnected": "Account disconnected from Jarvi."
   },
   "googleCalendar": {
     "title": "Google Calendar",

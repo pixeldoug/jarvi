@@ -1,7 +1,6 @@
 /**
  * App connection pages — the body of the app dialog opened from the Apps page.
- * WhatsApp, the AI assistants and Google Calendar (GoogleCalendarConnectPage)
- * are available; the other apps stay disabled.
+ * Availability of mail and Calendar also depends on server configuration.
  *
  * Figma: https://figma.com/design/TM2wS5y3DkyW9bvfP7xzHK/JarviDS-App
  * Nodes: 40001302-3829 / 40001305-4219 / 40001305-4296 (WA flow)
@@ -12,7 +11,6 @@ import { useTranslation } from 'react-i18next';
 import { Button, ConnectionChip, Input } from '../../ui';
 import { useAuth } from '../../../contexts/AuthContext';
 import { formatWhatsAppPhone } from '../../../lib/whatsappPhone';
-import { consumeUrlSecret } from '../../../lib/urlSecrets';
 import { i18n } from '../../../i18n';
 import googleCalendarIcon from '../../../assets/icons/google-calendar.png';
 import styles from './AppConnectPages.module.css';
@@ -22,41 +20,6 @@ import styles from './AppConnectPages.module.css';
 // ============================================================================
 
 export const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
-
-// Returning from Google, the callback hands back a sealed handoff (main.tsx
-// moved it out of the URL before analytics loaded). Redeem it with this user's
-// token; the backend rejects one issued to a different account. Shared
-// promise: StrictMode runs effects twice.
-let gmailConfirmation: Promise<void> | null = null;
-
-const completeGmailConnectFromUrl = (token: string): Promise<void> => {
-  const params = new URLSearchParams(window.location.search);
-  if (params.get('gmail') !== 'confirm') return gmailConfirmation ?? Promise.resolve();
-
-  const url = new URL(window.location.href);
-  url.searchParams.delete('gmail');
-  window.history.replaceState({}, '', url.toString());
-  const handoff = consumeUrlSecret('handoff');
-
-  gmailConfirmation = (async () => {
-    try {
-      if (!handoff) throw new Error('missing_handoff');
-      const res = await fetch(`${API_URL}/api/gmail/complete`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ handoff }),
-      });
-      const data = await parseApiPayload(res);
-      url.searchParams.set('gmail', res.ok ? 'connected' : 'error');
-      if (!res.ok) url.searchParams.set('reason', String(data.error || 'unknown'));
-    } catch (err) {
-      url.searchParams.set('gmail', 'error');
-      url.searchParams.set('reason', err instanceof Error && err.message === 'missing_handoff' ? 'missing_handoff' : 'network');
-    }
-    window.history.replaceState({}, '', url.toString());
-  })();
-  return gmailConfirmation;
-};
 
 export type AppId =
   | 'whatsapp'
@@ -81,8 +44,8 @@ export interface AppDefinition {
 export const APPS: AppDefinition[] = [
   { id: 'whatsapp', icon: '/icons/apps/whatsapp.svg', available: true },
   { id: 'ai', icon: '', available: true },
-  { id: 'gmail', icon: '/icons/apps/gmail.svg', available: false },
-  { id: 'outlook-mail', icon: '/icons/apps/outlook.svg', available: false },
+  { id: 'gmail', icon: '/icons/apps/gmail.svg', available: true },
+  { id: 'outlook-mail', icon: '/icons/apps/outlook.svg', available: true },
   // Available once the backend has its Google OAuth settings (see AppsListView)
   { id: 'google-calendar', icon: googleCalendarIcon, available: true },
   { id: 'alexa', icon: '/icons/apps/alexa.svg', available: false },
@@ -420,242 +383,6 @@ export function WhatsAppConnectPage() {
               {t('whatsapp.addEmailToUnlink')}
             </p>
           )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ============================================================================
-// GMAIL CONNECTION SUB-PAGE
-// ============================================================================
-
-export function GmailConnectPage() {
-  const { t } = useTranslation(['apps', 'common']);
-  const { token } = useAuth();
-
-  const [connected, setConnected] = useState(false);
-  const [statusLoading, setStatusLoading] = useState(true);
-  const [connectLoading, setConnectLoading] = useState(false);
-  const [disconnectLoading, setDisconnectLoading] = useState(false);
-  const [syncLoading, setSyncLoading] = useState(false);
-  const [resyncLoading, setResyncLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [successMsg, setSuccessMsg] = useState('');
-
-  const clearFeedback = () => {
-    setError('');
-    setSuccessMsg('');
-  };
-
-  // Check connection status on mount and when returning from OAuth redirect
-  useEffect(() => {
-    if (!token) return;
-    let cancelled = false;
-
-    const checkStatus = async () => {
-      setStatusLoading(true);
-      try {
-        await completeGmailConnectFromUrl(token);
-
-        const res = await fetch(`${API_URL}/api/gmail/status`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const data = await parseApiPayload(res);
-        if (cancelled) return;
-        setConnected(Boolean(data.connected));
-
-        // Handle query params set by the OAuth callback redirect
-        const params = new URLSearchParams(window.location.search);
-        const gmailParam = params.get('gmail');
-        if (gmailParam === 'connected') {
-          setSuccessMsg(t('gmail.success.connected'));
-          setConnected(true);
-          // Clean up URL
-          const url = new URL(window.location.href);
-          url.searchParams.delete('gmail');
-          window.history.replaceState({}, '', url.toString());
-        } else if (gmailParam === 'error') {
-          const reason = params.get('reason') ?? 'unknown';
-          setError(t('gmail.errors.connectFailed', { reason }));
-          const errorUrl = new URL(window.location.href);
-          errorUrl.searchParams.delete('gmail');
-          errorUrl.searchParams.delete('reason');
-          window.history.replaceState({}, '', errorUrl.toString());
-        }
-      } catch (err) {
-        if (!cancelled) setError(t('gmail.errors.status'));
-      } finally {
-        if (!cancelled) setStatusLoading(false);
-      }
-    };
-
-    void checkStatus();
-    return () => {
-      cancelled = true;
-    };
-    // `t` is read when a message is set, not a reason to re-check the status.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token]);
-
-  const handleConnect = async () => {
-    clearFeedback();
-    setConnectLoading(true);
-    try {
-      const res = await fetch(`${API_URL}/api/gmail/connect`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await parseApiPayload(res);
-      if (!res.ok) throw new Error(String(data.error || t('gmail.errors.startConnect')));
-      const url = typeof data.url === 'string' ? data.url : '';
-      if (url) window.location.href = url;
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('gmail.errors.connect'));
-    } finally {
-      setConnectLoading(false);
-    }
-  };
-
-  const handleDisconnect = async () => {
-    clearFeedback();
-    setDisconnectLoading(true);
-    try {
-      const res = await fetch(`${API_URL}/api/gmail/disconnect`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await parseApiPayload(res);
-      if (!res.ok) throw new Error(String(data.error || t('gmail.errors.disconnect')));
-      setConnected(false);
-      setSuccessMsg(t('gmail.success.disconnected'));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('gmail.errors.disconnect'));
-    } finally {
-      setDisconnectLoading(false);
-    }
-  };
-
-  /** "N tarefa(s) sugerida(s)…" from a sync response */
-  const syncResultMessage = (data: Record<string, unknown>): string => {
-    const created = typeof data.created === 'number' ? data.created : 0;
-    const analyzed = typeof data.analyzed === 'number' ? data.analyzed : 0;
-    return created > 0
-      ? t('gmail.syncResultCreated', { created, analyzed })
-      : t('gmail.syncResultNone', { analyzed });
-  };
-
-  const handleSyncNow = async () => {
-    clearFeedback();
-    setSyncLoading(true);
-    try {
-      const res = await fetch(`${API_URL}/api/gmail/sync`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await parseApiPayload(res);
-      if (!res.ok) throw new Error(String(data.error || t('gmail.errors.sync')));
-      setSuccessMsg(syncResultMessage(data));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('gmail.errors.sync'));
-    } finally {
-      setSyncLoading(false);
-    }
-  };
-
-  const handleResync = async () => {
-    clearFeedback();
-    setResyncLoading(true);
-    try {
-      // Clear processed history first so all emails are re-analyzed
-      await fetch(`${API_URL}/api/gmail/processed`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      // Then run a fresh sync
-      const res = await fetch(`${API_URL}/api/gmail/sync`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await parseApiPayload(res);
-      if (!res.ok) throw new Error(String(data.error || t('gmail.errors.resync')));
-      setSuccessMsg(syncResultMessage(data));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('gmail.errors.resync'));
-    } finally {
-      setResyncLoading(false);
-    }
-  };
-
-  return (
-    <div className={styles.subPageWrapper}>
-      {/* App identity header */}
-      <div className={styles.subPageAppHeader}>
-        <div className={styles.iconContainer}>
-          <img
-            src="/icons/apps/gmail.svg"
-            alt={t('gmail.title')}
-            className={styles.appIcon}
-            draggable={false}
-          />
-        </div>
-        <h1 className={styles.subPageAppName}>{t('gmail.title')}</h1>
-      </div>
-
-      <p className={styles.pageSubtitle}>{t('gmail.subtitle')}</p>
-
-      {/* Feedback */}
-      {statusLoading && <p className={styles.pageSubtitle}>{t('common:status.loading')}</p>}
-      {error && <p className={styles.feedbackError}>{error}</p>}
-      {successMsg && <p className={styles.feedbackSuccess}>{successMsg}</p>}
-
-      {/* ── NOT CONNECTED ─────────────────────────────────────────── */}
-      {!statusLoading && !connected && (
-        <div className={styles.formSection}>
-          <Button
-            variant="primary"
-            loading={connectLoading}
-            disabled={connectLoading}
-            onClick={handleConnect}
-          >
-            {t('gmail.connectWithGoogle')}
-          </Button>
-          <p className={styles.helperText}>{t('gmail.redirectHelper')}</p>
-        </div>
-      )}
-
-      {/* ── CONNECTED ─────────────────────────────────────────────── */}
-      {!statusLoading && connected && (
-        <div className={styles.formSection}>
-          <div className={styles.connectedRow}>
-            <ConnectionChip />
-            <div className={styles.connectedActions}>
-              <Button
-                variant="secondary"
-                loading={syncLoading}
-                disabled={syncLoading || resyncLoading || disconnectLoading}
-                onClick={handleSyncNow}
-              >
-                {t('gmail.syncNew')}
-              </Button>
-              <Button
-                variant="secondary"
-                loading={resyncLoading}
-                disabled={resyncLoading || syncLoading || disconnectLoading}
-                onClick={handleResync}
-              >
-                {t('gmail.reanalyzeAll')}
-              </Button>
-              <Button
-                variant="secondary"
-                loading={disconnectLoading}
-                disabled={disconnectLoading || syncLoading || resyncLoading}
-                onClick={handleDisconnect}
-              >
-                {t('common:actions.disconnect')}
-              </Button>
-            </div>
-          </div>
-          <p className={styles.helperText}>{t('gmail.syncHelper')}</p>
         </div>
       )}
     </div>
