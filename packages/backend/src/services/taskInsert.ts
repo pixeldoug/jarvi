@@ -11,6 +11,7 @@
 
 import { v4 as uuidv4 } from 'uuid';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
+import { atomic } from '../database/atomic';
 import { getIO, hasIO } from '../utils/ioManager';
 import { recordTaskCreated } from './taskTelemetry';
 import { requestCalendarExport } from './googleCalendar/sync';
@@ -29,7 +30,14 @@ export interface InsertTaskFields {
   time: string | null;
 }
 
+/** Used for next steps only: the note, links and tasks commit together. */
+export interface NoteTaskTransaction {
+  write: (sql: string, args: unknown[]) => Promise<number>;
+  afterCommit: (action: () => void) => void;
+}
+
 export interface InsertTaskOptions {
+  transaction?: NoteTaskTransaction;
   source: InsertedTaskSource;
   /** For unconfirmed MCP creates. Notes already claim each next step by id. */
   checkPendingDuplicate?: boolean;
@@ -73,49 +81,36 @@ async function readUserEmail(userId: string): Promise<string> {
 
 export class PendingTaskDuplicate extends Error {}
 
-// The same pending task may be submitted twice before either client sees a
-// response. SQLite serializes the conditional insert as a single write. On
-// Postgres take the user lock in a separate statement so the INSERT sees the
-// previous transaction's commit, even when the requests hit different replicas.
 const insertSql = `INSERT INTO tasks
   (id, user_id, title, description, priority, category, due_date, time, source, source_note_id, created_at, updated_at)
-  SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12`;
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`;
 
-const unlessPending = ` WHERE NOT EXISTS (
-  SELECT 1 FROM tasks
-  WHERE user_id = $2 AND completed = FALSE
-    AND LOWER(TRIM(title)) = LOWER($3)
-    AND COALESCE(category, '') = COALESCE($6, '')
-    AND ((due_date IS NULL AND CAST($7 AS TIMESTAMP) IS NULL) OR DATE(due_date) = DATE($7))
-    AND CASE WHEN LOWER(TRIM(time)) IN ('null', 'undefined') THEN ''
-             ELSE COALESCE(TRIM(time), '') END = COALESCE($8, '')
-)`;
+// SQLite LOWER only handles ASCII. Compare the candidate titles in the same
+// Unicode form on both databases, without discarding accents.
+function comparableTitle(title: string) {
+  return title.trim().normalize('NFC').toLowerCase();
+}
 
-async function insertRow(userId: string, values: (string | null)[], checkDuplicate: boolean) {
-  const sql = checkDuplicate ? insertSql + unlessPending : insertSql;
-  if (!isPostgreSQL()) {
-    const result = await getDatabase().run(sql, values);
-    if (checkDuplicate && !result.changes) throw new PendingTaskDuplicate();
-    return;
-  }
-  if (!checkDuplicate) {
-    await getPool().query(sql, values);
-    return;
-  }
-
-  const client = await getPool().connect();
-  try {
-    await client.query('BEGIN');
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`mcp:create:${userId}`]);
-    const result = await client.query(sql, values);
-    if (!result.rowCount) throw new PendingTaskDuplicate();
-    await client.query('COMMIT');
-  } catch (error) {
-    await client.query('ROLLBACK').catch(() => undefined);
-    throw error;
-  } finally {
-    client.release();
-  }
+async function insertUnlessPending(userId: string, fields: InsertTaskFields, values: (string | null)[]) {
+  await atomic(async (write, rows) => {
+    // SQLite already holds a write lock. In PostgreSQL a separate statement
+    // must acquire the lock so the query sees any competing insert's commit.
+    if (isPostgreSQL()) {
+      await rows('SELECT pg_advisory_xact_lock(hashtext($1))', [`mcp:create:${userId}`]);
+    }
+    const pending = await rows<{ title: string }>(
+      `SELECT title FROM tasks
+        WHERE user_id = $1 AND completed = FALSE
+          AND COALESCE(category, '') = COALESCE($2, '')
+          AND DATE(due_date) IS NOT DISTINCT FROM DATE($3)
+          AND CASE WHEN LOWER(TRIM(time)) IN ('null', 'undefined') THEN ''
+                   ELSE COALESCE(TRIM(time), '') END = COALESCE($4, '')`,
+      [userId, fields.category, fields.dueDate, fields.time],
+    );
+    const title = comparableTitle(fields.title);
+    if (pending.some((task) => comparableTitle(task.title) === title)) throw new PendingTaskDuplicate();
+    if (await write(insertSql, values) !== 1) throw new Error('Task was not saved');
+  });
 }
 
 /** Inserts the task and returns its id. */
@@ -129,22 +124,36 @@ export async function insertTask(
   const { title, description, priority, category, dueDate, time } = fields;
   const sourceNoteId = options.sourceNoteId ?? null;
 
-  await insertRow(
-    userId,
-    [taskId, userId, title, description, priority, category, dueDate, time, options.source, sourceNoteId, now, now],
-    options.checkPendingDuplicate === true,
-  );
+  const values = [taskId, userId, title, description, priority, category, dueDate, time, options.source, sourceNoteId, now, now];
+  const tx = options.transaction;
+  if (tx) {
+    if (options.source !== 'notes' || options.email === undefined || options.checkPendingDuplicate) {
+      throw new Error('Expected a note batch with a known account');
+    }
+    if (await tx.write(insertSql, values) !== 1) throw new Error('Missing task after note step insert');
+  } else if (options.checkPendingDuplicate) {
+    await insertUnlessPending(userId, fields, values);
+  } else if (isPostgreSQL()) {
+    await getPool().query(insertSql, values);
+  } else {
+    await getDatabase().run(insertSql, values);
+  }
 
-  recordTaskCreated({
-    userId,
-    email: options.email ?? (await readUserEmail(userId)),
-    source: options.source,
-    taskId,
-    priority,
-    hasDueDate: Boolean(dueDate),
-    hasCategory: Boolean(category),
-    hasRecurrence: false,
-  });
-  if (options.notify !== false) emitTaskEvent(userId, 'task:created', options.source);
+  const email = options.email ?? (await readUserEmail(userId));
+  const publish = () => {
+    recordTaskCreated({
+      userId,
+      email,
+      source: options.source,
+      taskId,
+      priority,
+      hasDueDate: Boolean(dueDate),
+      hasCategory: Boolean(category),
+      hasRecurrence: false,
+    });
+    if (options.notify !== false) emitTaskEvent(userId, 'task:created', options.source);
+  };
+  if (tx) tx.afterCommit(publish);
+  else publish();
   return taskId;
 }

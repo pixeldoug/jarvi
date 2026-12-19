@@ -326,6 +326,8 @@ const errors = {
     taskNotFound: 'Tarefa não encontrada.',
     titleRequired: 'Título é obrigatório.',
     invalidTime: 'Informe um horário entre 00:00 e 23:59 no formato HH:MM.',
+    taskConflict: 'A descrição mudou. Consulte a tarefa antes de tentar de novo.',
+    taskInlineMedia: 'Esta descrição contém arquivos no meio do texto. Edite a descrição no app para preservar os arquivos.',
     pendingDuplicate: 'Já existe uma tarefa pendente com esse título, data, horário e categoria. Nenhuma tarefa foi criada. Pergunte se a pessoa quer outra igual. Só nesse caso repita com allow_duplicate=true.',
     titleTooLong: 'O título pode ter até 300 caracteres.',
     descriptionTooLong: 'A descrição pode ter até 8.000 caracteres.',

@@ -232,7 +232,12 @@ export async function searchUserTasks(
   }
 
   if (filters.dueTo) {
-    conditions.push(`due_date <= ${ph()}`);
+    // A day includes every timestamp on that day, not only midnight.
+    if (/^\d{4}-\d{2}-\d{2}$/.test(filters.dueTo)) {
+      conditions.push(pg ? `due_date < ${ph()}::date + 1` : `substr(due_date, 1, 10) <= ${ph()}`);
+    } else {
+      conditions.push(`due_date <= ${ph()}`);
+    }
     params.push(filters.dueTo);
   }
 

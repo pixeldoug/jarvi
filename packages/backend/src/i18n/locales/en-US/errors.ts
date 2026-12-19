@@ -319,6 +319,8 @@ const errors = {
     taskNotFound: 'Task not found.',
     titleRequired: 'Title is required.',
     invalidTime: 'Enter a time between 00:00 and 23:59 in HH:MM format.',
+    taskConflict: 'The description changed. Read the latest task before trying again.',
+    taskInlineMedia: 'This description contains embedded files. Edit it in the app to preserve the files.',
     pendingDuplicate: 'A task with this title, date, time and category is already open. No task was created. Ask whether to create another one. Only then retry with allow_duplicate=true.',
     titleTooLong: 'The title can have up to 300 characters.',
     descriptionTooLong: 'The description can have up to 8,000 characters.',

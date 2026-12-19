@@ -106,6 +106,7 @@ const common = {
     restoreVersion: 'Restaurar versão da nota',
     restoreVersionHelp: 'Restaura a versão escolhida pela pessoa. Confirme a versão antes de substituir o texto. Use o updated_at da nota atual.',
     steps: 'Transformar passos em tarefas',
+    legacySteps: 'Há próximos passos antigos sem identificador. Abra a nota uma vez no Jarvi e consulte a nota novamente para vê-los.',
     stepsHelp: 'Use apenas os step_id de get_note escolhidos pela pessoa. Se ela quiser vincular uma tarefa existente, informe link_task_id. Confira o status de cada passo. Não cria lembretes.',
   },
 };

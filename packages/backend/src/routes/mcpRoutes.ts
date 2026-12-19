@@ -30,6 +30,14 @@ import { getRequestLocale } from '../middleware/locale';
 
 const router = Router();
 
+// Discovery metadata is public. Grants, credentials and account-specific
+// tools must not be reused by a browser or intermediary after a scope change.
+router.use(['/oauth', '/api/oauth', '/api/mcp', '/mcp'], (_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  res.set('Pragma', 'no-cache');
+  next();
+});
+
 /** A JSON-RPC answer refusing a `tools/call` (single message only), or null for anything else. */
 function proToolCallRefusal(body: unknown, text: string): Record<string, unknown> | null {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
@@ -219,6 +227,7 @@ router.post('/api/mcp/clients/revoke', authenticateToken, async (req, res) => {
 });
 
 router.all('/mcp', async (req: Request, res: Response) => {
+  res.append('Access-Control-Expose-Headers', 'WWW-Authenticate');
   const header = req.headers.authorization;
   const token = header?.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : '';
   const base = publicBaseUrl(req);

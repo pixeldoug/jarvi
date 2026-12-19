@@ -5,8 +5,9 @@ import { sanitizeTimeString } from '../../utils/taskTime';
 import { generateNextOccurrenceIfRecurring } from '../recurrenceService';
 import { cancelPendingRemindersForTask, rescheduleRemindersForTask } from '../reminderService';
 import { emitTaskEvent, insertTask, PendingTaskDuplicate } from '../taskInsert';
-import { keepTaskDescriptionVersion } from '../taskDescriptionVersionService';
+import { keepTaskDescriptionVersion, withAttachmentsOf } from '../taskDescriptionVersionService';
 import { prepareDescriptionForStorage } from '../agent/core/prepareDescriptionForStorage';
+import { toModelVisible } from '../agent/core/toolResultForModel';
 import {
   getTaskById,
   getUserCategories,
@@ -18,8 +19,8 @@ import {
 import type { TaskRow } from '../agent/core/types';
 import { DEFAULT_LOCALE, getUserLocale, t, type Locale, type TranslationKey, type TranslationVars } from '../../i18n';
 import { releaseUsage } from '../planService';
-
-const TIMEZONE = 'America/Sao_Paulo';
+import { getUserTimezone } from '../noteService';
+import { atomic } from '../../database/atomic';
 
 /**
  * A tool input problem the assistant relays to the person. Carries a catalog
@@ -52,12 +53,27 @@ function notify(userId: string, event: 'task:created' | 'task:changed'): void {
   emitTaskEvent(userId, event, 'mcp');
 }
 
+// The Markdown reader falls back to plain text for invalid editor JSON.
+// Don't expose a damaged document's previews or discard them during an edit.
+function hasDamagedAttachments(raw: string | null | undefined): boolean {
+  if (!raw?.trimStart().startsWith('{') || !raw.includes('"_attachments"')) return false;
+  try {
+    const doc = JSON.parse(raw);
+    return doc.type !== 'doc' || !Array.isArray(doc.content) || !Array.isArray(doc._attachments);
+  } catch {
+    return true;
+  }
+}
+
 function presentTask(task: TaskRow) {
   const time = task.time instanceof Date ? normalizeTaskTime(task.time) : sanitizeTimeString(task.time);
   return {
     id: task.id,
     title: task.title,
-    description: task.description ?? null,
+    // The editor document can contain megabytes of base64 file previews.
+    description: hasDamagedAttachments(task.description)
+      ? null
+      : toModelVisible({ description: task.description }).description || null,
     completed: Boolean(task.completed),
     priority: task.priority ?? null,
     category: task.category ?? null,
@@ -96,7 +112,7 @@ function cleanTitle(value: string): string {
   return title;
 }
 
-function cleanDueDate(value: string | null | undefined): string | null {
+export function cleanDueDate(value: string | null | undefined): string | null {
   const date = value?.trim();
   if (!date) return null;
   if (date.startsWith('0000') || !calendarDate.safeParse(date).success) {
@@ -105,19 +121,20 @@ function cleanDueDate(value: string | null | undefined): string | null {
   return date;
 }
 
-function cleanTime(value: string | null | undefined): string | null {
+export function cleanTime(value: string | null | undefined): string | null {
   const time = sanitizeTimeString(value);
   if (time && !clockTime.safeParse(time).success) throw new McpTaskError('errors.mcp.invalidTime');
   return time;
 }
 
-/** `locale` decides which relative-day words become dates ("hoje" / "today"). */
-function cleanDescription(description: string | null | undefined, locale: Locale): string | null {
+/** The language determines the words to resolve and the account's zone determines the date. */
+async function cleanDescription(userId: string, description: string | null | undefined): Promise<string | null> {
   if (description == null) return null;
   const trimmed = description.trim();
   if (!trimmed) return null;
   if (trimmed.length > 8000) throw new McpTaskError('errors.mcp.descriptionTooLong');
-  return prepareDescriptionForStorage(trimmed, TIMEZONE, locale);
+  const [timezone, locale] = await Promise.all([getUserTimezone(userId), getUserLocale(userId)]);
+  return prepareDescriptionForStorage(trimmed, timezone, locale);
 }
 
 export async function listTasks(
@@ -161,7 +178,7 @@ export async function createTask(userId: string, input: TaskInput & { allowDupli
   const dueDate = cleanDueDate(input.dueDate);
   const time = cleanTime(input.time);
   const category = await resolveCategory(userId, input.category);
-  const description = cleanDescription(input.description, await getUserLocale(userId));
+  const description = await cleanDescription(userId, input.description);
   try {
     const taskId = await insertTask(
       userId,
@@ -179,48 +196,65 @@ export async function updateTask(userId: string, taskId: string, input: TaskInpu
   const existing = await getTaskById(taskId, userId);
   if (!existing) throw new McpTaskError('errors.mcp.taskNotFound');
 
-  const title = input.title !== undefined ? cleanTitle(input.title) : existing.title;
-  const description =
-    input.description !== undefined
-      ? cleanDescription(input.description, await getUserLocale(userId))
-      : existing.description ?? null;
-  const priority = input.priority !== undefined ? cleanPriority(input.priority) : existing.priority ?? null;
-  // Only JSON null clears a schedule. Empty model placeholders mean "keep".
+  // Only JSON null clears a field. Never write a stale copy of an omitted
+  // field: the editor or a calendar import could have changed it meanwhile.
   const current = presentTask(existing);
-  const dueDate = input.dueDate === null ? null : cleanDueDate(input.dueDate) ?? current.due_date;
-  const time = input.time === null ? null : cleanTime(input.time) ?? current.time;
-  const category =
-    input.category !== undefined ? await resolveCategory(userId, input.category) : existing.category ?? null;
-  const now = new Date().toISOString();
+  let description: string | null | undefined;
+  if (input.description === null || input.description?.trim()) {
+    if (hasDamagedAttachments(existing.description)) throw new McpTaskError('errors.mcp.taskInlineMedia');
+    const text = await cleanDescription(userId, input.description);
+    if (text !== current.description) {
+      // Images and download links can be stored inside editor nodes, outside
+      // _attachments. Replacing the whole body would delete those files.
+      if (existing.description?.trimStart().startsWith('{') &&
+          /"type"\s*:\s*"image"|"href"\s*:\s*"data:/i.test(existing.description)) {
+        throw new McpTaskError('errors.mcp.taskInlineMedia');
+      }
+      description = withAttachmentsOf(text ?? '', existing.description) || null;
+    }
+  }
+  const patch = {
+    title: input.title === undefined ? undefined : cleanTitle(input.title),
+    priority: input.priority === null ? null : cleanPriority(input.priority) ?? undefined,
+    due_date: input.dueDate === null ? null : cleanDueDate(input.dueDate) ?? undefined,
+    time: input.time === null ? null : cleanTime(input.time) ?? undefined,
+    category: input.category === null ? null : (await resolveCategory(userId, input.category)) ?? undefined,
+    description,
+  };
 
-  // An MCP client is an AI writing for the user: what it replaces is kept.
-  if (input.description !== undefined) {
-    await keepTaskDescriptionVersion({
-      taskId,
-      userId,
-      previous: existing.description,
-      next: description,
-      source: 'mcp',
+  const values: (string | null)[] = [];
+  const bind = (value: string | null) => '$' + values.push(value);
+  const changes: string[] = [];
+  for (const [column, value] of Object.entries(patch)) {
+    if (value !== undefined) changes.push(`${column} = ${bind(value)}`);
+  }
+  if (!changes.length) return current;
+  if (patch.time === undefined && typeof existing.time === 'string' && current.time === null) {
+    // Clean a legacy "NULL" only if it hasn't since become a real time.
+    changes.push(`time = NULLIF(time, ${bind(existing.time)})`);
+  }
+  changes.push(`updated_at = ${bind(new Date().toISOString())}`);
+  const where = `id = ${bind(taskId)} AND user_id = ${bind(userId)}`;
+  const sql = `UPDATE tasks SET ${changes.join(', ')} WHERE ${where}`;
+  if (description !== undefined) {
+    // Only a successful replacement should add or prune history. Keep the
+    // previous text before committing, on the very same connection.
+    const guarded = `${sql} AND description IS NOT DISTINCT FROM ${bind(existing.description ?? null)}`;
+    await atomic(async (write) => {
+      if (!(await write(guarded, values))) throw new McpTaskError('errors.mcp.taskConflict');
+      await keepTaskDescriptionVersion({
+        taskId, userId, previous: existing.description, next: description, source: 'mcp',
+      }, write);
     });
-  }
-
-  if (isPostgreSQL()) {
-    await getPool().query(
-      `UPDATE tasks
-       SET title = $1, description = $2, priority = $3, category = $4, due_date = $5, time = $6, updated_at = $7
-       WHERE id = $8 AND user_id = $9`,
-      [title, description, priority, category, dueDate, time, now, taskId, userId],
-    );
   } else {
-    await getDatabase().run(
-      `UPDATE tasks
-       SET title = ?, description = ?, priority = ?, category = ?, due_date = ?, time = ?, updated_at = ?
-       WHERE id = ? AND user_id = ?`,
-      [title, description, priority, category, dueDate, time, now, taskId, userId],
-    );
+    const count = isPostgreSQL()
+      ? (await getPool().query(sql, values)).rowCount
+      : (await getDatabase().run(sql, values)).changes;
+    if (!count) throw new McpTaskError('errors.mcp.taskNotFound');
   }
 
-  if (dueDate !== current.due_date || time !== current.time) {
+  if ((patch.due_date !== undefined && patch.due_date !== current.due_date) ||
+      (patch.time !== undefined && patch.time !== current.time)) {
     await rescheduleRemindersForTask(taskId);
   }
   notify(userId, 'task:changed');

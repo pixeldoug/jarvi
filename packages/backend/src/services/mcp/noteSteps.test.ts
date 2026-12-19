@@ -87,6 +87,78 @@ describe('MCP tasks from private note steps', () => {
     }]);
   });
 
+  it('serializes repeated concurrent submissions in one batch with all links visible', async () => {
+    const id = await withSteps();
+    const selection = [{ step_id: 'step-test-0' }, { step_id: 'step-test-1' }];
+    const replies = await Promise.all([
+      tasksFromNote(user, id, selection, locale),
+      tasksFromNote(user, id, [...selection].reverse(), locale),
+    ]);
+    const tasks = replies.flatMap((reply) => reply.tasks);
+    assert.deepEqual(tasks.map((task) => task.status).sort(), ['created', 'created', 'existing', 'existing']);
+    for (const step of selection) {
+      const ids = tasks.filter((task) => task.step_id === step.step_id).map((task) => task.id);
+      assert.ok(ids[0]);
+      assert.equal(ids[0], ids[1]);
+    }
+    assert.equal((await getDatabase().get('SELECT COUNT(*) AS n FROM tasks WHERE source_note_id = ?', [id])).n, 2);
+  });
+
+  it('rolls back the whole batch, including links and wordings, when a later insert fails', async () => {
+    const id = await withSteps(3);
+    const db = getDatabase();
+    const link = await createTask(user, { title: 'Tarefa a vincular' });
+    const selection = [
+      { step_id: 'step-test-0', link_task_id: link.id },
+      { step_id: 'step-test-1' },
+      { step_id: 'step-test-2' },
+    ];
+    const summary = async () => (await db.get('SELECT summary FROM notes WHERE id = ?', [id])).summary;
+    const original = await summary();
+    await db.exec(`CREATE TRIGGER reject_last BEFORE INSERT ON tasks WHEN NEW.title = 'Revisar item 2'
+      BEGIN SELECT RAISE(ABORT, 'simulated failure'); END`);
+    try {
+      await assert.rejects(tasksFromNote(user, id, selection, locale), /simulated failure/);
+    } finally {
+      await db.exec('DROP TRIGGER reject_last');
+    }
+    assert.equal(await summary(), original);
+    assert.equal((await db.get('SELECT COUNT(*) AS n FROM tasks WHERE source_note_id = ?', [id])).n, 0);
+    assert.equal((await db.get('SELECT COUNT(*) AS n FROM note_step_tasks WHERE note_id = ?', [id])).n, 0);
+    assert.equal((await db.get('SELECT COUNT(*) AS n FROM note_step_wordings WHERE note_id = ?', [id])).n, 0);
+    const retried = await tasksFromNote(user, id, selection, locale);
+    assert.deepEqual(retried.tasks.map((task) => task.status), ['linked', 'created', 'created']);
+  });
+
+  it('refuses ambiguous step ids, invalid plans or reusing one link twice without writing', async () => {
+    const id = await withSteps();
+    const db = getDatabase();
+    const doc = JSON.parse((await db.get('SELECT summary FROM notes WHERE id = ?', [id])).summary);
+    const save = () => db.run('UPDATE notes SET summary = ? WHERE id = ?', [JSON.stringify(doc), id]);
+    const selection = [{ step_id: 'step-test-0' }, { step_id: 'step-test-1' }];
+    const task = await createTask(user, { title: 'Mesmo vínculo' });
+    await assert.rejects(tasksFromNote(user, id, selection.map((step) => ({ ...step, link_task_id: task.id })), locale),
+      { key: 'errors.mcp.noteStepsInvalid' });
+    const attrs = doc.content[0].content[1].attrs;
+    attrs.stepId = 'step-test-0';
+    await save();
+    await assert.rejects(tasksFromNote(user, id, selection.slice(0, 1), locale), { key: 'errors.mcp.noteStepsInvalid' });
+    attrs.stepId = 'step-test-1';
+    attrs.dueDate = '2027-02-29';
+    await save();
+    await assert.rejects(tasksFromNote(user, id, selection, locale), { key: 'errors.mcp.invalidDueDate' });
+    attrs.dueDate = '2028-02-29';
+    attrs.time = '26:11';
+    await save();
+    await assert.rejects(tasksFromNote(user, id, selection, locale), { key: 'errors.mcp.invalidTime' });
+    assert.equal((await db.get('SELECT COUNT(*) AS n FROM note_step_tasks WHERE note_id = ?', [id])).n, 0);
+    attrs.time = '09:15';
+    await save();
+    const reply = await tasksFromNote(user, id, selection, locale);
+    assert.equal(reply.tasks[1].due_date, '2028-02-29');
+    assert.equal(reply.tasks[1].time, '09:15');
+  });
+
   it('never links another account’s task', async () => {
     const id = await withSteps();
     const foreign = await createTask('bia', { title: 'Texto privado' });

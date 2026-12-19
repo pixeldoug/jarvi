@@ -21,6 +21,7 @@
  * guaranteed by the startup migrations.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { v4 as uuidv4 } from 'uuid';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
 import { getUserLocale, type Locale } from '../i18n';
@@ -58,7 +59,7 @@ import {
   transcribeAudio,
   type AiTelemetryOptions,
 } from './openaiService';
-import { emitTaskEvent, insertTask } from './taskInsert';
+import { emitTaskEvent, insertTask, type NoteTaskTransaction } from './taskInsert';
 import { releaseUsage } from './planService';
 
 // ---------------------------------------------------------------------------
@@ -228,8 +229,20 @@ function bind(text: string, params: unknown[]): { text: string; params: unknown[
   return { text: converted, params: ordered };
 }
 
+// MCP batches route every claim, insert, wording and summary write through
+// the same connection. The web flow keeps its existing storage and semantics.
+interface PrivateNoteBatch extends NoteTaskTransaction {
+  rows: <T>(sql: string, args: unknown[]) => Promise<T[]>;
+  categories: Awaited<ReturnType<typeof getUserCategories>>;
+  timezone: string;
+}
+
+const activeBatch = new AsyncLocalStorage<PrivateNoteBatch>();
+
 async function many<T>(text: string, params: unknown[]): Promise<T[]> {
   const bound = bind(text, params);
+  const batch = activeBatch.getStore();
+  if (batch) return batch.rows<T>(bound.text, bound.params);
   if (isPostgreSQL()) {
     const result = await getPool().query(bound.text, bound.params);
     return result.rows as T[];
@@ -245,6 +258,8 @@ async function one<T>(text: string, params: unknown[]): Promise<T | null> {
 
 async function exec(text: string, params: unknown[]): Promise<number> {
   const bound = bind(text, params);
+  const batch = activeBatch.getStore();
+  if (batch) return batch.write(bound.text, bound.params);
   if (isPostgreSQL()) {
     const result = await getPool().query(bound.text, bound.params);
     return result.rowCount ?? 0;
@@ -1426,6 +1441,17 @@ export async function noteHasTranscript(noteId: string): Promise<boolean> {
   return Boolean(await one<{ found: number }>('SELECT 1 AS found FROM note_transcript_segments WHERE note_id = $1 LIMIT 1', [noteId]));
 }
 
+export function createPrivateNoteTasks(
+  batch: PrivateNoteBatch,
+  noteId: string,
+  userId: string,
+  steps: Parameters<typeof createTasksFromNote>[2],
+  email: string,
+  locale: Locale,
+) {
+  return activeBatch.run(batch, () => createTasksFromNote(noteId, userId, steps, email, locale));
+}
+
 export async function createTasksFromNote(
   noteId: string,
   userId: string,
@@ -1443,9 +1469,10 @@ export async function createTasksFromNote(
   }>('SELECT title, category, note_date, created_at, summary FROM notes WHERE id = $1', [noteId]);
   if (!note) return null;
 
+  const batch = activeBatch.getStore();
   const [timezone, categories, userLocale] = await Promise.all([
-    getUserTimezone(userId),
-    note.category ? getUserCategories(userId) : Promise.resolve([]),
+    batch?.timezone ?? getUserTimezone(userId),
+    batch?.categories ?? (note.category ? getUserCategories(userId) : Promise.resolve([])),
     locale ?? getUserLocale(userId),
   ]);
   const category = resolveExistingCategoryName(note.category, categories);
@@ -1457,7 +1484,7 @@ export async function createTasksFromNote(
   const stepLocale = summaryDoc ? summaryLocale(summaryDoc, userLocale) : userLocale;
   const underReview = stepsUnderReview(summaryDoc);
   const plans = stepPlans(summaryDoc);
-  let userCategories: Awaited<ReturnType<typeof getUserCategories>> | null = note.category ? categories : null;
+  let userCategories: Awaited<ReturnType<typeof getUserCategories>> | null = batch || note.category ? categories : null;
   const categoriesOf = async () => (userCategories ??= await getUserCategories(userId));
   const inSummary = new Set(summaryDoc ? summaryStepTexts(summaryDoc).map((item) => item.stepId) : []);
 
@@ -1514,9 +1541,10 @@ export async function createTasksFromNote(
       await insertTask(
         userId,
         { title: step.title, description, priority: null, category: stepCategory, dueDate, time: dueDate ? time : null },
-        { source: 'notes', sourceNoteId: noteId, email, notify: false, id: taskId },
+        { source: 'notes', sourceNoteId: noteId, email, notify: false, id: taskId, transaction: batch },
       );
     } catch (error) {
+      if (batch) throw error; // Rolling back also frees the claim.
       // Free the step so a retry can create it.
       await exec('DELETE FROM note_step_tasks WHERE note_id = $1 AND step_id = $2 AND task_id = $3', [
         noteId,
@@ -1539,7 +1567,11 @@ export async function createTasksFromNote(
     });
   }
 
-  if (created.size > 0) emitTaskEvent(userId, 'task:created', 'notes');
+  if (created.size > 0) {
+    const notify = () => emitTaskEvent(userId, 'task:created', 'notes');
+    if (batch) batch.afterCommit(notify);
+    else notify();
+  }
   if (checkedByStep.size > 0) await linkNewSteps(noteId, checkedByStep);
   return results;
 }
@@ -1613,6 +1645,11 @@ async function existingStepTask(noteId: string, stepId: string, userId: string):
     'SELECT title, due_date, time, category FROM tasks WHERE id = $1 AND user_id = $2',
     [link.task_id, userId],
   );
+  // A former collaborator's task may still have a link. Never copy its id
+  // or historical wording into an assistant response, even transiently.
+  if (activeBatch.getStore() && !task) {
+    return { step_id: stepId, status: 'stale', id: null, title: '', due_date: null, time: null, category: null };
+  }
   return {
     step_id: stepId,
     status: 'existing',

@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
 import { authenticateToken } from '../middleware/auth';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
+import { atomic } from '../database/atomic';
 import { sendEmailChangeConfirmation } from '../services/emailService';
 import { sendVerificationCode } from '../services/whatsappService';
 import { validatePasswordStrength } from '../utils/passwordValidator';
@@ -1515,6 +1516,8 @@ router.delete('/me', authenticateToken, async (req: Request, res: Response) => {
       try {
         await client.query('BEGIN');
         await lockCalendarConnection(client, userId);
+        // OAuth rotation and issuance lock the account before writing grants.
+        await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId]);
 
         // Delete subtasks first (FK child of tasks)
         await client.query('DELETE FROM task_subtasks WHERE task_id IN (SELECT id FROM tasks WHERE user_id = $1)', [userId]);
@@ -1583,6 +1586,8 @@ router.delete('/me', authenticateToken, async (req: Request, res: Response) => {
         await client.query('DELETE FROM daily_summary_deliveries WHERE user_id = $1', [userId]);
         await client.query('DELETE FROM weekly_planning_deliveries WHERE user_id = $1', [userId]);
         await client.query('DELETE FROM agent_month_usage WHERE user_id = $1', [userId]);
+        await client.query('DELETE FROM oauth_authorization_codes WHERE user_id = $1', [userId]);
+        await client.query('DELETE FROM mcp_credentials WHERE user_id = $1', [userId]);
 
         // Delete the user row itself (also clears WhatsApp + Gmail OAuth fields)
         await client.query('DELETE FROM users WHERE id = $1', [userId]);
@@ -1595,47 +1600,49 @@ router.delete('/me', authenticateToken, async (req: Request, res: Response) => {
         client.release();
       }
     } else {
-      const db = getDatabase();
-
-      await db.run('DELETE FROM task_subtasks WHERE task_id IN (SELECT id FROM tasks WHERE user_id = ?)', [userId]);
-      await db.run('DELETE FROM pending_tasks WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM tasks WHERE user_id = ?', [userId]);
-      await db.run(
-        'DELETE FROM note_transcript_segments WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR user_id = ?',
-        [userId, userId]
-      );
-      await db.run(
-        'DELETE FROM note_step_tasks WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR user_id = ?',
-        [userId, userId]
-      );
-      await db.run(
-        'DELETE FROM note_step_wordings WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR user_id = ?',
-        [userId, userId]
-      );
-      await db.run(
-        'DELETE FROM note_pins WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR user_id = ?',
-        [userId, userId]
-      );
-      await db.run(
-        'DELETE FROM note_shares WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR shared_with_user_id = ?',
-        [userId, userId]
-      );
-      await db.run('DELETE FROM note_mcp_versions WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM notes WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM chat_messages WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM chat_conversations WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM plan_usage_items WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM task_description_versions WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM categories WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM lists WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM user_memory_profiles WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM gmail_processed_emails WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM google_calendar_links WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM google_calendar_connections WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM daily_summary_deliveries WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM weekly_planning_deliveries WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM agent_month_usage WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM users WHERE id = ?', [userId]);
+      await atomic(async (write) => {
+        await write('DELETE FROM task_subtasks WHERE task_id IN (SELECT id FROM tasks WHERE user_id = ?)', [userId]);
+        await write('DELETE FROM pending_tasks WHERE user_id = ?', [userId]);
+        await write('DELETE FROM tasks WHERE user_id = ?', [userId]);
+        await write(
+          'DELETE FROM note_transcript_segments WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR user_id = ?',
+          [userId, userId]
+        );
+        await write(
+          'DELETE FROM note_step_tasks WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR user_id = ?',
+          [userId, userId]
+        );
+        await write(
+          'DELETE FROM note_step_wordings WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR user_id = ?',
+          [userId, userId]
+        );
+        await write(
+          'DELETE FROM note_pins WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR user_id = ?',
+          [userId, userId]
+        );
+        await write(
+          'DELETE FROM note_shares WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR shared_with_user_id = ?',
+          [userId, userId]
+        );
+        await write('DELETE FROM note_mcp_versions WHERE user_id = ?', [userId]);
+        await write('DELETE FROM notes WHERE user_id = ?', [userId]);
+        await write('DELETE FROM chat_messages WHERE user_id = ?', [userId]);
+        await write('DELETE FROM chat_conversations WHERE user_id = ?', [userId]);
+        await write('DELETE FROM plan_usage_items WHERE user_id = ?', [userId]);
+        await write('DELETE FROM task_description_versions WHERE user_id = ?', [userId]);
+        await write('DELETE FROM categories WHERE user_id = ?', [userId]);
+        await write('DELETE FROM lists WHERE user_id = ?', [userId]);
+        await write('DELETE FROM user_memory_profiles WHERE user_id = ?', [userId]);
+        await write('DELETE FROM gmail_processed_emails WHERE user_id = ?', [userId]);
+        await write('DELETE FROM google_calendar_links WHERE user_id = ?', [userId]);
+        await write('DELETE FROM google_calendar_connections WHERE user_id = ?', [userId]);
+        await write('DELETE FROM daily_summary_deliveries WHERE user_id = ?', [userId]);
+        await write('DELETE FROM weekly_planning_deliveries WHERE user_id = ?', [userId]);
+        await write('DELETE FROM agent_month_usage WHERE user_id = ?', [userId]);
+        await write('DELETE FROM oauth_authorization_codes WHERE user_id = ?', [userId]);
+        await write('DELETE FROM mcp_credentials WHERE user_id = ?', [userId]);
+        await write('DELETE FROM users WHERE id = ?', [userId]);
+      });
     }
 
     console.log(`🗑️ Account deleted for user ${userId}`);

@@ -2,7 +2,7 @@
 
 ## Permissões
 
-A conexão inicial usa `tasks`. Para oferecer acesso opcional a notas, o cliente solicita `tasks notes`. A tela de autorização deixa a opção de notas desmarcada. Com a opção desmarcada, o servidor concede apenas `tasks`. A mesma escolha existe na criação de chaves pessoais.
+O manifesto solicita `tasks notes` para oferecer a escolha na autorização. A opção de notas começa desmarcada. Quando a pessoa não a marca ou o cliente não pede `notes`, o servidor concede apenas `tasks`. A mesma escolha existe na criação de chaves pessoais. Renovar o acesso mantém ou reduz as permissões concedidas.
 
 Uma chave antiga continua com o acesso original. Para habilitar notas, gere uma nova chave ou autorize uma nova conexão. Para remover o acesso de uma conexão anterior, revogue a chave ou desconecte o aplicativo no Jarvi. Uma nova aprovação com menos permissões não revoga as anteriores.
 
@@ -12,7 +12,9 @@ O servidor consulta os escopos do token a cada requisição. Sem `notes`, as nov
 
 `create_task` exige só o título. Data, horário, descrição, prioridade e categoria são opcionais. Use uma categoria já cadastrada. O horário usa `HH:MM` e não gera lembrete. A resposta inclui os valores salvos e `reminder_created: false`.
 
-Se houver uma tarefa pendente da mesma conta com o mesmo título, data, horário e categoria, a ferramenta pede confirmação. Prioridade e descrição não entram nessa comparação. Repita com `allow_duplicate: true` apenas quando a pessoa pedir outra igual. Na edição, omita os campos que deseja manter. Use `null` para limpar um campo opcional.
+Se houver uma tarefa pendente da mesma conta com o mesmo título, data, horário e categoria, a ferramenta pede confirmação. A comparação ignora diferenças de caixa e aceita formas Unicode equivalentes. Prioridade e descrição não entram nessa comparação. Repita com `allow_duplicate: true` apenas quando a pessoa pedir outra igual.
+
+Na edição, omita os campos que deseja manter. Use `null` para limpar um campo opcional. O servidor recusa nomes de campo desconhecidos para evitar alterações parciais. Os filtros de data incluem o último dia inteiro. O texto da descrição pode ser alterado sem remover os anexos. Se a descrição contiver imagens ou arquivos incorporados no texto, edite-a pelo app. Em caso de conflito, leia a tarefa novamente.
 
 ## Notas privadas
 
@@ -32,16 +34,21 @@ O acesso abrange notas da própria conta sem compartilhamento ativo. O plugin n�
 
 Na edição e na restauração, passe o `updated_at` de `get_note` como `expected_updated_at`. Se a nota mudou, leia a nova versão e reconcilie a mudança antes de reenviar. A edição e o histórico são gravados na mesma transação. A exclusão da nota ou da conta no Jarvi remove as versões.
 
+Se `get_note` retornar `next_steps_warning`, abra a nota uma vez no Jarvi para atribuir identificadores aos passos antigos. Consulte a nota de novo antes de selecionar os passos. Em caso de erro ao gravar um lote, nenhuma tarefa ou vínculo desse lote é salvo.
+
 ## Validação e implantação
 
 No diretório `packages/backend`, use uma configuração local de desenvolvimento com `JWT_SECRET` e rode os testes.
 
 ```sh
 npm test
-npx ts-node -P tsconfig.eval.json evals/mcp.deterministic.ts
+npm run eval:mcp
 npm run eval:notes-next-steps
+npm run eval:task-description-versions
 ```
 
-O teste HTTP do MCP usa SQLite em memória e um servidor temporário em loopback.
+O teste HTTP do MCP usa SQLite em memória e um servidor temporário local. Confere os manifestos, as rotas de autorização, a renovação do acesso e as ferramentas disponíveis com e sem notas. No diretório raiz, rode `npm run build:web` e `npm run check:interactions -w @jarvi/web` para testar a interface em Chromium.
 
-Para disponibilizar a versão, atualize o backend e a tela web de autorização antes de publicar os manifestos. A inicialização do banco cria `note_mcp_versions`. Verifique o consentimento com a opção marcada e desmarcada no cliente real. A configuração de OAuth usa a extensão `com.openai` já presente no projeto, que o esquema genérico de `mcp.json` 1.0.0 não reconhece. Valide também no fluxo de revisão do ChatGPT.
+Atualize o backend e a tela web de autorização antes de publicar os manifestos. A inicialização do banco cria `note_mcp_versions`. Configure `PUBLIC_API_URL` ou `BACKEND_PUBLIC_URL` com a origem pública do backend, sem o caminho `/mcp`, para que a autorização via proxy e o servidor usem o mesmo endereço.
+
+O pacote segue as [instruções de envio da OpenAI](https://developers.openai.com/apps-sdk/deploy/submission/). A extensão `com.openai` declara as URLs de autorização e troca de token e usa o documento de identificação do cliente (CIMD) com PKCE. O esquema genérico de `mcp.json` 1.0.0 ainda não reconhece essa extensão. Confira os dados importados e teste as duas escolhas de consentimento no cliente real antes da publicação.

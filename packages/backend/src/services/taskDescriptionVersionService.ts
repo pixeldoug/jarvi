@@ -122,8 +122,8 @@ function textOnly(raw: string | null | undefined): string {
   return JSON.stringify(text);
 }
 
-/** A version's text with the files the task has now. */
-function withAttachmentsOf(versionText: string, currentRaw: string | null | undefined): string {
+/** Replacement text with the files the task has now. */
+export function withAttachmentsOf(versionText: string, currentRaw: string | null | undefined): string {
   const attachments = parseDoc(currentRaw)?._attachments;
   if (!Array.isArray(attachments) || attachments.length === 0) return versionText;
   return JSON.stringify({ ...(parseDoc(versionText) ?? markdownToTiptapDoc(versionText)), _attachments: attachments });
@@ -166,8 +166,8 @@ interface VersionRow {
  * version of the task. Nothing is kept when the text did not change, or when
  * there was no text (unless `keepEmpty`: a restore over an empty description
  * keeps "it was empty", so it can be undone like any other). Returns the
- * version's id, or null. Never throws: a failed snapshot must not fail the
- * write it protects.
+ * version's id, or null. Standalone snapshots remain best effort. Inside
+ * a transaction, pass its writer so a failed snapshot rolls the edit back.
  */
 export async function keepTaskDescriptionVersion(input: {
   taskId: string;
@@ -176,24 +176,26 @@ export async function keepTaskDescriptionVersion(input: {
   next: string | null | undefined;
   source: TaskDescriptionVersionSource;
   keepEmpty?: boolean;
-}): Promise<string | null> {
+}, transactionWrite?: typeof exec): Promise<string | null> {
+  const write = transactionWrite ?? exec;
   try {
     const previous = textOnly(input.previous) || (input.keepEmpty ? EMPTY_DOC : '');
     if (!previous || previous === (textOnly(input.next) || EMPTY_DOC)) return null;
 
     // The same text kept before (a restore undone, then redone): one row, now the newest.
-    await exec('DELETE FROM task_description_versions WHERE task_id = $1 AND description = $2', [
+    await write('DELETE FROM task_description_versions WHERE task_id = $1 AND description = $2', [
       input.taskId,
       previous,
     ]);
     const id = uuidv4();
-    await exec(
+    const inserted = await write(
       `INSERT INTO task_description_versions (id, task_id, user_id, description, source, created_at)
        VALUES ($1, $2, $3, $4, $5, $6)`,
       [id, input.taskId, input.userId, previous, input.source, new Date().toISOString()],
     );
+    if (!inserted) throw new Error('Task description version was not saved');
     // Over the cap: the oldest go.
-    await exec(
+    await write(
       `DELETE FROM task_description_versions
        WHERE task_id = $1 AND id NOT IN (
          SELECT id FROM task_description_versions WHERE task_id = $2 ORDER BY created_at DESC, id DESC LIMIT ${TASK_DESCRIPTION_VERSIONS_MAX}
@@ -202,6 +204,7 @@ export async function keepTaskDescriptionVersion(input: {
     );
     return id;
   } catch (err) {
+    if (transactionWrite) throw err;
     console.error('[task-versions] failed to keep a description version:', err);
     return null;
   }

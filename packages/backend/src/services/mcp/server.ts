@@ -1,7 +1,7 @@
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { z } from 'zod';
-import { MCP_NOTES_SCOPE } from './crypto';
+import { MCP_SCOPE, MCP_NOTES_SCOPE } from './crypto';
 import * as notes from './notes';
 import { tasksFromNote } from './noteSteps';
 import { NOTE_TASKS_MAX_ITEMS } from '../noteService';
@@ -47,6 +47,11 @@ const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: fa
 const additive = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 const destructive = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
 
+// ChatGPT uses this metadata to request authorization. Registration below
+// still enforces the scopes of the credential on every request.
+const taskMeta = { securitySchemes: [{ type: 'oauth2', scopes: [MCP_SCOPE] }] };
+const noteMeta = { securitySchemes: [{ type: 'oauth2', scopes: [MCP_SCOPE, MCP_NOTES_SCOPE] }] };
+
 function jarviServer(userId: string, locale: Locale, scopes: string[]): McpServer {
   const server = new McpServer({ name: 'jarvi', version: '1.1.0' });
 
@@ -55,7 +60,7 @@ function jarviServer(userId: string, locale: Locale, scopes: string[]): McpServe
     {
       title: t(locale, 'common.mcp.listTasks'),
       description: t(locale, 'common.mcp.listTasksHelp'),
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         query: z.string().optional().describe(t(locale, 'common.mcp.query')),
         category: z.string().optional(),
         priority: z.enum(['low', 'medium', 'high']).optional(),
@@ -64,6 +69,7 @@ function jarviServer(userId: string, locale: Locale, scopes: string[]): McpServe
         include_completed: z.boolean().optional(),
         limit: z.number().int().min(1).max(50).optional(),
       }),
+      _meta: taskMeta,
       annotations: readOnly,
     },
     async (args) => {
@@ -88,7 +94,8 @@ function jarviServer(userId: string, locale: Locale, scopes: string[]): McpServe
     {
       title: t(locale, 'common.mcp.readTask'),
       description: t(locale, 'common.mcp.readTaskHelp'),
-      inputSchema: z.object({ task_id: z.string() }),
+      inputSchema: z.strictObject({ task_id: z.string() }),
+      _meta: taskMeta,
       annotations: readOnly,
     },
     async ({ task_id }) => {
@@ -105,7 +112,8 @@ function jarviServer(userId: string, locale: Locale, scopes: string[]): McpServe
     {
       title: t(locale, 'common.mcp.listCategories'),
       description: t(locale, 'common.mcp.listCategoriesHelp'),
-      inputSchema: z.object({}),
+      inputSchema: z.strictObject({}),
+      _meta: taskMeta,
       annotations: readOnly,
     },
     async () => {
@@ -122,7 +130,7 @@ function jarviServer(userId: string, locale: Locale, scopes: string[]): McpServe
     {
       title: t(locale, 'common.mcp.createTask'),
       description: t(locale, 'common.mcp.createTaskHelp'),
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         title: z.string(),
         description: z.string().nullish(),
         priority: z.enum(['low', 'medium', 'high']).nullish(),
@@ -131,6 +139,7 @@ function jarviServer(userId: string, locale: Locale, scopes: string[]): McpServe
         category: z.string().nullish(),
         allow_duplicate: z.boolean().optional().describe(t(locale, 'common.mcp.duplicateHelp')),
       }),
+      _meta: taskMeta,
       annotations: additive,
     },
     async (args) => {
@@ -155,7 +164,7 @@ function jarviServer(userId: string, locale: Locale, scopes: string[]): McpServe
     {
       title: t(locale, 'common.mcp.updateTask'),
       description: t(locale, 'common.mcp.updateTaskHelp'),
-      inputSchema: z.object({
+      inputSchema: z.strictObject({
         task_id: z.string(),
         title: z.string().optional(),
         description: z.string().nullable().optional(),
@@ -164,6 +173,7 @@ function jarviServer(userId: string, locale: Locale, scopes: string[]): McpServe
         time: z.string().nullish().describe('HH:MM'),
         category: z.string().nullable().optional(),
       }),
+      _meta: taskMeta,
       annotations: destructive,
     },
     async (args) => {
@@ -187,7 +197,8 @@ function jarviServer(userId: string, locale: Locale, scopes: string[]): McpServe
     {
       title: t(locale, 'common.mcp.completeTask'),
       description: t(locale, 'common.mcp.completeTaskHelp'),
-      inputSchema: z.object({ task_id: z.string() }),
+      inputSchema: z.strictObject({ task_id: z.string() }),
+      _meta: taskMeta,
       annotations: additive,
     },
     async ({ task_id }) => {
@@ -204,7 +215,8 @@ function jarviServer(userId: string, locale: Locale, scopes: string[]): McpServe
     {
       title: t(locale, 'common.mcp.reopenTask'),
       description: t(locale, 'common.mcp.reopenTaskHelp'),
-      inputSchema: z.object({ task_id: z.string() }),
+      inputSchema: z.strictObject({ task_id: z.string() }),
+      _meta: taskMeta,
       annotations: additive,
     },
     async ({ task_id }) => {
@@ -221,7 +233,8 @@ function jarviServer(userId: string, locale: Locale, scopes: string[]): McpServe
     {
       title: t(locale, 'common.mcp.deleteTask'),
       description: t(locale, 'common.mcp.deleteTaskHelp'),
-      inputSchema: z.object({ task_id: z.string() }),
+      inputSchema: z.strictObject({ task_id: z.string() }),
+      _meta: taskMeta,
       annotations: destructive,
     },
     async ({ task_id }) => {
@@ -253,76 +266,85 @@ function registerNoteTools(server: McpServer, userId: string, locale: Locale) {
   server.registerTool('list_notes', {
     title: t(locale, 'common.mcp.listNotes'),
     description: t(locale, 'common.mcp.listNotesHelp'),
-    inputSchema: z.object({
+    inputSchema: z.strictObject({
       query: z.string().optional(),
       limit: z.number().int().min(1).max(50).optional(),
       offset,
     }),
+    _meta: noteMeta,
     annotations: readOnly,
   }, (args) => run(() => notes.listNotes(userId, args, locale)));
 
   server.registerTool('get_note', {
     title: t(locale, 'common.mcp.readNote'),
     description: t(locale, 'common.mcp.readNoteHelp'),
-    inputSchema: z.object({ note_id: id, offset, steps_offset: offset }),
+    inputSchema: z.strictObject({ note_id: id, offset, steps_offset: offset }),
+    _meta: noteMeta,
     annotations: readOnly,
   }, (args) => run(() => notes.readNote(userId, args.note_id, args.offset ?? 0, locale, args.steps_offset)));
 
   server.registerTool('create_note', {
     title: t(locale, 'common.mcp.createNote'),
     description: t(locale, 'common.mcp.createNoteHelp'),
-    inputSchema: z.object({ title: z.string().optional(), content: z.string().optional() }),
+    inputSchema: z.strictObject({ title: z.string().optional(), content: z.string().optional() }),
+    _meta: noteMeta,
     annotations: additive,
   }, (args) => run(() => notes.createNote(userId, args, locale)));
 
   server.registerTool('update_note', {
     title: t(locale, 'common.mcp.updateNote'),
     description: t(locale, 'common.mcp.updateNoteHelp'),
-    inputSchema: z.object({
+    inputSchema: z.strictObject({
       note_id: id,
       expected_updated_at: id,
       title: z.string().optional(),
       append: z.string().optional(),
-      replace: z.object({ from: z.string(), to: z.string() }).optional(),
+      replace: z.strictObject({ from: z.string(), to: z.string() }).optional(),
     }),
+    _meta: noteMeta,
     annotations: destructive,
   }, ({ note_id, ...patch }) => run(() => notes.updateNote(userId, note_id, patch, locale)));
 
   server.registerTool('pin_note', {
     title: t(locale, 'common.mcp.pinNote'),
     description: t(locale, 'common.mcp.pinNoteHelp'),
-    inputSchema: z.object({ note_id: id, pinned: z.boolean() }),
+    inputSchema: z.strictObject({ note_id: id, pinned: z.boolean() }),
+    _meta: noteMeta,
     annotations: { ...additive, idempotentHint: true },
   }, ({ note_id, pinned }) => run(() => notes.pinNote(userId, note_id, pinned)));
 
   server.registerTool('list_note_versions', {
     title: t(locale, 'common.mcp.listVersions'),
     description: t(locale, 'common.mcp.listVersionsHelp'),
-    inputSchema: z.object({ note_id: id }),
+    inputSchema: z.strictObject({ note_id: id }),
+    _meta: noteMeta,
     annotations: readOnly,
   }, ({ note_id }) => run(() => notes.listNoteVersions(userId, note_id)));
 
   server.registerTool('get_note_version', {
     title: t(locale, 'common.mcp.readVersion'),
     description: t(locale, 'common.mcp.readVersionHelp'),
-    inputSchema: z.object({ note_id: id, version_id: id, offset }),
+    inputSchema: z.strictObject({ note_id: id, version_id: id, offset }),
+    _meta: noteMeta,
     annotations: readOnly,
   }, (args) => run(() => notes.readNoteVersion(userId, args.note_id, args.version_id, args.offset ?? 0, locale)));
 
   server.registerTool('restore_note_version', {
     title: t(locale, 'common.mcp.restoreVersion'),
     description: t(locale, 'common.mcp.restoreVersionHelp'),
-    inputSchema: z.object({ note_id: id, version_id: id, expected_updated_at: id }),
+    inputSchema: z.strictObject({ note_id: id, version_id: id, expected_updated_at: id }),
+    _meta: noteMeta,
     annotations: destructive,
   }, (args) => run(() => notes.restoreNoteVersion(userId, args.note_id, args.version_id, args.expected_updated_at)));
 
   server.registerTool('create_tasks_from_note', {
     title: t(locale, 'common.mcp.steps'),
     description: t(locale, 'common.mcp.stepsHelp'),
-    inputSchema: z.object({
+    inputSchema: z.strictObject({
       note_id: id,
-      steps: z.array(z.object({ step_id: id, link_task_id: id.optional() })).min(1).max(NOTE_TASKS_MAX_ITEMS),
+      steps: z.array(z.strictObject({ step_id: id, link_task_id: id.optional() })).min(1).max(NOTE_TASKS_MAX_ITEMS),
     }),
+    _meta: noteMeta,
     annotations: additive,
   }, ({ note_id, steps }) => run(() => tasksFromNote(userId, note_id, steps, locale)));
 }

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { open } from 'sqlite';
 import { getDatabase, getPool, isPostgreSQL } from '../../database';
 import { computeNotePreview } from '../noteService';
+import { atomic, sqlite, type Rows } from '../../database/atomic';
 
 const VERSION_LIMIT = 20;
 
@@ -12,9 +12,6 @@ const unshared = `NOT EXISTS (
 )`;
 
 const privateNote = `n.user_id = $1 AND ${unshared}`;
-
-// In this module parameters always occur once, in order.
-const sqlite = (sql: string) => sql.replace(/\$\d+/g, '?');
 
 async function rows<T>(sql: string, args: unknown[]): Promise<T[]> {
   if (isPostgreSQL()) return (await getPool().query(sql, args)).rows as T[];
@@ -38,11 +35,14 @@ const fromNotes = `FROM notes n LEFT JOIN note_pins p ON p.note_id = n.id AND p.
 // Read a bounded batch. Cached app previews can include a summary or raw
 // data from a malformed legacy document, so never expose them through MCP.
 export async function noteBatch(userId: string, offset: number, limit: number) {
+  // Select the page by id first. Sorting the potentially 10 MB bodies of
+  // every skipped note on each batch makes later pages expensive on SQLite.
+  const order = 'ORDER BY p.pinned_at DESC NULLS LAST, n.updated_at DESC, n.id ASC';
   return rows<NoteRow>(
-    `SELECT ${columns}, n.content ${fromNotes}
-       ORDER BY CASE WHEN p.pinned_at IS NULL THEN 1 ELSE 0 END, p.pinned_at DESC,
-                n.updated_at DESC, n.id ASC
-       LIMIT $2 OFFSET $3`,
+    `WITH batch AS (
+       SELECT n.id, p.pinned_at ${fromNotes} ${order} LIMIT $2 OFFSET $3
+     )
+     SELECT ${columns}, n.content FROM batch p JOIN notes n ON n.id = p.id ${order}`,
     [userId, limit, offset],
   );
 }
@@ -55,8 +55,49 @@ export async function privateDocument(userId: string, noteId: string) {
   return row;
 }
 
+// Step selection doesn't need the body or any files stored in it.
+export async function privateSummary(userId: string, noteId: string, read: Rows = rows) {
+  const [row] = await read<{ summary: string | null }>(
+    `SELECT n.summary FROM notes n WHERE ${privateNote} AND n.id = $2`, [userId, noteId],
+  );
+  return row;
+}
+
 export async function isPrivateNote(userId: string, noteId: string) {
   return (await rows(`SELECT 1 FROM notes n WHERE ${privateNote} AND n.id = $2`, [userId, noteId])).length > 0;
+}
+
+// A share acquires a foreign-key lock. A plain UPDATE of the content does
+// not conflict with that lock in PostgreSQL. Lock first, then check privacy
+// in a separate statement so it sees a share committed while we waited.
+// SQLite already holds a write lock from BEGIN IMMEDIATE.
+export async function lockNote(read: Rows, userId: string, noteId: string) {
+  if (isPostgreSQL()) {
+    await read('SELECT id FROM notes WHERE user_id = $1 AND id = $2 FOR UPDATE', [userId, noteId]);
+  }
+}
+
+export async function pinPrivateNote(userId: string, noteId: string, pinned: boolean) {
+  return atomic(async (write, read) => {
+    await lockNote(read, userId, noteId);
+    const [note] = await read(
+      `SELECT n.id FROM notes n WHERE ${privateNote} AND n.id = $2`,
+      [userId, noteId],
+    );
+    if (!note) return undefined;
+    if (!pinned) {
+      await write('DELETE FROM note_pins WHERE user_id = $1 AND note_id = $2', [userId, noteId]);
+      return null;
+    }
+    await write(
+      'INSERT INTO note_pins (user_id, note_id, pinned_at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+      [userId, noteId, new Date().toISOString()],
+    );
+    const [pin] = await read<{ pinned_at: Date | string }>(
+      'SELECT pinned_at FROM note_pins WHERE user_id = $1 AND note_id = $2', [userId, noteId],
+    );
+    return new Date(pin.pinned_at).toISOString();
+  });
 }
 
 export async function versions(userId: string, noteId: string) {
@@ -78,46 +119,6 @@ export async function versionById(userId: string, noteId: string, versionId: str
   return row;
 }
 
-type Write = (sql: string, params: unknown[]) => Promise<number>;
-
-// A dedicated connection keeps unrelated SQLite writes out of this transaction.
-// SQLite's shared in-memory database reports SQLITE_LOCKED instead of waiting
-// when two writers use BEGIN IMMEDIATE, so serialize these short transactions.
-let sqliteQueue = Promise.resolve();
-
-async function atomic<T>(work: (write: Write) => Promise<T>): Promise<T> {
-  if (isPostgreSQL()) {
-    const db = await getPool().connect();
-    try {
-      await db.query('BEGIN');
-      const result = await work(async (sql, args) => (await db.query(sql, args)).rowCount ?? 0);
-      await db.query('COMMIT');
-      return result;
-    } catch (error) {
-      await db.query('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      db.release();
-    }
-  }
-  const pending = sqliteQueue.then(async () => {
-    const db = await open(getDatabase().config);
-    try {
-      await db.exec('BEGIN IMMEDIATE');
-      const result = await work(async (sql, args) => (await db.run(sqlite(sql), args)).changes ?? 0);
-      await db.exec('COMMIT');
-      return result;
-    } catch (error) {
-      await db.exec('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      await db.close();
-    }
-  });
-  sqliteQueue = pending.then(() => undefined, () => undefined);
-  return pending;
-}
-
 // Compare, edit, snapshot and prune as one operation. A stale edit cannot
 // introduce a version, and a failed snapshot cannot leave the note changed.
 export async function saveVersionedNote(
@@ -130,7 +131,8 @@ export async function saveVersionedNote(
 ) {
   const versionId = randomUUID();
   const preview = computeNotePreview(content, current.summary, current.summary_brief);
-  return atomic(async (write) => {
+  return atomic(async (write, read) => {
+    await lockNote(read, userId, current.id);
     // Keep the exact stored timestamp for the comparison, including any PG
     // microseconds or legacy SQLite space-separated timestamps.
     const changed = await write(
@@ -152,16 +154,4 @@ export async function saveVersionedNote(
     );
     return { id: current.id, title, updated_at: updatedAt, previous_version_id: versionId };
   });
-}
-
-// A previously shared note can still carry links to another user's tasks.
-// Do not reveal historical link ids or wording unless the task is accessible.
-export async function ownedTaskIds(userId: string, ids: string[]) {
-  if (!ids.length) return new Set<string>();
-  const placeholders = ids.map((_, index) => '$' + (index + 2)).join(', ');
-  const owned = await rows<{ id: string }>(
-    `SELECT id FROM tasks WHERE user_id = $1 AND id IN (${placeholders})`,
-    [userId, ...ids],
-  );
-  return new Set(owned.map((row) => row.id));
 }

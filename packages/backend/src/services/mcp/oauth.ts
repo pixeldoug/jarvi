@@ -8,9 +8,11 @@ import {
   randomToken,
   verifyPkce,
 } from './crypto';
+import { atomic, type Rows, type Write } from '../../database/atomic';
 import { registerOAuthClient, resolveOAuthClient } from './clients';
 import {
   consumeAuthCode,
+  consumeRefreshToken,
   countPersonalTokens,
   findCredential,
   getAccount,
@@ -18,8 +20,8 @@ import {
   insertCredential,
   listConnectedClients,
   listPersonalTokens,
+  lockAccount,
   revokeClientAccess,
-  revokeCredentialByHash,
   revokeCredentialById,
   type ConnectedClient,
 } from './store';
@@ -108,7 +110,7 @@ function authorizationErrorRedirect(
   return url.toString();
 }
 
-async function validatedClient(request: OAuthRequest) {
+async function validatedClient(request: OAuthRequest, issuer: string) {
   if (!request.clientId) throw new OAuthError(400, 'invalid_request', 'errors.mcp.clientIdRequired');
   if (!isAllowedRedirectUri(request.redirectUri)) {
     throw new OAuthError(400, 'invalid_request', 'errors.mcp.invalidRedirectUri');
@@ -121,6 +123,9 @@ async function validatedClient(request: OAuthRequest) {
   if (request.codeChallengeMethod !== 'S256' || request.codeChallenge.length < 43) {
     throw new OAuthError(400, 'invalid_request', 'errors.mcp.pkceRequired');
   }
+  if (!resourcesMatch(request.resource, mcpResourceUrl(issuer))) {
+    throw new OAuthError(400, 'invalid_target', 'errors.mcp.resourceMismatch');
+  }
   return { ...client, scope: validatedScope(request.scope) };
 }
 
@@ -130,7 +135,7 @@ export async function beginAuthorization(
   locale?: Locale | string | null,
 ): Promise<{ redirectTo: string }> {
   try {
-    const client = await validatedClient(request);
+    const client = await validatedClient(request, issuer);
     const params = new URLSearchParams({
       client_id: request.clientId,
       redirect_uri: request.redirectUri,
@@ -212,18 +217,21 @@ export async function approveAuthorization(
   const account = await getAccount(userId);
   if (!account) throw new OAuthError(401, 'access_denied', 'errors.mcp.accountNotFound');
   await assertSubscribed(account.id, account.email, account.name);
-  const client = await validatedClient(request);
+  const client = await validatedClient(request, issuer);
   const code = randomToken('jarvi_oac');
-  await insertAuthCode({
-    code,
-    clientId: client.clientId,
-    userId,
-    redirectUri: request.redirectUri,
-    codeChallenge: request.codeChallenge,
-    // Older consent screens forward the URL's scope without showing notes.
-    scopes: notesApproved === true ? client.scope : MCP_SCOPE,
-    resource: request.resource,
-    expiresAt: new Date(Date.now() + CODE_TTL_MS).toISOString(),
+  await atomic(async (write, rows) => {
+    if (!(await lockAccount(rows, userId))) throw new OAuthError(401, 'access_denied', 'errors.mcp.accountNotFound');
+    await insertAuthCode(write, {
+      code,
+      clientId: client.clientId,
+      userId,
+      redirectUri: request.redirectUri,
+      codeChallenge: request.codeChallenge,
+      // Older consent screens forward the URL's scope without showing notes.
+      scopes: notesApproved === true ? client.scope : MCP_SCOPE,
+      resource: mcpResourceUrl(issuer),
+      expiresAt: new Date(Date.now() + CODE_TTL_MS).toISOString(),
+    });
   });
   const url = new URL(request.redirectUri);
   url.searchParams.set('code', code);
@@ -260,7 +268,7 @@ interface IssuedTokens {
   scope: string;
 }
 
-async function issuePair(input: {
+async function issuePair(write: Write, input: {
   userId: string;
   clientId: string;
   resource: string | null;
@@ -270,7 +278,7 @@ async function issuePair(input: {
   const refreshToken = randomToken('jarvi_ort');
   const accessExpires = new Date(Date.now() + ACCESS_TTL_MS).toISOString();
   const refreshExpires = new Date(Date.now() + REFRESH_TTL_MS).toISOString();
-  await insertCredential({
+  await insertCredential(write, {
     rawToken: accessToken,
     kind: 'access',
     clientId: input.clientId,
@@ -280,7 +288,7 @@ async function issuePair(input: {
     name: null,
     expiresAt: accessExpires,
   });
-  await insertCredential({
+  await insertCredential(write, {
     rawToken: refreshToken,
     kind: 'refresh',
     clientId: input.clientId,
@@ -300,6 +308,12 @@ async function issuePair(input: {
 }
 
 export async function exchangeToken(body: Record<string, unknown>): Promise<IssuedTokens> {
+  // Consumption and both inserts must succeed together. A failed rotation
+  // must not strand the user or leave an unpaired credential behind.
+  return atomic((write, rows) => exchangeGrant(body, write, rows));
+}
+
+async function exchangeGrant(body: Record<string, unknown>, write: Write, rows: Rows): Promise<IssuedTokens> {
   const grantType = asString(body.grant_type);
   const clientId = asString(body.client_id).trim();
   if (grantType === 'authorization_code') {
@@ -307,17 +321,17 @@ export async function exchangeToken(body: Record<string, unknown>): Promise<Issu
     const redirectUri = asString(body.redirect_uri);
     const verifier = asString(body.code_verifier);
     const resource = asString(body.resource).trim();
-    const stored = await consumeAuthCode(code);
+    const stored = await consumeAuthCode(code, rows);
     if (!stored || stored.client_id !== clientId || stored.redirect_uri !== redirectUri) {
       throw new OAuthError(400, 'invalid_grant', 'errors.mcp.invalidAuthCode');
     }
     if (!verifyPkce(verifier, stored.code_challenge)) {
       throw new OAuthError(400, 'invalid_grant', 'errors.mcp.codeVerifierMismatch');
     }
-    if (resource && stored.resource && resource !== stored.resource) {
+    if (resource && !resourcesMatch(stored.resource, resource)) {
       throw new OAuthError(400, 'invalid_target', 'errors.mcp.resourceMismatch');
     }
-    return issuePair({
+    return issuePair(write, {
       userId: stored.user_id,
       clientId,
       resource: stored.resource,
@@ -326,19 +340,20 @@ export async function exchangeToken(body: Record<string, unknown>): Promise<Issu
   }
   if (grantType === 'refresh_token') {
     const refreshToken = asString(body.refresh_token);
-    const stored = await findCredential(refreshToken);
-    if (!stored || stored.kind !== 'refresh' || stored.client_id !== clientId) {
+    const stored = await consumeRefreshToken(refreshToken, rows, write);
+    if (!stored || stored.client_id !== clientId) {
       throw new OAuthError(400, 'invalid_grant', 'errors.mcp.invalidRefreshToken');
+    }
+    const resource = asString(body.resource).trim();
+    if (resource && !resourcesMatch(stored.resource, resource)) {
+      throw new OAuthError(400, 'invalid_target', 'errors.mcp.resourceMismatch');
     }
     const granted = validatedScope(stored.scopes);
     const scope = body.scope === undefined ? granted : validatedScope(asString(body.scope).trim());
     if (scope !== granted && scope !== MCP_SCOPE) {
       throw new OAuthError(400, 'invalid_scope', 'errors.mcp.invalidScope');
     }
-    if (!(await revokeCredentialByHash(refreshToken))) {
-      throw new OAuthError(400, 'invalid_grant', 'errors.mcp.invalidRefreshToken');
-    }
-    return issuePair({
+    return issuePair(write, {
       userId: stored.user_id,
       clientId,
       resource: stored.resource,
@@ -444,24 +459,27 @@ export async function createPersonalToken(
   const account = await getAccount(userId);
   if (!account) throw new OAuthError(401, 'invalid_token', 'errors.mcp.accountNotFound');
   await assertSubscribed(account.id, account.email, account.name);
-  const existing = await countPersonalTokens(userId);
-  if (existing >= PERSONAL_TOKEN_LIMIT) {
-    throw new OAuthError(400, 'invalid_request', 'errors.mcp.tokenLimit', {
-      max: PERSONAL_TOKEN_LIMIT,
+  return atomic(async (write, rows) => {
+    if (!(await lockAccount(rows, userId))) throw new OAuthError(401, 'invalid_token', 'errors.mcp.accountNotFound');
+    const existing = await countPersonalTokens(userId, rows);
+    if (existing >= PERSONAL_TOKEN_LIMIT) {
+      throw new OAuthError(400, 'invalid_request', 'errors.mcp.tokenLimit', {
+        max: PERSONAL_TOKEN_LIMIT,
+      });
+    }
+    const token = randomToken('jarvi_mcp');
+    const created = await insertCredential(write, {
+      rawToken: token,
+      kind: 'personal',
+      clientId: null,
+      userId,
+      scopes: grantScope(notesApproved),
+      resource: null,
+      name: name.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 60) || DEFAULT_TOKEN_NAME,
+      expiresAt: null,
     });
-  }
-  const token = randomToken('jarvi_mcp');
-  const created = await insertCredential({
-    rawToken: token,
-    kind: 'personal',
-    clientId: null,
-    userId,
-    scopes: grantScope(notesApproved),
-    resource: null,
-    name: name.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 60) || DEFAULT_TOKEN_NAME,
-    expiresAt: null,
+    return { token, id: created.id };
   });
-  return { token, id: created.id };
 }
 
 export async function personalTokenStatus(
@@ -502,7 +520,9 @@ export async function disconnectClient(userId: string, clientId: string): Promis
 
 export function wwwAuthenticate(base: string): string {
   const metadata = `${base}/.well-known/oauth-protected-resource`;
-  return `Bearer resource_metadata="${metadata}", scope="${MCP_SCOPE}"`;
+  // MCP clients prioritize a scope challenge over scopes_supported (SEP-835).
+  // Leave discovery to the metadata so optional notes can be requested.
+  return `Bearer resource_metadata="${metadata}"`;
 }
 
 export function issuerFromRequest(req: Request): string {

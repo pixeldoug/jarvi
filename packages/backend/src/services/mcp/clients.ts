@@ -31,10 +31,20 @@ function hostLabel(clientId: string): string {
   }
 }
 
+function supportsPublicClient(metadata: Record<string, unknown>): boolean {
+  // With CIMD, the plural list declares capabilities. The legacy singular
+  // field may prefer private_key_jwt even when public PKCE is supported.
+  const methods = metadata.token_endpoint_auth_methods_supported;
+  if (methods === undefined) return metadata.token_endpoint_auth_method === 'none';
+  return Array.isArray(methods) &&
+    methods.every((method) => typeof method === 'string' && method.length > 0) &&
+    methods.includes('none');
+}
+
 async function fetchMetadataDocument(
   clientId: string,
 ): Promise<{ client_name?: unknown; redirect_uris: unknown[] } | null> {
-  if (!(await isPublicHttpsUrl(clientId))) return null;
+  if (clientId.includes('#') || !(await isPublicHttpsUrl(clientId))) return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5000);
   try {
@@ -49,7 +59,8 @@ async function fetchMetadataDocument(
     if (text.length > 65536) return null;
     const parsed: unknown = JSON.parse(text);
     if (!parsed || typeof parsed !== 'object') return null;
-    const record = parsed as { client_name?: unknown; redirect_uris?: unknown };
+    const record = parsed as Record<string, unknown>;
+    if (record.client_id !== clientId || !supportsPublicClient(record)) return null;
     if (!Array.isArray(record.redirect_uris)) return null;
     return { client_name: record.client_name, redirect_uris: record.redirect_uris as unknown[] };
   } catch {
@@ -84,10 +95,9 @@ async function resolveMetadataClient(clientId: string): Promise<ResolvedClient |
 
 export async function resolveOAuthClient(clientId: string): Promise<ResolvedClient | null> {
   if (!clientId || clientId.length > 512) return null;
-  if (clientId.startsWith('https://')) {
-    const fromMetadata = await resolveMetadataClient(clientId);
-    if (fromMetadata) return fromMetadata;
-  }
+  // Stored CIMD rows label existing connections. They must not authorize a
+  // URL whose current metadata is missing or no longer valid.
+  if (clientId.startsWith('https://')) return resolveMetadataClient(clientId);
   const stored = await getOAuthClient(clientId);
   if (!stored) return null;
   const redirectUris = parseRedirectUris(stored.redirect_uris).filter(isAllowedRedirectUri);

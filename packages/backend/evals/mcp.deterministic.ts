@@ -1,16 +1,20 @@
 /**
- * OAuth + MCP task and note tools, without the network and without the Jarvi model.
- * Run with a local JWT_SECRET: DATABASE_URL=sqlite::memory: npx ts-node -P tsconfig.eval.json evals/mcp.deterministic.ts
+ * OAuth + MCP task and note tools, with an in-memory database and loopback HTTP.
+ * Run with a local JWT_SECRET via npm run eval:mcp. No external requests.
  */
 import assert from 'assert/strict';
 import { createHash, randomBytes } from 'crypto';
+import { readFileSync, statSync } from 'fs';
+import { resolve } from 'path';
 import express from 'express';
 import type { AddressInfo } from 'net';
 import { initializeDatabase, getDatabase } from '../src/database';
 import { t } from '../src/i18n';
+import { generateToken } from '../src/middleware/auth';
 import {
   approveAuthorization,
   authenticateMcpBearer,
+  authorizationServerMetadata,
   createPersonalToken,
   exchangeToken,
   OAuthError,
@@ -23,6 +27,40 @@ import { markdownToTiptapDoc } from '../src/utils/markdownToTiptapDoc';
 
 // Never write test accounts or notes to the developer’s database.
 process.env.DATABASE_URL = 'sqlite::memory:';
+delete process.env.JARVI_FORCE_PLAN;
+delete process.env.PUBLIC_API_URL;
+delete process.env.BACKEND_PUBLIC_URL;
+
+function checkChatGPTManifest(tools: string[]) {
+  const path = (file: string) => resolve(__dirname, '../../../plugins/chatgpt', file);
+  const manifest = (file: string) => JSON.parse(readFileSync(path(file), 'utf8'));
+  const plugin = manifest('plugin.json').extensions['com.openai'];
+  const server = manifest('mcp.json').mcpServers.jarvi;
+  const auth = server.extensions['com.openai'].auth;
+  const base = new URL(server.url).origin;
+  const metadata = authorizationServerMetadata(base);
+  assert.match(base, /^https:\/\//);
+  assert.equal(server.type, 'streamable-http');
+  assert.equal(server.url, base + '/mcp');
+  assert.equal(auth.type, 'oauth');
+  assert.equal(auth.resource, server.url);
+  assert.equal(auth.authorizationUrl, metadata.authorization_endpoint);
+  assert.equal(auth.tokenUrl, metadata.token_endpoint);
+  assert.equal(metadata.client_id_metadata_document_supported, true);
+  assert.deepEqual(auth.client, { mode: 'cimd' });
+  assert.deepEqual(auth.baseScopes, metadata.scopes_supported);
+  for (const asset of [plugin.interface.logo, plugin.interface.composerIcon]) {
+    assert.ok(statSync(path(asset)).isFile(), asset);
+  }
+  const cases = plugin.review.test_cases;
+  assert.equal(cases.positive.length, 5);
+  assert.equal(cases.negative.length, 3);
+  for (const example of cases.positive) {
+    for (const name of example.tools_triggered.split(',')) {
+      assert.ok(tools.includes(name.trim()), name);
+    }
+  }
+}
 
 function pkce() {
   const verifier = randomBytes(32).toString('base64url');
@@ -122,14 +160,16 @@ async function main(): Promise<void> {
     const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
     listener.once('error', reject);
   });
-  const port = (server.address() as AddressInfo).port;
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   try {
-    const metadata = await fetch(`http://127.0.0.1:${port}/.well-known/oauth-authorization-server`);
-    const document = (await metadata.json()) as { code_challenge_methods_supported?: string[] };
+    const metadata = await fetch(`${base}/.well-known/oauth-authorization-server`);
+    const document = (await metadata.json()) as ReturnType<typeof authorizationServerMetadata>;
     assert.equal(metadata.status, 200);
-    assert.ok(document.code_challenge_methods_supported?.includes('S256'));
+    assert.ok(document.code_challenge_methods_supported.includes('S256'));
+    assert.deepEqual(document.scopes_supported, ['tasks', 'notes']);
+    assert.equal(document.issuer, base);
 
-    const anonymous = await fetch(`http://127.0.0.1:${port}/mcp`, {
+    const anonymous = await fetch(`${base}/mcp`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -139,10 +179,11 @@ async function main(): Promise<void> {
     });
     assert.equal(anonymous.status, 401);
     assert.match(anonymous.headers.get('www-authenticate') || '', /oauth-protected-resource/);
+    assert.doesNotMatch(anonymous.headers.get('www-authenticate') || '', /scope=/);
 
     let id = 1;
     async function rpc(token: string, method: string, params = {}, locale = 'pt-BR') {
-      const response = await fetch(`http://127.0.0.1:${port}/mcp`, {
+      const response = await fetch(`${base}/mcp`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -160,7 +201,17 @@ async function main(): Promise<void> {
 
     async function toolNames(token: string): Promise<string[]> {
       const { result } = await rpc(token, 'tools/list');
+      for (const tool of result.tools) {
+        const scopes = noteTools.includes(tool.name) ? ['tasks', 'notes'] : ['tasks'];
+        assert.deepEqual(tool._meta.securitySchemes, [{ type: 'oauth2', scopes }], tool.name);
+        assert.equal(tool.inputSchema.additionalProperties, false, tool.name);
+      }
       return result.tools.map((tool: { name: string }) => tool.name);
+    }
+
+    async function invalidInput(token: string, name: string, args: Record<string, unknown>) {
+      const reply = await rpc(token, 'tools/call', { name, arguments: args });
+      assert.ok(reply.result?.isError || reply.error?.code === -32602, name);
     }
 
     async function call(token: string, name: string, args: Record<string, unknown>, locale = 'pt-BR') {
@@ -184,6 +235,8 @@ async function main(): Promise<void> {
     const createViaMcp = (args: Record<string, unknown>, locale?: string) =>
       call(personal.token, 'create_task', args, locale);
     const args = { title: 'Revisar orçamento', due_date: '2028-02-29', time: '09:45' };
+    await invalidInput(personal.token, 'create_task', { title: args.title, dueDate: args.due_date });
+    assert.deepEqual(await listTasks(principal.userId, { query: args.title }), []);
     const first = await createViaMcp(args);
     assert.equal(first.isError, false, first.text);
     const task = JSON.parse(first.text);
@@ -213,7 +266,53 @@ async function main(): Promise<void> {
 
     const withNotes = await createPersonalToken(principal.userId, 'Notes', true);
     const extended = await toolNames(withNotes.token);
+    assert.equal(names.length, 8);
+    assert.equal(extended.length, 17);
     for (const name of [...names, ...noteTools]) assert.ok(extended.includes(name), name);
+    checkChatGPTManifest(extended);
+
+    // Follow the real browser handoff without navigating to the frontend or client.
+    const session = generateToken({ id: principal.userId, name: principal.name, email: principal.email });
+    for (const notesApproved of [false, true]) {
+      const { challenge, verifier } = pkce();
+      const resource = base + '/mcp';
+      const params = new URLSearchParams({
+        response_type: 'code', client_id: client.client_id, redirect_uri: client.redirect_uris[0],
+        code_challenge: challenge, code_challenge_method: 'S256', resource,
+        scope: document.scopes_supported.join(' '), state: 'test-state',
+      });
+      const start = await fetch(`${base}/oauth/authorize?${params}`, { redirect: 'manual' });
+      assert.equal(start.status, 302);
+      const consent = new URL(start.headers.get('location')!);
+      assert.equal(consent.pathname, '/oauth/consent');
+      assert.equal(consent.searchParams.get('scope'), 'tasks notes');
+      const approval = await fetch(base + '/api/oauth/approve', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${session}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ ...Object.fromEntries(consent.searchParams), notesApproved }),
+      });
+      assert.equal(approval.status, 200);
+      const callback = new URL(((await approval.json()) as { redirectTo: string }).redirectTo);
+      assert.equal(callback.searchParams.get('state'), 'test-state');
+      assert.equal(callback.searchParams.get('iss'), base);
+      const code = callback.searchParams.get('code');
+      assert.ok(code);
+      async function exchange(grant: Record<string, string>) {
+        const reply = await fetch(base + '/oauth/token', {
+          method: 'POST', body: new URLSearchParams({ ...grant, resource, client_id: client.client_id }),
+        });
+        assert.equal(reply.status, 200);
+        assert.equal(reply.headers.get('cache-control'), 'no-store');
+        const pair = (await reply.json()) as Awaited<ReturnType<typeof exchangeToken>>;
+        assert.equal(pair.scope, notesApproved ? 'tasks notes' : 'tasks');
+        assert.deepEqual(await toolNames(pair.access_token), notesApproved ? extended : names);
+        return pair;
+      }
+      const pair = await exchange({
+        grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: client.redirect_uris[0],
+      });
+      await exchange({ grant_type: 'refresh_token', refresh_token: pair.refresh_token });
+    }
 
     const noteCall = async (name: string, input: Record<string, unknown>) => {
       const result = await call(withNotes.token, name, input);
@@ -229,6 +328,10 @@ async function main(): Promise<void> {
     assert.equal(saved.title, note.title);
     assert.equal(saved.updated_at, note.updated_at);
     assert.match(saved.content, /Primeira versão/);
+    await invalidInput(withNotes.token, 'update_note', {
+      ...ref, expected_updated_at: saved.updated_at, title: 'Wrong', content: 'Wrong',
+    });
+    assert.deepEqual(await noteCall('get_note', ref), saved);
     await noteCall('update_note', { ...ref, expected_updated_at: saved.updated_at, append: 'Revisado' });
     const updated = await noteCall('get_note', ref);
     assert.match(updated.content, /Primeira versão[\s\S]*Revisado/);
@@ -256,6 +359,9 @@ async function main(): Promise<void> {
     await db.run('UPDATE notes SET summary = ? WHERE id = ?', [JSON.stringify(summary), note.id]);
     const { next_steps } = await noteCall('get_note', ref);
     const steps = [{ step_id: next_steps[0].step_id }];
+    await invalidInput(withNotes.token, 'create_tasks_from_note', {
+      ...ref, steps: [{ ...steps[0], task_id: task.id }],
+    });
     const fromNote = () => noteCall('create_tasks_from_note', { ...ref, steps });
     const initial = (await fromNote()).tasks[0];
     assert.equal(initial.status, 'created');

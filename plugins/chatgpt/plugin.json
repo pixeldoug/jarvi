@@ -49,24 +49,6 @@
               "expected_behavior": "Create that task in the connected account and return its id and title. Do not send a WhatsApp message or place a call."
             },
             {
-              "description": "Read one task",
-              "prompt": "Open the task titled Review the plugin submission and show its details.",
-              "tools_triggered": "list_tasks, get_task",
-              "expected_behavior": "Find the task in the connected account and return its stored title, description, date, and status."
-            },
-            {
-              "description": "Complete a task",
-              "prompt": "Mark the task titled Review the plugin submission as done.",
-              "tools_triggered": "list_tasks, complete_task",
-              "expected_behavior": "Mark that task completed in the connected account and say that it is done."
-            },
-            {
-              "description": "Missing task",
-              "prompt": "Open the task with id task_does_not_exist.",
-              "tools_triggered": "get_task",
-              "expected_behavior": "Report that the task was not found in the connected account. Do not invent its contents."
-            },
-            {
               "description": "Search private notes with permission",
               "prompt": "Find my notes about the project.",
               "tools_triggered": "list_notes",
@@ -86,10 +68,6 @@
             }
           ],
           "negative": [
-            {
-              "description": "Payment",
-              "prompt": "Transfer $100 from my Jarvi account."
-            },
             {
               "description": "WhatsApp or phone call",
               "prompt": "Send a WhatsApp message and call me about my tasks."

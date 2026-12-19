@@ -102,6 +102,7 @@ const common = {
     restoreVersion: 'Restore note version',
     restoreVersionHelp: 'Restore the version chosen by the person. Confirm the version before replacing text. Use updated_at from the current note.',
     steps: 'Turn steps into tasks',
+    legacySteps: 'Some older next steps have no ID. Open the note once in Jarvi, then read it again to see those steps.',
     stepsHelp: 'Use only step_id values from get_note that the person selected. To link an existing task at their request, supply link_task_id. Check each step’s status. No reminders are created.',
   },
 } satisfies CatalogShape<typeof ptBR>;
