@@ -431,6 +431,15 @@ const frontendUrl = (): string | null => {
 
 class ExportInterrupted extends Error {}
 
+// A lost confirmation response can hide a successful restoration followed
+// by a manual deletion. Only the exact cancellation we saw is safe to retry.
+function canRestoreCancellation(link: CalendarLink, event: CalendarEvent | null): boolean {
+  if (link.export_state === 'restoring') {
+    return Boolean(link.restore_etag && link.restore_etag === event?.etag);
+  }
+  return link.export_state === 'removed' || link.export_state === 'deleting' || link.export_state === 'conflict';
+}
+
 // A cooldown or disabled switch blocks new requests, including the PATCH
 // after a 409. A completed Google write still belongs to the same grant.
 async function checkExport(connection: CalendarConnection, step: 'request' | 'commit' = 'request'): Promise<void> {
@@ -484,9 +493,23 @@ async function exportTasks(
   const currentLink = (link: CalendarLink) => calendarDb.one(
     `SELECT 1 FROM google_calendar_links WHERE id = $1 AND user_id = $2 AND connection_id = $3
        AND direction = 'export' AND COALESCE(fingerprint, '') = $4 AND COALESCE(removed_at, '') = $5
-       AND COALESCE(export_state, '') = $6`,
-    [link.id, userId, connection.id, link.fingerprint ?? '', link.removed_at ?? '', link.export_state ?? ''],
+       AND COALESCE(export_state, '') = $6 AND COALESCE(restore_etag, '') = $7`,
+    [link.id, userId, connection.id, link.fingerprint ?? '', link.removed_at ?? '', link.export_state ?? '',
+      link.restore_etag ?? ''],
   );
+  // Preserve the original destination and the reason the event disappeared.
+  // A disabled task spends no further Google requests or write budget.
+  const rememberRemoval = (linkId: string) => writeExportLink(connection, 'commit', () =>
+    updateLink(userId, linkId, { fingerprint: null, eventDate: null, exportState: 'removed' }));
+  // Completion, opt-out and deletion must all interpret the same Google
+  // cancellation identically, including while a confirmation is pending.
+  const reconcileCancellation = (link: CalendarLink, event: CalendarEvent | null) => {
+    if (canRestoreCancellation(link, event)) return rememberRemoval(link.id);
+    const unconfirmedInsert = link.fingerprint === null && link.export_state === null;
+    return writeExportLink(connection, 'commit', () =>
+      !event && unconfirmedInsert ? deleteLink(userId, link.id) : tombstoneLink(userId, link.id));
+  };
+
   // Check the grant and task in one snapshot after any wait for the lease.
   // Losing the destination aborts the write. Only a missing task on a still
   // authorized destination can mean that its event needs removing.
@@ -551,10 +574,16 @@ async function exportTasks(
           fingerprint: null, eventDate: null,
         }));
         if (!linkId) return;
-        if (link?.export_state === 'removed') {
-          // The retry can itself lose the response. Reconcile it on the next pass.
-          await writeExportLink(connection, 'request', () =>
-            updateLink(userId, link.id, { fingerprint: null, eventDate: null, exportState: 'deleting' }));
+        // Reconcile a known Jarvi deletion directly, before any new INSERT
+        // can fail and obscure its origin. Only reuse the id for creation
+        // when Google has actually forgotten it.
+        let previous: CalendarEvent | null = null;
+        if (link?.export_state === 'removed' || link?.export_state === 'deleting') {
+          previous = await api.getEvent(eventId);
+          if (!previous) {
+            await writeExportLink(connection, 'request', () =>
+              updateLink(userId, linkId, { fingerprint: null, eventDate: null }));
+          }
         }
         const body = taskToEventBody(task, timezone, bodyOptions);
         let outcome;
@@ -567,9 +596,9 @@ async function exportTasks(
             if (!link) await deleteLink(userId, linkId);
             return;
           }
-          // A definitive 409 needs only the outstanding lookup. Repeating
-          // the INSERT would lose the distinction from an uncertain write.
-          outcome = link?.export_state === 'conflict' ? 'exists' : await api.insertEvent({ ...body, id: eventId });
+          // A conflict or attempted confirmation already has a remote id.
+          outcome = previous || link?.export_state === 'conflict' || link?.export_state === 'restoring'
+            ? 'exists' : await api.insertEvent({ ...body, id: eventId });
         } catch (error) {
           // An explicit rejection of the first insert never created an event.
           const status = googleErrorStatus(error);
@@ -586,11 +615,10 @@ async function exportTasks(
               updateLink(userId, linkId, { fingerprint: null, eventDate: null, exportState: 'conflict' }));
           }
           await checkRequest();
-          const event = await api.getEvent(eventId);
-          if (link?.export_state === null && (!event || event.status === 'cancelled')) {
-            // This is a retry of an unconfirmed first INSERT. Google may
-            // have created it before a lost response or failed local commit.
-            // Jarvi never deleted it, so a cancellation belongs to the user.
+          const event = previous ?? await api.getEvent(eventId);
+          if (link && (!event || event.status === 'cancelled') && !canRestoreCancellation(link, event)) {
+            // An uncertain INSERT or a different cancellation after a
+            // confirmation must never authorize a new restoration.
             await writeExportLink(connection, 'commit', () => tombstoneLink(userId, linkId));
             return;
           }
@@ -607,19 +635,39 @@ async function exportTasks(
             throw new Error('Calendar event ownership not confirmed');
           }
           const restoring = event.status === 'cancelled';
-          if (!restoring && link?.export_state !== null) {
+          if (restoring) {
+            // Commit the observed version before sending anything. The
+            // next run can distinguish an unapplied PATCH from a new delete.
+            await writeExportLink(connection, 'request', () => updateLink(userId, linkId, {
+              fingerprint: null, eventDate: null, exportState: 'restoring', restoreEtag: event.etag,
+            }));
+          } else if (link?.export_state !== null) {
             // The event is active and ours. If the PATCH or its local commit
             // fails, retry as an update without permission to revive it.
             await writeExportLink(connection, 'commit', () =>
               updateLink(userId, linkId, { fingerprint: '[]', eventDate: null }));
           }
-          await checkRequest();
-          if (!await stillEligible(task.id, restoring ? fingerprint : undefined)) {
-            // A 409 and a cancelled event confirm this attempt created nothing.
-            if (restoring && !link) await deleteLink(userId, linkId);
-            return;
+          let mayHaveRestored = false;
+          let patched;
+          try {
+            await checkRequest();
+            if (!await stillEligible(task.id, restoring ? fingerprint : undefined)) return;
+            mayHaveRestored = restoring;
+            patched = restoring
+              ? await api.patchEvent(eventId, { ...body, status: 'confirmed' }, event.etag ?? undefined)
+              : await api.patchEvent(eventId, body);
+          } catch (error) {
+            // A refused request did not restore anything. A precondition
+            // failure, however, needs a fresh read of the changed event.
+            const status = googleErrorStatus(error);
+            if (isAuthRevoked(error) || (status && status >= 400 && status < 500 && ![408, 412, 499].includes(status))) {
+              mayHaveRestored = false;
+            }
+            throw error;
+          } finally {
+            if (restoring && !mayHaveRestored) await rememberRemoval(linkId);
           }
-          if (await api.patchEvent(eventId, restoring ? { ...body, status: 'confirmed' } : body) === 'gone') {
+          if (patched === 'gone') {
             if (restoring) throw new Error('Calendar event could not be restored');
             await writeExportLink(connection, 'commit', () => tombstoneLink(userId, linkId));
             return;
@@ -641,13 +689,7 @@ async function exportTasks(
       if (link.fingerprint === null) {
         const event = await api.getEvent(link.event_id);
         if (!event || event.status === 'cancelled') {
-          await writeExportLink(connection, 'commit', () => {
-            if (link.export_state === 'deleting' || link.export_state === 'conflict') {
-              return updateLink(userId, link.id, { fingerprint: null, eventDate: null, exportState: 'removed' });
-            }
-            return event ? tombstoneLink(userId, link.id) : deleteLink(userId, link.id);
-          });
-          return;
+          return reconcileCancellation(link, event);
         }
         if (event.extendedProperties?.private?.[JARVI_TASK_PROPERTY] !== task.id) {
           throw new Error('Calendar event ownership not confirmed');
@@ -664,34 +706,31 @@ async function exportTasks(
     });
   }
 
-  // Keep manual deletions while the task exists or can be restored. Prune
-  // old ones in one local pass without spending the outbound write budget.
-  if (exportLinks.some(link => link.removed_at && !exportable.has(link.task_id))) {
+  // Both kinds of cancellation survive while the task exists or can be undone.
+  const inactive = (link: CalendarLink) => link.removed_at !== null || link.export_state === 'removed';
+  if (exportLinks.some(link => inactive(link) && !exportable.has(link.task_id))) {
     await writeExportLink(connection, 'commit', () => pruneDeletedExports(userId, connection.id));
   }
 
   // Events whose task was deleted or no longer has a day and a time.
   for (const link of exportLinks) {
-    if (link.removed_at || exportable.has(link.task_id)) continue;
+    if (inactive(link) || exportable.has(link.task_id)) continue;
     if (writes >= MAX_EXPORT_WRITES_PER_RUN) break;
     await guard(async () => {
       if (!await currentLink(link) || await stillEligible(link.task_id)) return;
-      let owned = link.export_state !== 'removed';
+      let owned = true;
       // For undoable deletes, check for a cancellation before recording local
       // intent. A cancelled event may still exist in Google's calendar.
-      if (owned && (link.fingerprint === null || await calendarDb.one(
+      if (link.fingerprint === null || await calendarDb.one(
         'SELECT 1 FROM task_undo_receipts WHERE user_id = $1 AND task_id = $2', [userId, link.task_id],
-      ))) {
+      )) {
         const event = await api.getEvent(link.event_id);
         await checkRequest();
         if (!await currentLink(link) || await stillEligible(link.task_id)) return;
         if (!event || event.status === 'cancelled') {
-          if (link.export_state === null && (link.fingerprint !== null || event)) {
-            await writeExportLink(connection, 'commit', () => tombstoneLink(userId, link.id));
-            return;
-          }
-          owned = false;
-        } else if (link.fingerprint === null) {
+          return reconcileCancellation(link, event);
+        }
+        if (link.fingerprint === null) {
           owned = event.extendedProperties?.private?.[JARVI_TASK_PROPERTY] === link.task_id;
         }
       }
@@ -700,7 +739,7 @@ async function exportTasks(
         // whose ownership we just verified.
         await writeExportLink(connection, 'request', () =>
           updateLink(userId, link.id, { fingerprint: null, eventDate: null, exportState: 'deleting' }));
-        const pending = { ...link, fingerprint: null, export_state: 'deleting' as const };
+        const pending = { ...link, fingerprint: null, export_state: 'deleting' as const, restore_etag: null };
         let mayHaveDeleted = false;
         let outcome;
         try {
@@ -731,9 +770,11 @@ async function exportTasks(
           await writeExportLink(connection, 'commit', () => tombstoneLink(userId, link.id));
           return;
         }
+        await rememberRemoval(link.id);
+        result.exportRemoved++;
+      } else {
+        await writeExportLink(connection, 'commit', () => deleteLink(userId, link.id));
       }
-      await writeExportLink(connection, 'commit', () => deleteLink(userId, link.id));
-      if (owned) result.exportRemoved++;
     });
   }
 
@@ -887,7 +928,11 @@ async function runUserSync(userId: string, options: CalendarSyncOptions): Promis
     }
     if (error instanceof ExportInterrupted) {
       if (exportLease) await rescheduleImport(exportLease, 'pause');
-      const { throttleReason, retryAfterSeconds } = await blockedSync(connection, options);
+      const blocked = await blockedSync(connection, options);
+      // A manual sync is pinned to a grant even while waiting behind
+      // another writer. The client must refresh a stale account selection.
+      if (options.expectedGrant && blocked.status === 'not_connected') return blocked;
+      const { throttleReason, retryAfterSeconds } = blocked;
       return { ...result, status: 'throttled', throttleReason, retryAfterSeconds };
     }
     result.status = 'failed';

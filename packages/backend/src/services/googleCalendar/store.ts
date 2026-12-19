@@ -531,14 +531,15 @@ export interface CalendarLink {
   event_id: string;
   direction: LinkDirection;
   fingerprint: string | null;
-  export_state: 'deleting' | 'removed' | 'conflict' | null;
+  export_state: 'deleting' | 'removed' | 'conflict' | 'restoring' | null;
+  restore_etag: string | null;
   event_date: string | null;
   removed_at: string | null;
 }
 
 export async function listLinks(userId: string, id?: string): Promise<CalendarLink[]> {
   return many<CalendarLink>(
-    `SELECT id, user_id, connection_id, task_id, event_id, direction, fingerprint, export_state, event_date, removed_at
+    `SELECT id, user_id, connection_id, task_id, event_id, direction, fingerprint, export_state, restore_etag, event_date, removed_at
      FROM google_calendar_links WHERE user_id = $1 ${id === undefined ? '' : 'AND connection_id = $2'}`,
     id === undefined ? [userId] : [userId, id],
   );
@@ -574,12 +575,15 @@ export async function claimLink(link: {
 export async function updateLink(
   userId: string,
   id: string,
-  values: { fingerprint: string | null; eventDate: string | null; exportState?: CalendarLink['export_state'] },
+  values: {
+    fingerprint: string | null; eventDate: string | null;
+    exportState?: CalendarLink['export_state']; restoreEtag?: string | null;
+  },
 ): Promise<void> {
   await exec(
-    `UPDATE google_calendar_links SET fingerprint = $1, event_date = $2, updated_at = $3, export_state = $4
-     WHERE id = $5 AND user_id = $6`,
-    [values.fingerprint, values.eventDate, nowIso(), values.exportState ?? null, id, userId],
+    `UPDATE google_calendar_links SET fingerprint = $1, event_date = $2, updated_at = $3, export_state = $4, restore_etag = $5
+     WHERE id = $6 AND user_id = $7`,
+    [values.fingerprint, values.eventDate, nowIso(), values.exportState ?? null, values.restoreEtag ?? null, id, userId],
   );
 }
 
@@ -587,7 +591,7 @@ export async function updateLink(
 export async function tombstoneLink(userId: string, id: string): Promise<void> {
   const now = nowIso();
   await exec(
-    'UPDATE google_calendar_links SET removed_at = $1, updated_at = $2, export_state = NULL WHERE id = $3 AND user_id = $4',
+    'UPDATE google_calendar_links SET removed_at = $1, updated_at = $2, export_state = NULL, restore_etag = NULL WHERE id = $3 AND user_id = $4',
     [now, now, id, userId],
   );
 }
@@ -599,7 +603,8 @@ export const RECEIPT_CLEANUP_GRACE_MS = 10 * 60_000;
 export async function pruneDeletedExports(userId: string, connectionId: string): Promise<void> {
   await exec(
     `DELETE FROM google_calendar_links
-     WHERE user_id = $1 AND connection_id = $2 AND direction = 'export' AND removed_at IS NOT NULL
+     WHERE user_id = $1 AND connection_id = $2 AND direction = 'export'
+       AND (removed_at IS NOT NULL OR export_state = 'removed')
        AND NOT EXISTS (SELECT 1 FROM tasks t
          WHERE t.user_id = google_calendar_links.user_id AND t.id = google_calendar_links.task_id)
        AND NOT EXISTS (SELECT 1 FROM task_undo_receipts r

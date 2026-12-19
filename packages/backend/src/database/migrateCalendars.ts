@@ -33,6 +33,8 @@ const schema = [
       fingerprint TEXT,
       -- A removal initiated by Jarvi can be undone, unlike a user's deletion in Google.
       export_state TEXT,
+      -- The cancellation a pending confirmation PATCH was allowed to restore.
+      restore_etag TEXT,
       -- Imports: the event's day (YYYY-MM-DD), to tell "cancelled" from "outside the window"
       event_date TEXT,
       -- Set when one side was deleted by the user: the pair is never recreated
@@ -150,8 +152,12 @@ export async function migrateCalendars(database: Pool | Database, postgres: bool
       }
     }
     for (const query of schema) await exec(query);
-    if (!(await columns('google_calendar_links')).includes('export_state')) {
+    const linkColumns = await columns('google_calendar_links');
+    if (!linkColumns.includes('export_state')) {
       await exec('ALTER TABLE google_calendar_links ADD COLUMN export_state TEXT');
+    }
+    if (!linkColumns.includes('restore_etag')) {
+      await exec('ALTER TABLE google_calendar_links ADD COLUMN restore_etag TEXT');
     }
     for (const [table, names] of old) {
       const fields = (await columns(table)).filter(name => names.includes(name)).join(', ');

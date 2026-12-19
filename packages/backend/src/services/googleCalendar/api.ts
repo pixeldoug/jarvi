@@ -117,7 +117,7 @@ export interface CalendarApi {
   /** 'exists' when the calendar already has an event with that id (even a deleted one). */
   insertEvent(event: CalendarEvent & { id: string }): Promise<'created' | 'exists'>;
   /** 'gone' when the event no longer exists, or is deleted (`cancelled`) and the patch doesn't revive it. */
-  patchEvent(eventId: string, changes: CalendarEvent): Promise<'updated' | 'gone'>;
+  patchEvent(eventId: string, changes: CalendarEvent, etag?: string): Promise<'updated' | 'gone'>;
   /** A prior manual deletion must survive undo of a Jarvi task deletion. */
   deleteEvent(eventId: string): Promise<'deleted' | 'gone'>;
 }
@@ -251,12 +251,17 @@ const createGoogleCalendarApi = async (userId: string, expectedGrant?: string, c
       }
     },
 
-    async patchEvent(eventId, changes) {
+    async patchEvent(eventId, changes, etag) {
       try {
-        const response = await calendar.events.patch({ calendarId: CALENDAR_ID, eventId, requestBody: changes });
+        // Only the engine can reconcile a lost confirmation response. A
+        // blind retry could undo a newer cancellation by the calendar owner.
+        const options = changes.status === 'confirmed'
+          ? { retry: false, headers: etag ? { 'If-Match': etag } : undefined }
+          : {};
+        const response = await calendar.events.patch({ calendarId: CALENDAR_ID, eventId, requestBody: changes }, options);
         // Google keeps a deleted event for a while, as `cancelled`, and a patch
         // still succeeds: it stays deleted unless the patch itself confirms it.
-        if (response.data.status === 'cancelled' && changes.status !== 'confirmed') return 'gone';
+        if (response.data.status === 'cancelled') return 'gone';
         return 'updated';
       } catch (error) {
         if (isGone(error)) return 'gone';
