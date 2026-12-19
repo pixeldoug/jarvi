@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
-import { Button, ListCard, ListCardGroup, TextArea } from '../../ui';
+import { Button, ListCard, ListCardGroup, TextArea, TextInput } from '../../ui';
 import { useAuth } from '../../../contexts/AuthContext';
 import { refreshTaskListInBackground } from '../../../contexts/taskRealtime';
 import { appName } from './AppConnectPages';
@@ -81,9 +81,9 @@ function MailPanel({ provider, token }: { provider: MailProvider; token: string 
 
   const label = (a: MailAccount) => a.legacy ? t('mail.legacy') : a.email ?? t('mail.account', { id: a.id.slice(0, 6) });
   const icon = <img className={styles.appIcon} src={'/icons/apps/' + provider + '.svg'} alt="" />;
-  const confirm = async (id: string, suggestion: Suggestion) => {
+  const confirm = async (id: string, suggestion: Suggestion, saved: () => void) => {
     await api.confirm(id, suggestion);
-    setSuggestions(current => current?.filter(item => item.ticket !== suggestion.ticket));
+    saved();
     setNotice(t('mail.created'));
     refreshTaskListInBackground(client);
   };
@@ -108,7 +108,7 @@ function MailPanel({ provider, token }: { provider: MailProvider; token: string 
             <ListCardGroup>
               {status.accounts.map(a => (
                 <ListCard as="li" key={a.id} icon={icon} title={label(a)}
-                  description={a.legacy ? t('mail.legacyShort') : a.available ? t('mail.manual') : t('mail.unavailable')}
+                  description={a.legacy ? t('mail.legacyShort') : a.bodyAccess ? t('mail.bodyAllowed') : a.available ? t('mail.manual') : t('mail.unavailable')}
                   action={<Button variant="secondary" size="small" disabled={busy}
                     aria-description={label(a)} onClick={() => show(a)}>
                     {t('list.manage')}
@@ -162,11 +162,26 @@ function MailPanel({ provider, token }: { provider: MailProvider; token: string 
                 }}>{t('common:actions.disconnect')}</Button>
                 <Button variant="ghost" disabled={busy} onClick={() => show()}>{t('common:actions.back')}</Button>
               </div>
+              {selected.bodyAccess && <p className={styles.note}>{t('mail.bodyInfo')}</p>}
+              {status?.aiConfigured && selected.available && !selected.bodyAccess && (
+                <div className={styles.formSection}>
+                  <p className={styles.note}>{t('mail.upgradeInfo', { app: name })}</p>
+                  <div className={styles.actionsRow}>
+                    <Button variant="secondary" disabled={busy} onClick={() => run(() => api.connect(selected.id))}>
+                      {t('mail.upgrade')}
+                    </Button>
+                  </div>
+                </div>
+              )}
               {busy && <p className={styles.note} role="status">{t('common:status.loading')}</p>}
               {suggestions?.length === 0 && <p className={styles.note} role="status">{t('mail.empty')}</p>}
               {suggestions?.map((item, i) => (
                 <SuggestionRow key={item.ticket} initial={item} number={i + 1} disabled={busy}
-                  onConfirm={edited => run(() => confirm(selected.id, edited))} />
+                  onAnalyze={(ticket, receive) => run(async () => {
+                    receive((await api.analyze(selected.id, ticket)).suggestions);
+                  })}
+                  onRemove={() => setSuggestions(current => current?.filter(row => row.ticket !== item.ticket))}
+                  onConfirm={(edited, saved) => run(() => confirm(selected.id, edited, saved))} />
               ))}
             </>
           )}
@@ -176,26 +191,102 @@ function MailPanel({ provider, token }: { provider: MailProvider; token: string 
   );
 }
 
-function SuggestionRow({ initial, number, disabled, onConfirm }: {
+function SuggestionRow({ initial, number, disabled, onAnalyze, onConfirm, onRemove }: {
   initial: Suggestion;
   number: number;
   disabled: boolean;
+  onAnalyze: (ticket: string, receive: (items: Suggestion[]) => void) => void;
+  onConfirm: (item: Suggestion, saved: () => void) => void;
+  onRemove: () => void;
+}) {
+  const { t } = useTranslation(['apps', 'common']);
+  const [asking, setAsking] = useState(false);
+  const [drafts, setDrafts] = useState<Suggestion[]>();
+  const prompt = useRef<HTMLParagraphElement>(null);
+  const analysisTicket = initial.analysisTicket;
+  useEffect(() => {
+    if (asking || drafts) prompt.current?.focus();
+  }, [asking, drafts]);
+
+  if (drafts?.length) {
+    const dismiss = (ticket: string) => {
+      if (drafts.length === 1) onRemove();
+      else setDrafts(drafts.filter(draft => draft.ticket !== ticket));
+    };
+    return (
+      <div className={styles.formSection}>
+        <p className={styles.tokenValue}>{initial.title}</p>
+        <p className={styles.note} tabIndex={-1} ref={prompt}>{t('mail.checkAI')}</p>
+        {drafts.map((draft, index) => (
+          <TaskEditor key={draft.ticket} initial={draft} disabled={disabled}
+            label={t('mail.aiTitle', { number, index: index + 1 })}
+            onDiscard={() => dismiss(draft.ticket)}
+            onConfirm={edited => onConfirm(edited, () => dismiss(draft.ticket))} />
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className={styles.formSection}>
+      {drafts && <p className={styles.note} role="status" tabIndex={-1} ref={prompt}>{t('mail.noActions')}</p>}
+      <TaskEditor initial={initial} label={t('mail.title', { number })} disabled={disabled || asking}
+        onConfirm={edited => onConfirm(edited, onRemove)} />
+      {analysisTicket && !drafts && (asking ? (
+        <div className={styles.formSection}>
+          <p ref={prompt} tabIndex={-1} className={styles.tokenValue}>
+            {t('mail.selectedSubject', { subject: initial.title })}
+          </p>
+          <p className={styles.note}>{t('mail.aiConsent')}</p>
+          <div className={styles.actionsRow}>
+            <Button variant="secondary" disabled={disabled} onClick={() => setAsking(false)}>
+              {t('common:actions.cancel')}
+            </Button>
+            <Button disabled={disabled} onClick={() => {
+              setAsking(false);
+              onAnalyze(analysisTicket, setDrafts);
+            }}>{t('mail.share')}</Button>
+          </div>
+        </div>
+      ) : (
+        <div className={styles.actionsRow}>
+          <Button variant="ghost" size="small" disabled={disabled} aria-description={initial.title}
+            onClick={() => setAsking(true)}>{t('mail.analyze')}</Button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function TaskEditor({ initial, label, disabled, onConfirm, onDiscard }: {
+  initial: Suggestion;
+  label: string;
+  disabled: boolean;
   onConfirm: (item: Suggestion) => void;
+  onDiscard?: () => void;
 }) {
   const { t } = useTranslation('apps');
   const [title, setTitle] = useState(initial.title);
+  const [dueDate, setDueDate] = useState(initial.dueDate ?? '');
   const ref = useAutoSizeTextarea(title);
   const id = useId();
-  const label = t('mail.title', { number });
   return (
-    <div className={mailStyles.suggestion}>
+    <div className={onDiscard ? mailStyles.draft : mailStyles.suggestion}>
       <TextArea id={id} label={label} ref={ref} rows={1} resize="none" maxLength={200}
         className={mailStyles.title} value={title} disabled={disabled}
         onChange={event => setTitle(event.target.value.replace(/[\r\n]+/g, ' '))} />
-      <Button variant="secondary" aria-description={label} disabled={disabled || !title.trim()}
-        onClick={() => onConfirm({ ticket: initial.ticket, title })}>
-        {t('mail.create')}
-      </Button>
+      {onDiscard && (
+        <TextInput type="date" label={t('mail.dueDate')} value={dueDate} disabled={disabled}
+          onChange={event => setDueDate(event.target.value)} />
+      )}
+      <div className={styles.actionsRow}>
+        {onDiscard && <Button variant="ghost" disabled={disabled} aria-description={label}
+          onClick={onDiscard}>{t('mail.discard')}</Button>}
+        <Button variant="secondary" aria-description={label} disabled={disabled || !title.trim()}
+          onClick={() => onConfirm({ ticket: initial.ticket, title, ...(onDiscard ? { dueDate: dueDate || null } : {}) })}>
+          {t('mail.create')}
+        </Button>
+      </div>
     </div>
   );
 }

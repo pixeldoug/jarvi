@@ -13,11 +13,11 @@
     },
     "gmail": {
       "name": "Gmail",
-      "description": "Crie tarefas a partir dos assuntos dos seus e-mails."
+      "description": "Revise seus e-mails e transforme pedidos em tarefas."
     },
     "outlook-mail": {
       "name": "Outlook Mail",
-      "description": "Crie tarefas a partir dos assuntos dos seus e-mails."
+      "description": "Revise seus e-mails e transforme pedidos em tarefas."
     },
     "google-calendar": {
       "name": "Google Calendar",
@@ -71,10 +71,10 @@
     "legacy": "Gmail anterior",
     "legacyShort": "Conexão separada do chat",
     "legacyInfo": "A conexão anterior permite analisar mensagens completas com IA no chat. Ela não é usada para consultar assuntos aqui. Para usar a nova leitura limitada, volte e autorize uma conta.",
-    "removeLegacy": "O chat perderá o acesso anterior ao Gmail. Você poderá reconectar somente pela nova leitura de assuntos. O Google Calendar e as tarefas serão mantidos.",
+    "removeLegacy": "O chat perderá o acesso anterior ao Gmail. Para conectar de novo, use a nova autorização em Apps. O Google Calendar e as tarefas serão mantidos.",
     "intro": "Escolha uma conta para revisar até dez assuntos da caixa de entrada. Você decide quais viram tarefas.",
     "manual": "Leitura só quando você pedir.",
-    "consent": "Ao conectar, você autoriza a Jarvi a consultar metadados e identificar a conta. A Jarvi guarda o acesso criptografado até você desconectar. Não lê o corpo nem anexos, não envia e não altera e-mails.",
+    "consent": "Ao conectar, você permite que a Jarvi identifique a conta e consulte metadados, como o assunto. O acesso fica criptografado até você desconectar. Esta autorização não inclui o corpo das mensagens. A Jarvi não envia nem altera e-mails.",
     "connect": "Autorizar leitura no {{app}}",
     "connected": "Conta conectada. Abra Gerenciar para consultar os assuntos.",
     "connectFailed": "Não foi possível concluir a conexão. Tente de novo na mesma aba.",
@@ -83,14 +83,27 @@
     "limit": "Não foi possível criar a tarefa. Confira sua sessão e o limite do seu plano.",
     "account": "Conta {{id}}",
     "unavailable": "Acesso indisponível. Reconecte a conta.",
-    "review": "Confira os assuntos e edite o título antes de criar cada tarefa. Só o título confirmado será salvo e usado como qualquer tarefa da Jarvi.",
+    "review": "Revise cada título antes de criar. A Jarvi salva as tarefas confirmadas com o título, o prazo escolhido e a origem. Elas ficam disponíveis aos outros recursos que usam suas tarefas.",
     "preview": "Consultar assuntos",
     "title": "Título da tarefa {{number}}",
     "create": "Criar tarefa",
-    "created": "Tarefa criada na lista Sem data.",
+    "created": "Tarefa criada.",
     "empty": "Nenhum assunto novo para revisar.",
     "removeInfo": "Desconectar apaga o acesso desta conta na Jarvi e mantém as tarefas criadas. Para revogar a permissão também no provedor, use as configurações de segurança dele.",
-    "disconnected": "Conta desconectada da Jarvi."
+    "disconnected": "Conta desconectada da Jarvi.",
+    "bodyAllowed": "Leitura do corpo autorizada",
+    "upgradeInfo": "Quer sugestões de tarefas e prazos? Autorize a leitura do conteúdo da caixa no {{app}} usando esta mesma conta. A permissão fica salva. A Jarvi só lê o corpo e envia um trecho à OpenAI quando você permitir em cada mensagem.",
+    "upgrade": "Autorizar leitura do corpo",
+    "bodyInfo": "Esta conta permite ler o corpo das mensagens. Para voltar a consultar só assuntos, desconecte, revogue o acesso no provedor e conecte novamente.",
+    "analyze": "Analisar com IA",
+    "selectedSubject": "Você selecionou o e-mail “{{subject}}”.",
+    "aiConsent": "A Jarvi vai ler esta mensagem e enviar à OpenAI até 6.000 caracteres do corpo e a data de recebimento para sugerir tarefas e prazos. O trecho pode incluir dados pessoais e respostas anteriores. A Jarvi não guarda o corpo. A OpenAI pode reter dados por até 30 dias para monitorar abusos, ou mais por motivos legais ou de segurança. Só prossiga se puder compartilhar esse conteúdo.",
+    "share": "Enviar à OpenAI",
+    "checkAI": "A IA pode errar. Revise cada título e prazo antes de criar. Você pode apagar a data ou descartar a sugestão.",
+    "noActions": "Não encontramos uma ação clara no trecho disponível. Você ainda pode criar uma tarefa pelo assunto.",
+    "aiTitle": "E-mail {{number}}, sugestão {{index}}",
+    "dueDate": "Prazo (opcional)",
+    "discard": "Descartar"
   },
   "googleCalendar": {
     "title": "Google Calendar",

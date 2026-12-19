@@ -25,6 +25,8 @@ try {
     let configured = false;
     let connected = false;
     let legacy = false;
+    let upgrade = false;
+    let noTasks = false;
 
     page.setDefaultTimeout(7000);
     page.on('pageerror', error => errors.push(error.message));
@@ -41,15 +43,30 @@ try {
       const path = url.pathname.replace(/^\/api\/api\//, '/api/');
       const prefix = '/api/mail/' + provider;
       if (path === prefix + '/status') {
-        return route.fulfill({ json: { configured, legacy, accounts: connected ? [mailbox] : [] } });
+        return route.fulfill({ json: { configured, legacy, aiConfigured: configured, accounts: connected ? [mailbox] : [] } });
       }
       if (path.startsWith(prefix + '/')) {
         const step = path.slice(prefix.length);
         events.push([req.method(), step, req.postData() ? req.postDataJSON() : null]);
-        if (step === '/connect') return route.fulfill({ json: { url: auth, verifier: 'test-verifier' } });
-        if (step === '/complete') connected = true;
+        if (step === '/connect') {
+          upgrade = req.postDataJSON().bodyAccess === true;
+          return route.fulfill({ json: { url: auth, verifier: 'test-verifier' } });
+        }
+        if (step === '/complete') {
+          connected = true;
+          mailbox.bodyAccess = upgrade;
+        }
+        if (step === account + '/analyze') {
+          return route.fulfill({ json: { suggestions: noTasks ? [] : [
+            { ticket: 'ai-1', title: 'Review the contract', dueDate: '2026-12-19' },
+            { ticket: 'ai-2', title: 'Review the budget', dueDate: null },
+          ] } });
+        }
         if (step === account + '/preview') {
-          return route.fulfill({ json: { suggestions: [{ ticket: 'opaque', title: 'Review proposal <b>today</b>' }] } });
+          return route.fulfill({ json: { suggestions: [{
+            ticket: 'opaque', title: 'Review proposal <b>today</b>',
+            analysisTicket: mailbox.bodyAccess ? 'selected-message' : undefined,
+          }] } });
         }
         if (step === account) connected = false;
         return route.fulfill({ json: { success: true } });
@@ -91,19 +108,66 @@ try {
     assert.equal(await input.inputValue(), 'Review proposal <b>today</b>');
     assert.equal(await input.evaluate(el => !!el.closest('.ph-no-capture')), true);
     assert.equal(events.length, 3);
+    assert.equal(await button('Analisar com IA', 'Analyze with AI').count(), 0);
     await input.fill('Review these proposed changes before next week. '.repeat(4));
     assert.ok(await input.evaluate(el => el.scrollHeight <= el.clientHeight + 1));
     await input.fill('Review edits');
     await button('Criar tarefa', 'Create task').click();
     await page.getByText(google ? /Tarefa criada/ : /Task created/).waitFor();
     assert.deepEqual(events[3], ['POST', account + '/tasks', { title: 'Review edits', ticket: 'opaque', confirmed: true }]);
+    await button('Autorizar leitura do corpo', 'Allow message body access').click();
+    await page.getByText(google ? 'Leitura do corpo autorizada' : 'Message body access allowed').waitFor();
+    assert.deepEqual(events.slice(4), [
+      ['POST', '/connect', { consent: true, bodyAccess: true, accountId: 'one' }],
+      ['POST', '/complete', { handoff: 'test-reference', verifier: 'test-verifier' }],
+    ]);
+    await button('Gerenciar', 'Manage').click();
+    await button('Consultar assuntos', 'Check subjects').click();
+    await input.fill('Locally edited title');
+    const analyze = button('Analisar com IA', 'Analyze with AI');
+    const share = button('Enviar à OpenAI', 'Send to OpenAI');
+    await analyze.press('Enter');
+    await page.getByText(/Review proposal <b>today<\/b>/).waitFor();
+    await page.getByText(/6[.,]000/).waitFor();
+    await button('Cancelar', 'Cancel').click();
+    assert.equal(await input.inputValue(), 'Locally edited title');
+    assert.equal(events.length, 7);
+    await analyze.click();
+    await share.press('Enter');
+    const dates = page.locator('.ph-no-capture input[type=date]');
+    const titles = page.locator('.ph-no-capture textarea');
+    assert.equal(await dates.first().inputValue(), '2026-12-19');
+    assert.equal(await dates.last().inputValue(), '');
+    assert.equal(await titles.first().inputValue(), 'Review the contract');
+    assert.deepEqual(events.slice(7), [
+      ['POST', account + '/analyze', { shareWithOpenAI: true, ticket: 'selected-message' }],
+    ]);
+    assert.equal(await dates.first().evaluate(el => el.getBoundingClientRect().right <= innerWidth), true);
+    assert.equal(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]).includes('Review the contract')), false);
+    await button('Descartar', 'Discard').last().click();
+    assert.equal(await titles.count(), 1);
+    await dates.first().fill(google ? '2026-12-21' : '');
+    await titles.first().fill('Final title');
+    assert.equal(events.length, 8);
+    await button('Criar tarefa', 'Create task').press('Enter');
+    await page.getByText(google ? /Tarefa criada/ : /Task created/).waitFor();
+    assert.deepEqual(events.slice(8), [['POST', account + '/tasks', {
+      confirmed: true, title: 'Final title', dueDate: google ? '2026-12-21' : null, ticket: 'ai-1',
+    }]]);
+    noTasks = true;
+    await button('Consultar assuntos', 'Check subjects').click();
+    await analyze.click();
+    await share.click();
+    await page.getByText(google ? /Não encontramos uma ação/ : /No clear action/).waitFor();
+    assert.equal(await input.inputValue(), 'Review proposal <b>today</b>');
+    assert.equal(await dates.count(), 0);
     await button('Desconectar', 'Disconnect').click();
     await button('Cancelar', 'Cancel').click();
-    assert.equal(events.length, 4);
+    assert.equal(events.length, 11);
     await button('Desconectar', 'Disconnect').click();
     await button('Desconectar', 'Disconnect').click();
     await page.getByText(google ? /Conta desconectada/ : /Account disconnected/).waitFor();
-    assert.deepEqual(events[4], ['DELETE', account, null]);
+    assert.deepEqual(events[11], ['DELETE', account, null]);
     if (google) {
       legacy = true;
       await page.reload();
@@ -111,7 +175,7 @@ try {
       await button('Gerenciar', 'Manage').click();
       await page.getByText(/A conexão anterior permite/).waitFor();
       assert.equal(await button('Consultar assuntos', 'Check subjects').count(), 0);
-      assert.equal(events.length, 5);
+      assert.equal(events.length, 12);
     }
     assert.deepEqual(errors, []);
     await page.close();

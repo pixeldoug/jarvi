@@ -9,7 +9,17 @@
   min-width: 0;
 }
 
-.suggestion .title {
+.draft {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sizes-3);
+  padding: var(--sizes-4);
+  border-radius: var(--radius-md);
+  background: var(--semantic-surface-secondary);
+}
+
+.suggestion .title,
+.draft .title {
   width: 100%;
   field-sizing: content;
   min-height: var(--typography-label-md-line-height);

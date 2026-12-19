@@ -7,14 +7,18 @@ export interface MailAccount {
   email: string | null;
   available: boolean;
   legacy?: boolean;
+  bodyAccess?: boolean;
 }
 export interface MailStatus {
   configured: boolean;
+  aiConfigured: boolean;
   accounts: MailAccount[];
 }
 export interface Suggestion {
   ticket: string;
   title: string;
+  analysisTicket?: string;
+  dueDate?: string | null;
 }
 
 export class MailError extends Error {
@@ -47,8 +51,9 @@ export function mailApi(provider: MailProvider, token: string) {
       }
       return result;
     },
-    async connect() {
-      const { url, verifier } = await request<{ url: string; verifier: string }>(path + '/connect', 'POST', { consent: true });
+    async connect(accountId?: string) {
+      const consent = accountId ? { consent: true, bodyAccess: true, accountId } : { consent: true };
+      const { url, verifier } = await request<{ url: string; verifier: string }>(path + '/connect', 'POST', consent);
       const origin = provider === 'gmail' ? 'https://accounts.google.com' : 'https://login.microsoftonline.com';
       if (new URL(url).origin !== origin) throw new MailError(400);
       sessionStorage.setItem(storage, verifier);
@@ -71,6 +76,9 @@ export function mailApi(provider: MailProvider, token: string) {
     disconnect: (item: MailAccount) =>
       request(provider === 'gmail' && item.legacy ? '/gmail/disconnect' : account(item.id), 'DELETE'),
     preview: (id: string) => request<{ suggestions: Suggestion[] }>(account(id) + '/preview', 'POST'),
+    analyze: (id: string, ticket: string) => request<{ suggestions: Suggestion[] }>(
+      account(id) + '/analyze', 'POST', { shareWithOpenAI: true, ticket },
+    ),
     confirm: (id: string, suggestion: Suggestion) =>
       request(account(id) + '/tasks', 'POST', { ...suggestion, confirmed: true }),
   };

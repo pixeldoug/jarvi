@@ -13,11 +13,11 @@
     },
     "gmail": {
       "name": "Gmail",
-      "description": "Turn email subjects into tasks."
+      "description": "Review emails and turn requests into tasks."
     },
     "outlook-mail": {
       "name": "Outlook Mail",
-      "description": "Turn email subjects into tasks."
+      "description": "Review emails and turn requests into tasks."
     },
     "google-calendar": {
       "name": "Google Calendar",
@@ -71,10 +71,10 @@
     "legacy": "Legacy Gmail",
     "legacyShort": "Separate chat connection",
     "legacyInfo": "The legacy connection lets chat analyze full messages with AI. It is never used to check subjects here. Go back and authorize an account for the new limited access.",
-    "removeLegacy": "Chat will lose its previous Gmail access. You can only reconnect for the new subject review. Google Calendar and your tasks will be kept.",
+    "removeLegacy": "Chat will lose its previous Gmail access. To reconnect, use the new authorization in Apps. Google Calendar and your tasks will be kept.",
     "intro": "Choose an account to review up to ten inbox subjects. You decide which ones become tasks.",
     "manual": "Only checked when you ask.",
-    "consent": "Connecting lets Jarvi read metadata and identify your account. Jarvi stores encrypted access until you disconnect. It never reads message bodies or attachments, sends mail, or changes messages.",
+    "consent": "Connecting lets Jarvi identify the account and read metadata such as the subject. Access is stored encrypted until you disconnect. This permission excludes message bodies. Jarvi never sends or changes email.",
     "connect": "Allow read access to {{app}}",
     "connected": "Account connected. Open Manage to review subjects.",
     "connectFailed": "Could not finish connecting. Try again in the same tab.",
@@ -83,14 +83,27 @@
     "limit": "Could not create the task. Check your session and plan limit.",
     "account": "Account {{id}}",
     "unavailable": "Access unavailable. Reconnect your account.",
-    "review": "Check the subjects and edit the title before creating each task. Only the confirmed title is saved and used like any other Jarvi task.",
+    "review": "Review each title before creating a task. Jarvi saves the confirmed title, optional due date and source. Other Jarvi features that use your tasks can access these details.",
     "preview": "Check subjects",
     "title": "Task title {{number}}",
     "create": "Create task",
-    "created": "Task created with no due date.",
+    "created": "Task created.",
     "empty": "No new subjects to review.",
     "removeInfo": "Disconnecting removes this account’s access from Jarvi and keeps the tasks you created. To revoke access with the provider too, visit its security settings.",
-    "disconnected": "Account disconnected from Jarvi."
+    "disconnected": "Account disconnected from Jarvi.",
+    "bodyAllowed": "Message body access allowed",
+    "upgradeInfo": "Want suggested tasks and due dates? Allow read access to mailbox contents in {{app}} using this same account. Access stays enabled. Jarvi only reads a message body and sends an excerpt to OpenAI when you agree for that message.",
+    "upgrade": "Allow message body access",
+    "bodyInfo": "This account allows access to message bodies. To return to subjects only, disconnect, revoke access with your provider and reconnect.",
+    "analyze": "Analyze with AI",
+    "selectedSubject": "You selected the email “{{subject}}”.",
+    "aiConsent": "Jarvi will read this email and send up to 6,000 characters of its body and the date received to OpenAI to suggest tasks and due dates. This may include personal data and earlier replies. Jarvi does not store the body. OpenAI may keep data for up to 30 days for abuse monitoring, or longer for legal or safety reasons. Only proceed if you can share this content.",
+    "share": "Send to OpenAI",
+    "checkAI": "AI can make mistakes. Review each title and due date before creating a task. You can clear the date or discard the suggestion.",
+    "noActions": "No clear action found in the available excerpt. You can still create a task from the subject.",
+    "aiTitle": "Email {{number}}, suggestion {{index}}",
+    "dueDate": "Due date (optional)",
+    "discard": "Discard"
   },
   "googleCalendar": {
     "title": "Google Calendar",
