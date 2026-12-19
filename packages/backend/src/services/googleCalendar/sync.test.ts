@@ -1455,6 +1455,24 @@ describe('Google Calendar sync', () => {
         at: 'verified', rt: 'verified-r', exp: Date.now() + 60000 }),
     });
 
+    it('returns only the verified reconnect target on a stale OAuth handoff', async t => {
+      t.mock.method(oauth, 'isGoogleCalendarConfigured', () => true);
+      const work = await getConnection(USER, otherId);
+      assert.ok(work);
+      const body = { ...authorize('work-sub', { id: otherId, connectedAt: work.connectedAt }), connectionId: primaryId };
+      await connectWork();
+      const foreign = await request(googleCalendarComplete, body, 'other');
+      assert.equal(foreign.http, 403);
+      assert.equal(foreign.data.connectionId, undefined);
+      const stale = await request(googleCalendarComplete, body);
+      assert.equal(stale.http, 409);
+      assert.equal(stale.data.code, 'GOOGLE_CALENDAR_CONNECTION_CHANGED');
+      assert.equal(stale.data.connectionId, otherId);
+      assert.deepEqual(await getConnectionTokens(USER, otherId), secondTokens);
+      assert.deepEqual(calendar.calls, []);
+      assert.deepEqual(other.calls, []);
+    });
+
     it('requires explicit confirmation of a verified identity before reclaiming an anonymous grant', async t => {
       t.mock.method(oauth, 'isGoogleCalendarConfigured', () => true);
       const target = await anonymousLegacy();

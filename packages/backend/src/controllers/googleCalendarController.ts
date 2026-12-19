@@ -104,8 +104,9 @@ async function requestedConnection(userId: string, input: { connectionId?: unkno
   return account;
 }
 
-function changed(req: Request, res: Response): void {
-  sendError(res, req, 409, 'GOOGLE_CALENDAR_CONNECTION_CHANGED', 'errors.googleCalendar.connectionChanged');
+function changed(req: Request, res: Response, connectionId?: string): void {
+  sendError(res, req, 409, 'GOOGLE_CALENDAR_CONNECTION_CHANGED', 'errors.googleCalendar.connectionChanged',
+    undefined, connectionId ? { connectionId } : undefined);
 }
 
 /**
@@ -279,7 +280,7 @@ export const googleCalendarComplete = async (req: Request, res: Response): Promi
     const recovery = handoff.recoveryVersion && (choice === 'recover' || choice === 'separate')
       ? { version: handoff.recoveryVersion, choice } : undefined;
     if (Boolean(handoff.recoveryVersion) !== Boolean(recovery) || (choice !== undefined && !recovery)) {
-      return changed(req, res);
+      return changed(req, res, handoff.target?.id);
     }
     let connectionId: string;
     try {
@@ -288,6 +289,9 @@ export const googleCalendarComplete = async (req: Request, res: Response): Promi
           retirement.capture, handoff.sub, handoff.target, recovery),
       );
     } catch (error) {
+      // The redirect discarded the UI selection. Only the authenticated
+      // handoff can identify the original target, even if its grant changed.
+      if (error instanceof CalendarConnectionChanged) return changed(req, res, handoff.target?.id);
       if (!(error instanceof CalendarRecoveryRequired)) throw error;
       // No tokens are saved and no sync starts before confirmation. Bind the
       // decision to this identity, Jarvi user, snapshot and original expiry.
@@ -305,7 +309,6 @@ export const googleCalendarComplete = async (req: Request, res: Response): Promi
 
     res.json({ success: true, email: handoff.em, connectionId });
   } catch (error) {
-    if (error instanceof CalendarConnectionChanged) return changed(req, res);
     console.error('[googleCalendarController] complete error:', error);
     sendError(res, req, 500, 'GOOGLE_CALENDAR_COMPLETE_FAILED', 'errors.googleCalendar.completeFailed');
   }

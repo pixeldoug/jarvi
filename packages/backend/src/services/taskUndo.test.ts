@@ -24,7 +24,7 @@ async function request(id: string, receipt?: string) {
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'X-Jarvi-Locale': 'pt-BR' },
     body: receipt ? JSON.stringify({ receipt }) : undefined,
   });
-  return { status: response.status, data: await response.json() as { id: string; receipt: string; error: string } };
+  return { status: response.status, data: await response.json() as { id: string; receipt: string; error: string; source_note_id?: string | null } };
 }
 
 async function add(id: string, source = 'manual') {
@@ -83,6 +83,55 @@ describe('task undo through the authenticated router', () => {
       assert.equal((await getUsage(user.id)).task, limit);
       assert.equal((await request(id, deleted.data.receipt)).status, 404);
     }
+  });
+
+  for (const state of ['owned', 'shared', 'deleted', 'unshared']) {
+    it(`restores a task with only an accessible source note (${state})`, async () => {
+      const db = getDatabase();
+      const id = 'note-' + state;
+      const owner = state === 'owned' ? user.id : 'author';
+      await db.run("INSERT OR IGNORE INTO users (id, email, name, password) VALUES ('author', 'author@example.test', 'Author', '-')");
+      await db.run("INSERT INTO notes (id, user_id, title, content) VALUES (?, ?, 'Note', '{}')", id, owner);
+      if (owner !== user.id) {
+        await db.run(`INSERT INTO note_shares (id, note_id, owner_id, shared_with_user_id, permission)
+          VALUES (?, ?, ?, ?, 'write')`, id, id, owner, user.id);
+      }
+      await add(id, 'notes');
+      await db.run("UPDATE tasks SET source_note_id = ?, calendar_export = FALSE WHERE id = ?", id, id);
+      const { data: { receipt } } = await request(id);
+      if (state === 'deleted') {
+        const { deleteNote } = await import('./noteService');
+        await deleteNote(id);
+      }
+      if (state === 'unshared') await db.run('DELETE FROM note_shares WHERE note_id = ?', id);
+      const restored = await request(id, receipt);
+      const expected = state === 'owned' || state === 'shared' ? id : null;
+      assert.equal(restored.status, 201);
+      assert.equal(restored.data.source_note_id, expected);
+      assert.deepEqual(await db.get('SELECT source, source_note_id, calendar_export FROM tasks WHERE id = ?', id),
+        { source: 'notes', source_note_id: expected, calendar_export: 0 });
+    });
+  }
+
+  it('unlinks a restored task only when deletion of its source note commits', async () => {
+    const db = getDatabase();
+    const { deleteNote } = await import('./noteService');
+    await db.run("INSERT INTO notes (id, user_id, title, content) VALUES ('source', ?, 'Note', '{}')", user.id);
+    await add('linked', 'notes');
+    await db.run("UPDATE tasks SET source_note_id = 'source' WHERE id = 'linked'");
+    const { data: { receipt } } = await request('linked');
+    assert.equal((await request('linked', receipt)).status, 201);
+    const link = async () => (await db.get("SELECT source_note_id FROM tasks WHERE id = 'linked'")).source_note_id;
+    await db.exec(`CREATE TRIGGER block_note_delete BEFORE DELETE ON notes
+      WHEN OLD.id = 'source' BEGIN SELECT RAISE(ABORT, 'delete failed'); END`);
+    try {
+      await assert.rejects(deleteNote('source'), /delete failed/);
+      assert.equal(await link(), 'source');
+    } finally {
+      await db.exec('DROP TRIGGER block_note_delete');
+    }
+    await deleteNote('source');
+    assert.equal(await link(), null);
   });
 
   it('keeps the original wall-clock timestamps including fractional seconds', async () => {

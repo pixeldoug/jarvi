@@ -40,7 +40,14 @@ let calendarConfirmation: Promise<RecoveryPrompt | undefined> | null = null;
  * URL: what the page shows must not be something a crafted link can write.
  */
 let calendarConfirmationError: string | null = null;
-let connectedAccountId: string | undefined;
+let oauthAccountId: string | undefined;
+
+// A conflicting reconnect still identifies the intended account. The next
+// status response supplies its current grant, if the account still exists.
+function completionAccountId(res: Response, data: Record<string, unknown>) {
+  const changed = res.status === 409 && data.code === 'GOOGLE_CALENDAR_CONNECTION_CHANGED';
+  return (res.ok || changed) && typeof data.connectionId === 'string' ? data.connectionId : undefined;
+}
 
 const completeCalendarConnectFromUrl = (token: string): Promise<RecoveryPrompt | undefined> => {
   const params = new URLSearchParams(window.location.search);
@@ -64,7 +71,7 @@ const completeCalendarConnectFromUrl = (token: string): Promise<RecoveryPrompt |
           typeof data.handoff === 'string' && typeof data.email === 'string') {
         return { handoff: data.handoff, email: data.email, canConnectSeparately: data.canConnectSeparately === true };
       }
-      if (res.ok && typeof data.connectionId === 'string') connectedAccountId = data.connectionId;
+      oauthAccountId = completionAccountId(res, data);
       url.searchParams.set('gcal', res.ok ? 'connected' : 'error');
       if (!res.ok) {
         calendarConfirmationError = typeof data.error === 'string' ? data.error : null;
@@ -203,11 +210,11 @@ export function GoogleCalendarConnectPage() {
           : [readStatus(data)];
         // Reconnecting changes the server's sort order. Remember even the
         // initial selection and any fallback by ID across status refreshes.
-        const justConnected = connectedAccountId;
-        connectedAccountId = undefined;
+        const oauthTarget = oauthAccountId;
+        oauthAccountId = undefined;
         setAccounts(all);
         setSelectedId(current => {
-          const preferred = justConnected ?? current;
+          const preferred = oauthTarget ?? current;
           return all.some(account => account.id === preferred) ? preferred : all[0]?.id;
         });
         void queryClient.invalidateQueries({ queryKey: ['calendarTaskPreference'] });
@@ -256,8 +263,9 @@ export function GoogleCalendarConnectPage() {
         body: JSON.stringify({ handoff: recovery.handoff, recovery: choice }),
       });
       const data = await parseApiPayload(res);
+      const accountId = completionAccountId(res, data);
+      if (accountId) setSelectedId(accountId);
       if (!res.ok) throw new Error(String(data.error || t('googleCalendar.errors.connect')));
-      if (typeof data.connectionId === 'string') setSelectedId(data.connectionId);
       setSuccessMsg(t('googleCalendar.success.connected'));
     } catch (err) {
       setError(err instanceof Error ? err.message : t('googleCalendar.errors.connect'));
@@ -306,7 +314,11 @@ export function GoogleCalendarConnectPage() {
         setStatusRevision(value => value + 1);
       }
       if (!res.ok) throw new Error(String(data.error || t('googleCalendar.errors.disconnect')));
-      setSelectedId(undefined);
+      // A confirmed DELETE is final even if the next status request fails.
+      const remaining = accounts.filter(account => account.id !== status.id);
+      setAccounts(remaining.length ? remaining : [{ ...INITIAL_STATUS, configured: status.configured }]);
+      setSelectedId(remaining[0]?.id);
+      void queryClient.invalidateQueries({ queryKey: ['calendarTaskPreference'] });
       setStatusRevision(value => value + 1);
       refreshTaskListInBackground(queryClient);
       setSuccessMsg(t('googleCalendar.success.disconnected'));

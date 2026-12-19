@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { isPostgreSQL } from '../database';
 import {
   calendarDb, calendarTransaction, CalendarConnectionChanged, claimLink, getConnection, RECEIPT_CLEANUP_GRACE_MS,
   tombstoneLink, type CalendarLink,
@@ -121,6 +122,18 @@ export async function restoreDeletedTask(userId: string, taskId: string, receipt
     // Use the arrival time again, including for a request queued behind a DELETE.
     const consumed = await calendarDb.exec(`DELETE FROM task_undo_receipts WHERE ${match}`, params);
     if (!consumed) return null;
+    if (task.source_note_id) {
+      // A note can disappear while its task is absent. Hold the note until
+      // the restored row is visible to deleteNote's unlink operation.
+      const note = await calendarDb.one(
+        `SELECT n.id FROM notes n WHERE n.id = $1 AND (n.user_id = $2 OR EXISTS (
+           SELECT 1 FROM note_shares s WHERE s.note_id = n.id AND s.shared_with_user_id = $3
+             AND s.permission IN ('read', 'write')))
+         ${isPostgreSQL() ? 'FOR KEY SHARE OF n' : ''}`,
+        [task.source_note_id, userId, userId],
+      );
+      if (!note) task.source_note_id = null;
+    }
     const fields = columns.filter(key => Object.prototype.hasOwnProperty.call(task, key));
     const values = [taskId, userId, new Date().toISOString(), ...fields.map(key => task[key])];
     const restored = await calendarDb.one(

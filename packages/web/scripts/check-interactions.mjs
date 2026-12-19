@@ -160,6 +160,41 @@ async function checkCalendar(page, visit) {
   await selector.waitFor();
   assert.equal(await selector.inputValue(), 'work');
 
+  // An OAuth return mounts a new page. The validated target of a stale
+  // handoff is still the second account after a concurrent reconnection.
+  await page.route('**/api/google-calendar/complete', route => route.fulfill({ status: 409, json: {
+    code: 'GOOGLE_CALENDAR_CONNECTION_CHANGED', connectionId: 'work', error: 'Conexão alterada',
+  } }));
+  await visit('/apps?app=google-calendar&gcal=confirm&handoff=stale');
+  await page.getByText('Conexão alterada', { exact: true }).waitFor();
+  assert.equal(await selector.inputValue(), 'work');
+  assert.ok(!page.url().includes('handoff'));
+  const afterOAuth = page.waitForRequest('**/api/google-calendar/sync');
+  await sync.press('Enter');
+  assert.deepEqual((await afterOAuth).postDataJSON(), {
+    connectionId: 'work', connectedAt: 'v3', supportsContinuation: true,
+  });
+  await page.getByText(/A sincronização continua/).waitFor();
+
+  // A failed refetch must not undo a confirmed disconnect, including
+  // removal of the last account.
+  await page.route('**/api/google-calendar/status', route => route.fulfill({ status: 503, json: {} }));
+  await page.route('**/api/google-calendar/disconnect', route => route.fulfill({ json: { success: true } }));
+  for (const account of [renewed, accounts[1]]) {
+    await disconnect.click();
+    await page.getByText(`Desconectar ${account.email}?`, { exact: false }).waitFor();
+    const deletion = page.waitForRequest('**/api/google-calendar/disconnect');
+    await disconnect.click();
+    assert.deepEqual((await deletion).postDataJSON(), { connectionId: account.id, connectedAt: account.connectedAt });
+    await page.getByText('Erro ao verificar a conexão com o Google Calendar').waitFor();
+    assert.equal(await selector.count(), 0);
+    assert.equal(await page.getByText(account.email, { exact: true }).count(), 0);
+    if (account.id === 'work') await page.getByText(accounts[1].email, { exact: true }).waitFor();
+  }
+  await page.getByRole('button', { name: 'Conectar com Google' }).waitFor();
+  assert.equal(await sync.count(), 0);
+  assert.equal(await disconnect.count(), 0);
+
   // A second tab refreshed the grant during an attempted reconnect.
   let version = 'stale';
   await page.route('**/api/google-calendar/status', route => route.fulfill({ json: {
