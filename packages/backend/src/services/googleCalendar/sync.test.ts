@@ -3790,6 +3790,31 @@ describe('Google Calendar sync', () => {
       assert.equal(calendar.events.get(exportEventId('t-untimed'))?.start?.dateTime, '2026-12-16T16:00:00');
     });
 
+    it('removes a stale event once for an invalid time and reuses its ID after correction', async () => {
+      const id = 'bad-clock';
+      const eventId = exportEventId(id);
+      const run = () => sync({ scope: 'export' });
+      const edit = (time: string) => updateTask(
+        { user: { id: USER }, params: { id }, body: { time } } as unknown as Request,
+        { json() {} } as unknown as Response,
+      );
+      await addTask(id, 'Visit', '2026-12-16', '09:00');
+      assert.equal((await run()).exported, 1);
+      await edit('25:00');
+      calendar.calls = [];
+      assert.equal((await run()).exportRemoved, 1);
+      assert.deepEqual(calendar.writes(), [`delete:${eventId}`]);
+      assert.equal(calendar.events.size, 0);
+      calendar.calls = [];
+      await run();
+      assert.deepEqual(calendar.calls, []);
+
+      await edit('11:30');
+      assert.equal((await run()).exported, 1);
+      assert.deepEqual([...calendar.events.keys()], [eventId]);
+      assert.equal(calendar.events.get(eventId)?.start?.dateTime, '2026-12-16T11:30:00');
+    });
+
     async function prepareReactivation() {
       const db = getDatabase();
       const run = () => sync({ scope: 'export' });

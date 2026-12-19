@@ -197,6 +197,49 @@ describe('task undo through the authenticated router', () => {
     assert.deepEqual(await db.get("SELECT due_date, recurrence_until, created_at FROM tasks WHERE id = 'local-time'"), stored);
   });
 
+  it('unlinks only notes of a deleted account whether its recipient undoes before or after deletion', async t => {
+    const db = getDatabase();
+    const stripe = await import('./stripeService');
+    t.mock.method(stripe, 'cancelSubscriptionForDeletion', async () => {});
+    const { generateToken } = await import('../middleware/auth');
+    const owner = generateToken({ id: 'leaving', name: 'Leaving', email: 'leaving@example.test' });
+    const removeOwner = () => fetch(new URL('/api/users/me', endpoint), {
+      method: 'DELETE', headers: { Authorization: `Bearer ${owner}` },
+    });
+    await db.exec(`
+      INSERT INTO users (id, email, name, password) VALUES ('leaving', 'leaving@example.test', 'Leaving', '-');
+      INSERT INTO notes (id, user_id, title, content) VALUES
+        ('gone-note', 'leaving', 'Leaving', '{}'), ('kept-note', 'test', 'Keep', '{}');
+      INSERT INTO note_shares (id, note_id, owner_id, shared_with_user_id, permission) VALUES
+        ('outgoing', 'gone-note', 'leaving', 'test', 'read'), ('incoming', 'kept-note', 'test', 'leaving', 'write');
+      INSERT INTO tasks (id, user_id, title, source, source_note_id, calendar_export) VALUES
+        ('first', 'test', 'First', 'notes', 'gone-note', FALSE),
+        ('last', 'test', 'Last', 'notes', 'gone-note', FALSE),
+        ('own', 'test', 'Own', 'notes', 'kept-note', TRUE);
+    `);
+    const first = await request('first');
+    const last = await request('last');
+    assert.equal((await request('first', first.data.receipt)).data.source_note_id, 'gone-note');
+
+    await db.exec(`CREATE TRIGGER block_account_delete BEFORE DELETE ON users
+      WHEN OLD.id = 'leaving' BEGIN SELECT RAISE(ABORT, 'delete failed'); END`);
+    try {
+      assert.equal((await removeOwner()).status, 500);
+      assert.equal((await db.get("SELECT source_note_id FROM tasks WHERE id = 'first'")).source_note_id, 'gone-note');
+      assert.ok(await db.get("SELECT 1 FROM note_shares WHERE id = 'outgoing'"));
+    } finally {
+      await db.exec('DROP TRIGGER block_account_delete');
+    }
+    assert.equal((await removeOwner()).status, 200);
+    assert.equal(await db.get("SELECT 1 FROM notes WHERE id = 'gone-note'"), undefined);
+    assert.equal((await request('last', last.data.receipt)).status, 201);
+    assert.deepEqual(await db.all('SELECT title, source_note_id, calendar_export FROM tasks ORDER BY id'), [
+      { title: 'First', source_note_id: null, calendar_export: 0 },
+      { title: 'Last', source_note_id: null, calendar_export: 0 },
+      { title: 'Own', source_note_id: 'kept-note', calendar_export: 1 },
+    ]);
+  });
+
   it('invalidates undo when deleting the SQLite account, including a request already in flight', async t => {
     const db = getDatabase();
     const stripe = await import('./stripeService');

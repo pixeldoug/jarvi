@@ -26,6 +26,7 @@ import { saveUserLocale } from '../i18n/userLocale';
 import { sendError } from '../i18n/http';
 import { revokeGoogleCalendarAccess } from '../controllers/googleCalendarController';
 import { lockCalendarConnection } from '../services/googleCalendar/store';
+import { emitTaskEvent } from '../services/taskInsert';
 import { t, type TranslationKey, type TranslationVars } from '../i18n';
 
 // Helper to generate secure token
@@ -1510,12 +1511,23 @@ router.delete('/me', authenticateToken, async (req: Request, res: Response) => {
     // 2. Withdraw the Google Calendar access (best-effort, before its tokens are deleted).
     await revokeGoogleCalendarAccess(userId);
 
+    let unlinked: { user_id: string }[] = [];
     if (isPostgreSQL()) {
       const pool = getPool();
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
         await lockCalendarConnection(client, userId);
+        // Take the note locks before touching shares, as in deleteNote. A
+        // recipient's undo either commits before our UPDATE or sees no note.
+        await client.query('SELECT id FROM notes WHERE user_id = $1 ORDER BY id FOR UPDATE', [userId]);
+        // Two owners may share notes in both directions. Lock both the rows
+        // to delete and those to unlink in the same order for either owner.
+        await client.query(
+          `SELECT id FROM tasks WHERE user_id = $1
+             OR source_note_id IN (SELECT id FROM notes WHERE user_id = $1)
+           ORDER BY id FOR UPDATE`, [userId],
+        );
 
         // Delete subtasks first (FK child of tasks)
         await client.query('DELETE FROM task_subtasks WHERE task_id IN (SELECT id FROM tasks WHERE user_id = $1)', [userId]);
@@ -1525,6 +1537,12 @@ router.delete('/me', authenticateToken, async (req: Request, res: Response) => {
 
         // Delete tasks
         await client.query('DELETE FROM tasks WHERE user_id = $1', [userId]);
+
+        // Keep recipients' tasks, clearing only references to notes we own.
+        unlinked = (await client.query(
+          `UPDATE tasks SET source_note_id = NULL
+           WHERE source_note_id IN (SELECT id FROM notes WHERE user_id = $1) RETURNING user_id`, [userId],
+        )).rows;
 
         // Delete transcript segments of the user's notes (and any they wrote on shared notes)
         await client.query(
@@ -1603,6 +1621,10 @@ router.delete('/me', authenticateToken, async (req: Request, res: Response) => {
         await db.run('DELETE FROM pending_tasks WHERE user_id = ?', [userId]);
         await db.run('DELETE FROM task_undo_receipts WHERE user_id = ?', [userId]);
         await db.run('DELETE FROM tasks WHERE user_id = ?', [userId]);
+        unlinked = await db.all<{ user_id: string }[]>(
+          `UPDATE tasks SET source_note_id = NULL
+           WHERE source_note_id IN (SELECT id FROM notes WHERE user_id = ?) RETURNING user_id`, [userId],
+        );
         await db.run(
           'DELETE FROM note_transcript_segments WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR user_id = ?',
           [userId, userId]
@@ -1644,6 +1666,9 @@ router.delete('/me', authenticateToken, async (req: Request, res: Response) => {
       });
     }
 
+    for (const recipient of new Set(unlinked.map(row => row.user_id))) {
+      emitTaskEvent(recipient, 'task:changed', 'notes');
+    }
     console.log(`🗑️ Account deleted for user ${userId}`);
     res.json({ success: true, message: t(req.locale, 'common.messages.account.accountDeleted') });
   } catch (error) {

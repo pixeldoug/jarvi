@@ -5,12 +5,12 @@ import type { PropsWithChildren } from 'react';
 import { setSessionToken } from '@/api/client';
 import { tasksApi } from '@/api/endpoints';
 import type { Task } from '@/types/models';
-import { useDeleteTask } from './use-tasks';
+import { queryKeys, useDeleteTask, useTaskReminders } from './use-tasks';
 
 const mockToast = jest.fn();
 jest.mock('@/ui/toast', () => ({ useToast: () => mockToast }));
 jest.mock('@/api/endpoints', () => ({
-  tasksApi: { remove: jest.fn(), restore: jest.fn(), create: jest.fn() },
+  tasksApi: { remove: jest.fn(), restore: jest.fn(), create: jest.fn(), reminders: jest.fn() },
 }));
 
 const task: Task = {
@@ -26,7 +26,7 @@ beforeEach(() => {
 afterEach(() => setSessionToken(null));
 
 async function setup() {
-  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity }, mutations: { gcTime: Infinity } } });
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, staleTime: 30_000 }, mutations: { gcTime: Infinity } } });
   client.setQueryData(['tasks'], [task]);
   const hook = await renderHook(useDeleteTask, {
     wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
@@ -50,6 +50,43 @@ it('offers undo after DELETE finishes, including after the detail screen unmount
   await waitFor(() => expect(tasksApi.restore).toHaveBeenCalledWith('one', 'one-time'));
   expect(tasksApi.create).not.toHaveBeenCalled();
   expect(client.getQueryData(['tasks'])).toEqual([task]);
+});
+
+it.each([false, true])('reloads reminders after undo inside the cache window (server kept reminders: %s)', async (kept) => {
+  const { result, client } = await setup();
+  const previous = [{ id: 'old', channel: 'whatsapp', type: 'absolute', scheduledAt: '2099-01-01T08:00' }];
+  client.setQueryData(queryKeys.reminders(task.id), previous);
+  client.setQueryData(queryKeys.reminders('other'), previous);
+  jest.mocked(tasksApi.remove).mockResolvedValue({ receipt: 'one-time' });
+  jest.mocked(tasksApi.restore).mockResolvedValue(task);
+  jest.mocked(tasksApi.reminders).mockResolvedValue(kept ? [{
+    id: 'server', taskId: task.id, userId: task.user_id, channel: 'whatsapp', status: 'pending',
+    schedule: { type: 'absolute', scheduledAt: '2099-01-01T08:30' },
+    triggerAt: null, sentAt: null, timezone: 'America/Sao_Paulo', createdAt: '', updatedAt: '',
+  }] : []);
+
+  await act(async () => { await result.current.remove.mutateAsync(task); });
+  await act(async () => { mockToast.mock.calls[0]![0].onAction(); });
+  await waitFor(() => expect(client.getQueryData(queryKeys.tasks)).toEqual([task]));
+
+  const reopened = await renderHook(() => useTaskReminders(task.id), {
+    wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+  await waitFor(() => expect(reopened.result.current.isSuccess).toBe(true));
+  expect(reopened.result.current.data).toEqual(kept ? [
+    { id: 'server', channel: 'whatsapp', type: 'absolute', scheduledAt: '2099-01-01T08:30' },
+  ] : []);
+  expect(tasksApi.reminders).toHaveBeenCalledWith(task.id);
+  expect(client.getQueryData(queryKeys.reminders('other'))).toEqual(previous);
+});
+
+it('keeps cached reminders if the deletion fails', async () => {
+  const { result, client } = await setup();
+  const key = queryKeys.reminders(task.id);
+  client.setQueryData(key, [{ id: 'keep' }]);
+  jest.mocked(tasksApi.remove).mockRejectedValueOnce(new Error('offline'));
+  await act(async () => { await expect(result.current.remove.mutateAsync(task)).rejects.toThrow('offline'); });
+  expect(client.getQueryData(key)).toEqual([{ id: 'keep' }]);
 });
 
 it('does not recreate a Calendar task if its receipt is missing', async () => {
@@ -115,7 +152,9 @@ it('discards a late DELETE and does not offer undo in the next session', async (
   await waitFor(() => expect(tasksApi.remove).toHaveBeenCalledTimes(1));
   switchAccount(client);
   await rerender(undefined);
+  client.setQueryData(queryKeys.reminders(task.id), [{ id: 'next-session' }]);
   await act(async () => { finish(); });
+  expect(client.getQueryData(queryKeys.reminders(task.id))).toEqual([{ id: 'next-session' }]);
   expect(mockToast).not.toHaveBeenCalled();
   expect(client.getQueryState(['tasks'])?.isInvalidated).toBe(false);
 });

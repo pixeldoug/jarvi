@@ -3,7 +3,7 @@ import { it } from 'node:test';
 import type { Request, Response } from 'express';
 import * as database from '../database';
 
-it('locks the Calendar connection before deleting task rows in DELETE /me', async t => {
+it('locks Calendar and notes before deleting tasks and notifies affected recipients after commit in DELETE /me', async t => {
   process.env.JWT_SECRET = 'a'.repeat(64);
   process.env.RESEND_API_KEY = 're_test_placeholder';
   const { default: router } = await import('./userRoutes');
@@ -14,15 +14,30 @@ it('locks the Calendar connection before deleting task rows in DELETE /me', asyn
   // The cleanup deadline can expire with the connection still present.
   t.mock.method(calendar, 'revokeGoogleCalendarAccess', async () => {});
   const calls: string[] = [];
+  const tasks = await import('../services/taskInsert');
+  t.mock.method(tasks, 'emitTaskEvent', (id: string, event: string, source: string) => {
+    calls.push(`${event}:${source}:${id}`);
+  });
   const client = {
     query: async (sql: string, params: unknown[]) => {
       if (sql.includes('google_calendar_connections') && sql.includes('FOR UPDATE')) {
         assert.deepEqual(params, ['ana']);
         calls.push('lock');
-      } else if (/DELETE FROM (task_subtasks|tasks|google_calendar_connections) /.test(sql)) {
+      } else if (sql.includes('FROM tasks') && sql.includes('ORDER BY id FOR UPDATE')) {
+        assert.match(sql, /source_note_id IN/);
+        assert.deepEqual(params, ['ana']);
+        calls.push('lock tasks');
+      } else if (sql.includes('FROM notes') && sql.includes('FOR UPDATE')) {
+        assert.deepEqual(params, ['ana']);
+        calls.push('lock notes');
+      } else if (sql.includes('UPDATE tasks SET source_note_id = NULL')) {
+        assert.deepEqual(params, ['ana']);
+        calls.push('unlink');
+        return { rowCount: 2, rows: [{ user_id: 'bia' }, { user_id: 'bia' }] };
+      } else if (/DELETE FROM (task_subtasks|tasks|note_shares|notes|google_calendar_connections) /.test(sql)) {
         calls.push(sql.split(' ')[2]);
       } else if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(sql)) calls.push(sql);
-      return { rowCount: 1 };
+      return { rowCount: 1, rows: [] };
     },
     release: () => calls.push('release'),
   };
@@ -38,6 +53,7 @@ it('locks the Calendar connection before deleting task rows in DELETE /me', asyn
   });
   assert.equal(result.success, true);
   assert.deepEqual(calls, [
-    'BEGIN', 'lock', 'task_subtasks', 'tasks', 'google_calendar_connections', 'COMMIT', 'release',
+    'BEGIN', 'lock', 'lock notes', 'lock tasks', 'task_subtasks', 'tasks', 'unlink', 'note_shares', 'notes',
+    'google_calendar_connections', 'COMMIT', 'release', 'task:changed:notes:bia',
   ]);
 });

@@ -141,6 +141,9 @@ export function useDeleteTask() {
     },
     onSuccess: (deleted, deletion) => {
       if (!isCurrent(deletion)) return;
+      // Undo can reuse this ID after the server cascaded the reminder deletion.
+      // The editor seeds its draft from the first result, even if it is stale.
+      queryClient.removeQueries({ queryKey: queryKeys.reminders(deletion.task.id), exact: true });
       toast({
         message: i18n.t('tasks:detail.deleted'),
         actionLabel: i18n.t('common:actions.undo'),

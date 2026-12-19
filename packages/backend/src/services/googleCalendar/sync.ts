@@ -533,10 +533,12 @@ async function exportTasks(
       [taskId, userId, connection.id, connection.connectedAt, Date.now()],
     );
     if (!row) throw new ExportInterrupted();
+    // Cleanup must use the same date, time and title checks as the listing.
     if (row.id === null) return false;
-    if (!beforeInsert) return true;
     const current = toExportableTask(row);
-    return !row.completed && current && current.dueDate >= today &&
+    if (!current) return false;
+    if (!beforeInsert) return true;
+    return !row.completed && current.dueDate >= today &&
       exportFingerprint(current, timezone) === beforeInsert;
   };
 
