@@ -10,6 +10,10 @@
       "destination": "https://us-assets.i.posthog.com/static/:match*"
     },
     {
+      "source": "/ingest/array/:match*",
+      "destination": "https://us-assets.i.posthog.com/array/:match*"
+    },
+    {
       "source": "/ingest/:match*",
       "destination": "https://us.i.posthog.com/:match*"
     },

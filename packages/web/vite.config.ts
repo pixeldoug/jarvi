@@ -42,6 +42,13 @@ export default defineConfig(({ mode }) => {
           secure: true,
           rewrite: (p) => p.replace(/^\/ingest\/static/, '/static'),
         },
+        // Remote config (/array/<key>/config[.js]) lives on the assets host too.
+        '/ingest/array': {
+          target: 'https://us-assets.i.posthog.com',
+          changeOrigin: true,
+          secure: true,
+          rewrite: (p) => p.replace(/^\/ingest\/array/, '/array'),
+        },
         '/ingest': {
           target: 'https://us.i.posthog.com',
           changeOrigin: true,
