@@ -39,6 +39,7 @@ export interface RecurrenceTaskRow {
   priority: string | null;
   category: string | null;
   important: boolean | number | null;
+  calendar_export?: boolean | number;
   time: string | null;
   /**
    * Opaque calendar date. SQLite returns `YYYY-MM-DD` (or ISO) strings;
@@ -318,9 +319,9 @@ export async function generateNextOccurrenceForTask(
         `INSERT INTO tasks (
            id, user_id, source, title, description, completed, priority, category, important,
            time, due_date, recurrence_type, recurrence_config, recurrence_until,
-           recurrence_parent_id, created_at, updated_at
+           recurrence_parent_id, created_at, updated_at, calendar_export
          )
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
         [
           newTaskId,
           task.user_id,
@@ -339,6 +340,7 @@ export async function generateNextOccurrenceForTask(
           seriesRootId,
           now,
           now,
+          Boolean(task.calendar_export ?? true),
         ],
       );
       await client.query(
@@ -357,9 +359,9 @@ export async function generateNextOccurrenceForTask(
     `INSERT INTO tasks (
        id, user_id, source, title, description, completed, priority, category, important,
        time, due_date, recurrence_type, recurrence_config, recurrence_until,
-       recurrence_parent_id, created_at, updated_at
+       recurrence_parent_id, created_at, updated_at, calendar_export
      )
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [
       newTaskId,
       task.user_id,
@@ -378,6 +380,7 @@ export async function generateNextOccurrenceForTask(
       seriesRootId,
       now,
       now,
+      Boolean(task.calendar_export ?? true),
     ],
   );
   await db.run('UPDATE tasks SET recurrence_next_task_id = ?, updated_at = ? WHERE id = ?', [

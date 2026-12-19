@@ -6,8 +6,12 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 
 import type { Request, Response } from 'express';
 import * as store from './store';
-import { googleCalendarDisconnect, googleCalendarSettings, googleCalendarSyncNow, revokeGoogleCalendarAccess } from '../../controllers/googleCalendarController';
-import { updateTask } from '../../controllers/taskController';
+import {
+  googleCalendarCallback, googleCalendarComplete, googleCalendarDisconnect, googleCalendarSettings,
+  googleCalendarStatus, googleCalendarSyncNow, revokeGoogleCalendarAccess,
+} from '../../controllers/googleCalendarController';
+import { generateNextOccurrenceIfRecurring } from '../recurrenceService';
+import { createTask, updateTask } from '../../controllers/taskController';
 import * as oauth from './oauth';
 import * as ioManager from '../../utils/ioManager';
 import { claimImport, commitImport, createImportDrainer, pendingImports, rescheduleImport, scheduleWatches } from './importQueue';
@@ -126,6 +130,8 @@ class FakeCalendar implements CalendarApi {
 }
 
 let calendar: FakeCalendar;
+let primaryId: string;
+const pendingUsers = async (limit: number) => (await pendingImports(limit)).map(job => job.userId);
 
 // ---------------------------------------------------------------------------
 // Database helpers
@@ -210,9 +216,10 @@ describe('Google Calendar sync', () => {
     await db.run('DELETE FROM tasks');
     await db.run('DELETE FROM google_calendar_links');
     await db.run('DELETE FROM google_calendar_connections');
+    await db.run('DELETE FROM google_calendar_history');
     calendar = new FakeCalendar();
     __setCalendarApiFactoryForTesting(async () => calendar);
-    await saveConnection(USER, { accessToken: 'access', refreshToken: 'refresh' }, 'ana@example.com');
+    primaryId = await saveConnection(USER, { accessToken: 'access', refreshToken: 'refresh' }, 'ana@example.com');
   });
 
   after(() => {
@@ -620,7 +627,7 @@ describe('Google Calendar sync', () => {
       calendar.failWith = Object.assign(new Error('temporary'), { code: 503 });
       assert.equal((await sync()).status, 'failed');
       assert.equal((await getConnection(USER))?.lastSyncError, 'sync_failed');
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
       calendar.failWith = null;
       await elapseBackoff();
       const retried = await sync({ scope: 'pendingImport' });
@@ -628,7 +635,7 @@ describe('Google Calendar sync', () => {
       assert.equal((await getConnection(USER))?.lastSyncError, null);
       assert.equal((await getConnection(USER))?.lastSyncedAt, NOW.toISOString());
       assert.equal(await getDatabase().get('SELECT * FROM google_calendar_import_pages'), undefined);
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
       assert.equal((await sync()).exported, 0);
       assert.equal(calendar.writes().length, 1);
     });
@@ -648,7 +655,7 @@ describe('Google Calendar sync', () => {
       assert.equal((await getConnection(USER))?.lastSyncedAt, null);
       const db = getDatabase();
       assert.equal((await db.get('SELECT sync_token FROM google_calendar_imports')).sync_token, null);
-      assert.deepEqual(await pendingImports(8), [USER]);
+      assert.deepEqual(await pendingUsers(8), [USER]);
       const last = await sync({ scope: 'pendingImport' });
       assert.equal(last.status, 'synced');
       assert.equal(last.imported, 1);
@@ -657,7 +664,7 @@ describe('Google Calendar sync', () => {
       assert.equal((await tasks()).length, 2501);
       assert.equal((await getConnection(USER))?.lastSyncedAt, NOW.toISOString());
       assert.ok(!calendar.calls.some(call => call.startsWith('get:')));
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
       assert.equal(await db.get('SELECT * FROM google_calendar_import_pages'), undefined);
       calendar.fetchPage = undefined;
       await sync();
@@ -763,7 +770,7 @@ describe('Google Calendar sync', () => {
       assert.equal((await sync({ scope: 'pendingImport', now: tomorrow })).status, 'synced');
       assert.ok('timeMin' in calendar.queries[3] && !calendar.queries[3].pageToken);
       assert.notDeepEqual(calendar.queries[3], calendar.queries[0]);
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
     });
 
     it('only applies changed events, filters new distant ones and preserves unrelated tasks', async () => {
@@ -864,7 +871,7 @@ describe('Google Calendar sync', () => {
       t.mock.method(oauth, 'isGoogleCalendarConfigured', () => false);
       const remove = store.deleteConnection;
       t.mock.method(store, 'deleteConnection', async (...args: Parameters<typeof remove>) => {
-        await saveConnection(USER, { accessToken: 'new', refreshToken: 'new' }, 'other@example.com');
+        await saveConnection(USER, { accessToken: 'new', refreshToken: 'new' }, 'ana@example.com');
         return remove(...args);
       }, { times: 1 });
       const disconnect = async () => {
@@ -880,7 +887,7 @@ describe('Google Calendar sync', () => {
       const conflict = await disconnect();
       assert.equal(conflict.status, 409);
       assert.equal(conflict.code, 'GOOGLE_CALENDAR_CONNECTION_CHANGED');
-      assert.equal((await getConnection(USER))?.email, 'other@example.com');
+      assert.equal((await getConnectionTokens(USER))?.accessToken, 'new');
       assert.equal((await disconnect()).success, true);
       assert.equal(await getConnection(USER), null);
       assert.equal((await disconnect()).success, true);
@@ -911,7 +918,7 @@ describe('Google Calendar sync', () => {
         order.push('started');
         competing = withCalendarWriteLock(USER, async () => {
           order.push('changed');
-          await saveConnection(USER, { accessToken: 'new', refreshToken: 'new-r' }, 'other@example.com');
+          await saveConnection(USER, { accessToken: 'new', refreshToken: 'new-r' }, 'ana@example.com');
         });
         // The competing worker has queued its acquisition on the SQLite writer.
         await saveSettings(USER, { importEvents: false });
@@ -921,7 +928,7 @@ describe('Google Calendar sync', () => {
       }), /synthetic write failure/);
       await competing;
       assert.deepEqual(order, ['started', 'failed', 'changed']);
-      assert.equal((await getConnection(USER))?.email, 'other@example.com');
+      assert.equal((await getConnectionTokens(USER))?.accessToken, 'new');
       assert.equal(await getDatabase().get('SELECT * FROM google_calendar_write_locks'), undefined);
     });
 
@@ -946,7 +953,7 @@ describe('Google Calendar sync', () => {
       original.insertEvent = async (event) => {
         replacement = serializeCalendarChange(USER, async () => {
           order.push('replacing');
-          await saveConnection(USER, { accessToken: 'new', refreshToken: 'new-r' }, 'other@example.com');
+          await saveConnection(USER, { accessToken: 'new', refreshToken: 'new-r' }, 'ana@example.com');
           calendar = new FakeCalendar();
         });
         const outcome = await insert(event);
@@ -958,8 +965,11 @@ describe('Google Calendar sync', () => {
       assert.deepEqual(order, ['sent', 'replacing']);
       assert.equal(result.status, 'throttled');
       assert.equal(original.events.size, 1);
-      assert.deepEqual(await listLinks(USER), []);
-      assert.equal((await sync()).exported, 2);
+      // A reauthorization keeps the first successful write on the same account.
+      assert.equal((await listLinks(USER)).length, 1);
+      calendar = original;
+      original.insertEvent = insert;
+      assert.equal((await sync()).exported, 1);
       assert.equal(calendar.events.size, 2);
     });
 
@@ -970,13 +980,13 @@ describe('Google Calendar sync', () => {
       original.insertEvent = async () => {
         original.calls.push('insert:conflict');
         // Bypass the process queue as a second replica would.
-        await saveConnection(USER, { accessToken: 'new', refreshToken: 'new-r' }, 'other@example.com');
+        await saveConnection(USER, { accessToken: 'new', refreshToken: 'new-r' }, 'ana@example.com');
         calendar = new FakeCalendar();
         return 'exists';
       };
       assert.equal((await sync()).status, 'throttled');
       assert.deepEqual(original.writes(), ['insert:conflict']);
-      assert.deepEqual(await listLinks(USER), []);
+      assert.equal((await listLinks(USER))[0].fingerprint, null);
       assert.equal((await sync()).exported, 2);
     });
 
@@ -995,7 +1005,7 @@ describe('Google Calendar sync', () => {
       assert.equal(result.status, 'throttled');
       assert.equal(result.exportUpdated, 0);
       assert.deepEqual(calendar.writes(), ['patch:disconnected']);
-      assert.deepEqual(await listLinks(USER), []);
+      assert.equal((await listLinks(USER, primaryId)).length, 2);
     });
 
     it('discards a listing after opt-out, including events seen before the final lookup', async () => {
@@ -1076,13 +1086,13 @@ describe('Google Calendar sync', () => {
       const current = await getConnection(USER);
       assert.ok(current && current.connectedAt !== old.connectedAt);
       const db = getDatabase();
-      await db.run(`INSERT INTO google_calendar_imports (user_id, connected_at, sync_token, lease_until)
-                    VALUES (?, ?, 'stale', ?)`, USER, old.connectedAt, Date.now() + 60_000);
+      await db.run(`INSERT INTO google_calendar_imports (user_id, connection_id, connected_at, sync_token, lease_until)
+                    VALUES (?, ?, ?, 'stale', ?)`, USER, primaryId, old.connectedAt, Date.now() + 60_000);
       assert.equal((await sync()).status, 'synced');
       assert.ok('timeMin' in calendar.queries[0]);
       await db.run("UPDATE google_calendar_imports SET connected_at = ?, sync_token = 'old'", old.connectedAt);
       await scheduleWatches();
-      assert.deepEqual(await pendingImports(8), [USER]);
+      assert.deepEqual(await pendingUsers(8), [USER]);
       assert.equal(await claimImport(old, false), null);
       const lease = await claimImport(current, true);
       assert.equal(lease?.connected_at, current.connectedAt);
@@ -1102,17 +1112,17 @@ describe('Google Calendar sync', () => {
       assert.notEqual((await sync()).status, 'needs_reconnect');
       assert.equal((await getConnection(USER))?.needsReconnect, false);
       assert.deepEqual(await getConnectionTokens(USER), fresh);
-      assert.deepEqual(await pendingImports(8), [USER]);
+      assert.deepEqual(await pendingUsers(8), [USER]);
       calendar.nextList = undefined;
       assert.equal((await sync({ scope: 'pendingImport' })).status, 'synced');
     });
 
-    it('rolls back the old account cleanup if saving a different grant fails', async () => {
+    it('preserves the old account and its cursor when adding a grant fails or succeeds', async () => {
       calendar.add(meeting('original', 'Anterior', '2026-12-16T13:00:00Z'));
       calendar.token = 'original-cursor';
       await sync();
       const db = getDatabase();
-      await db.exec(`CREATE TRIGGER fail_reconnect BEFORE UPDATE ON google_calendar_connections
+      await db.exec(`CREATE TRIGGER fail_reconnect BEFORE INSERT ON google_calendar_connections
         WHEN NEW.google_email = 'other@example.test' BEGIN SELECT RAISE(ABORT, 'grant failure'); END`);
       const other = { accessToken: 'other', refreshToken: 'other-r' };
       try {
@@ -1124,10 +1134,269 @@ describe('Google Calendar sync', () => {
       } finally {
         await db.exec('DROP TRIGGER fail_reconnect');
       }
-      assert.equal(await saveConnection(USER, other, 'other@example.test'), 1);
-      assert.deepEqual(await tasks(), []);
-      assert.deepEqual(await listLinks(USER), []);
+      const secondId = await saveConnection(USER, other, 'other@example.test');
+      assert.notEqual(secondId, primaryId);
+      assert.equal((await tasks()).length, 1);
+      assert.equal((await listLinks(USER, primaryId)).length, 1);
+      assert.deepEqual(await listLinks(USER, secondId), []);
+      assert.equal((await db.get('SELECT sync_token FROM google_calendar_imports')).sync_token, 'original-cursor');
     });
+  });
+
+  describe('multiple primary calendars', () => {
+    let other: FakeCalendar;
+    let otherId: string;
+    const secondTokens = { accessToken: 'work', refreshToken: 'work-refresh' };
+    const connectWork = () => saveConnection(USER, secondTokens, 'work@example.test', undefined, 'work-sub');
+
+    beforeEach(async () => {
+      other = new FakeCalendar();
+      otherId = await connectWork();
+      __setCalendarApiFactoryForTesting(async (owner, _grant, id) => {
+        assert.equal(owner, USER);
+        assert.ok(id === primaryId || id === otherId);
+        return id === otherId ? other : calendar;
+      });
+    });
+
+    async function request(
+      handler: (req: Request, res: Response) => Promise<void>, body: object = {}, user = USER,
+    ) {
+      let http = 200;
+      let data: Record<string, unknown> = {};
+      await handler({ user: { id: user }, body } as Request, {
+        status(value: number) { http = value; return this; },
+        json(value: typeof data) { data = value; },
+      } as Response);
+      return { http, data };
+    }
+
+    it('rejects ambiguous, stale and foreign mutations and exposes no grants', async t => {
+      t.mock.method(oauth, 'isGoogleCalendarConfigured', () => true);
+      const { data } = await request(googleCalendarStatus);
+      assert.equal(data.connected, true);
+      assert.equal((data.accounts as unknown[]).length, 2);
+      assert.doesNotMatch(JSON.stringify(data), /token|work-sub|refresh/i);
+      const work = await getConnection(USER, otherId);
+      assert.ok(work);
+      assert.equal(work.exportTasks, false);
+      assert.equal(work.importEvents, true);
+      assert.equal(await connectWork(), otherId);
+      for (const handler of [googleCalendarSettings, googleCalendarDisconnect, googleCalendarSyncNow]) {
+        const body = { exportTasks: true };
+        assert.equal((await request(handler, body)).http, 409);
+        assert.equal((await request(handler, { ...body, connectionId: otherId }, 'foreign')).http, 409);
+        assert.equal((await request(handler, { ...body, connectionId: otherId, connectedAt: work.connectedAt })).http, 409);
+      }
+      assert.equal((await store.listConnections(USER)).length, 2);
+      assert.equal((await getConnection(USER, primaryId))?.exportTasks, true);
+      assert.deepEqual(calendar.calls, []);
+      assert.deepEqual(other.calls, []);
+    });
+
+    it('validates Google identity, rejects a wrong reconnect and refreshes only the intended grant', async t => {
+      t.mock.method(oauth, 'isGoogleCalendarConfigured', () => true);
+      const work = await getConnection(USER, otherId);
+      assert.ok(work);
+      const target = { id: otherId, connectedAt: work.connectedAt };
+      const state = oauth.createCalendarState(USER, target);
+      let sub = 'wrong';
+      t.mock.method(oauth, 'createCalendarOAuthClient', () => ({
+        getToken: async () => ({ tokens: {
+          access_token: 'fresh', refresh_token: 'fresh-r', scope: oauth.CALENDAR_EVENTS_SCOPE, id_token: 'fake',
+        } }),
+        verifyIdToken: async () => ({ getPayload: () => ({
+          sub, email: 'new-address@example.test', email_verified: true,
+        }) }),
+      }));
+      const callback = async () => {
+        let redirect = '';
+        await googleCalendarCallback({ query: { code: 'fake', state } } as unknown as Request,
+          { redirect: (url: string) => { redirect = url; } } as Response);
+        return { handoff: new URL(redirect).searchParams.get('handoff') };
+      };
+      assert.equal((await request(googleCalendarComplete, await callback(), 'other')).http, 403);
+      assert.equal((await request(googleCalendarComplete, await callback())).http, 409);
+      sub = 'work-sub';
+      const valid = await callback();
+      assert.equal((await request(googleCalendarComplete, valid)).data.connectionId, otherId);
+      await sync({ connectionId: otherId });
+      assert.equal((await request(googleCalendarComplete, valid)).http, 409);
+      assert.equal((await getConnection(USER, otherId))?.email, 'new-address@example.test');
+      assert.equal((await getConnection(USER, otherId))?.exportTasks, false);
+      await saveRefreshedTokens(USER, work.connectedAt, secondTokens, otherId);
+      assert.equal((await getConnectionTokens(USER, otherId))?.accessToken, 'fresh');
+      assert.equal((await getConnectionTokens(USER, primaryId))?.accessToken, 'access');
+    });
+
+    it('imports identical IDs independently and never copies an existing export between accounts', async () => {
+      calendar.add(meeting('same', 'Personal', '2026-12-16T13:00:00Z'));
+      other.add(meeting('same', 'Work', '2026-12-16T14:00:00Z'));
+      await addTask('out', 'Original', '2026-12-16', '09:00');
+      const both = () => Promise.all([primaryId, otherId].map(connectionId => sync({ connectionId })));
+      await both();
+      await both();
+      assert.equal((await tasks()).length, 3);
+      assert.equal(calendar.writes().length, 1);
+      assert.deepEqual(other.writes(), []);
+      const work = await getConnection(USER, otherId);
+      assert.ok(work);
+      await saveSettings(USER, { exportTasks: true }, work);
+      assert.equal((await getConnection(USER, primaryId))?.exportTasks, false);
+      await addTask('next', 'Next', '2026-12-16', '11:00');
+      await both();
+      assert.deepEqual(other.writes(), [`insert:${exportEventId('next')}`]);
+      assert.equal(calendar.writes().length, 1);
+      assert.equal(await disableCalendarImports(work), 1);
+      assert.deepEqual((await tasks()).map(task => task.title).sort(), ['Next', 'Original', 'Personal']);
+      assert.equal((await listLinks(USER, primaryId)).length, 2);
+      assert.equal((await listLinks(USER, otherId)).length, 1);
+    });
+
+    it('keeps ambiguous writes on the original account and checks ownership before cleanup', async () => {
+      await addTask('uncertain', 'Private', '2026-12-16', '09:00');
+      const insert = calendar.insertEvent.bind(calendar);
+      calendar.insertEvent = async event => {
+        await insert(event);
+        throw new Error('response lost');
+      };
+      assert.equal((await sync({ connectionId: primaryId })).exportFailures, 1);
+      const work = await getConnection(USER, otherId);
+      const personal = await getConnection(USER, primaryId);
+      assert.ok(work && personal);
+      await saveSettings(USER, { exportTasks: true }, work);
+      await sync({ connectionId: otherId });
+      assert.deepEqual(other.writes(), []);
+      await saveSettings(USER, { exportTasks: true }, personal);
+      calendar.insertEvent = insert;
+      assert.equal((await sync({ connectionId: primaryId })).exported, 1);
+      assert.equal(calendar.events.size, 1);
+      const id = exportEventId('collision');
+      calendar.add(meeting(id, 'Unrelated event', '2026-12-16T14:00:00Z'));
+      await addTask('collision', 'Never overwrite', '2026-12-16', '10:00');
+      assert.equal((await sync({ connectionId: primaryId, scope: 'export' })).exportFailures, 1);
+      await getDatabase().run("UPDATE tasks SET calendar_export = FALSE WHERE id = 'collision'");
+      await sync({ connectionId: primaryId, scope: 'export' });
+      assert.equal(calendar.events.get(id)?.summary, 'Unrelated event');
+    });
+
+    it('keeps push channels, queued work, retries and cursor state independent', async t => {
+      process.env.GOOGLE_CALENDAR_REDIRECT_URI = 'https://api.jarvi.test/api/google-calendar/callback';
+      t.mock.method(oauth, 'isGoogleCalendarConfigured', () => true);
+      const revoked: string[] = [];
+      t.mock.method(oauth, 'createCalendarOAuthClient', () => ({
+        revokeToken: async (token: string) => { revoked.push(token); },
+      }));
+      calendar.token = 'first';
+      other.token = 'second';
+      await scheduleWatches();
+      assert.deepEqual(new Set((await pendingImports(8)).map(job => job.connectionId)), new Set([primaryId, otherId]));
+      const autoNow = new Date();
+      await request(googleCalendarSyncNow, { auto: true });
+      const watch = other.watches[0];
+      const deliver = async () => {
+        const headers: Record<string, string> = {
+          'X-Goog-Channel-ID': watch.id, 'X-Goog-Channel-Token': watch.token,
+          'X-Goog-Resource-ID': 'primary-resource', 'X-Goog-Resource-State': 'exists',
+          'X-Goog-Message-Number': '10',
+        };
+        await receiveCalendarNotification({ get: (key: string) => headers[key] } as Request,
+          { sendStatus: (code: number) => assert.equal(code, 204) } as Response);
+      };
+      await deliver();
+      await elapseBackoff();
+      assert.deepEqual(await pendingImports(8), [{ userId: USER, connectionId: otherId }]);
+      other.failWith = { code: 429 };
+      assert.equal((await sync({ connectionId: otherId })).throttleReason, 'quota');
+      assert.equal((await sync({ connectionId: primaryId, now: autoNow })).status, 'synced');
+      assert.deepEqual(calendar.queries[1], { syncToken: 'first' });
+      assert.equal((await request(googleCalendarDisconnect, { connectionId: otherId })).http, 200);
+      assert.deepEqual(other.stopped, [watch.id]);
+      assert.deepEqual(revoked, ['work-refresh']);
+      assert.deepEqual(calendar.stopped, []);
+      await deliver();
+      assert.deepEqual(await pendingImports(8), []);
+      assert.equal((await getConnection(USER))?.id, primaryId);
+      assert.equal((await getDatabase().get('SELECT sync_token FROM google_calendar_imports')).sync_token, 'first');
+    });
+
+    it('protects Gmail on disconnect and purges every remaining grant on Jarvi account deletion', async t => {
+      const db = getDatabase();
+      t.mock.method(oauth, 'isGoogleCalendarConfigured', () => true);
+      const revoked: string[] = [];
+      t.mock.method(oauth, 'createCalendarOAuthClient', () => ({
+        revokeToken: async (token: string) => { revoked.push(token); },
+      }));
+      await db.run("UPDATE users SET google_access_token = 'gmail', google_refresh_token = 'gmail-r' WHERE id = ?", USER);
+      try {
+        await addTask('private', 'Private', '2026-12-16', '09:00');
+        await sync({ connectionId: primaryId });
+        await sync({ connectionId: otherId });
+        assert.equal((await request(googleCalendarDisconnect, { connectionId: primaryId })).http, 200);
+        assert.deepEqual(revoked, []);
+        assert.equal((await getConnection(USER, otherId))?.exportTasks, false);
+        assert.equal(calendar.events.size, 1);
+        assert.equal(await saveConnection(USER, { accessToken: 'new', refreshToken: 'new-r' },
+          'ANA@example.com', undefined, 'personal-sub'), primaryId);
+        await revokeGoogleCalendarAccess(USER);
+        assert.deepEqual(revoked.sort(), ['new-r', 'work-refresh']);
+        assert.equal((await store.listConnections(USER)).length, 0);
+        assert.deepEqual(await listLinks(USER), []);
+        assert.equal(await db.get('SELECT * FROM google_calendar_history'), undefined);
+      } finally {
+        await db.run('UPDATE users SET google_access_token = NULL, google_refresh_token = NULL WHERE id = ?', USER);
+      }
+    });
+
+    it('keeps history tied to the same Google identity across disconnect and reconnect', async () => {
+      other.add(meeting('done', 'Completed', '2026-12-16T14:00:00Z'));
+      other.add(meeting('gone', 'Deleted', '2026-12-16T15:00:00Z'));
+      await sync({ connectionId: otherId });
+      await getDatabase().run("UPDATE tasks SET completed = TRUE WHERE title = 'Completed'");
+      await getDatabase().run("DELETE FROM tasks WHERE title = 'Deleted'");
+      await deleteConnection(USER, undefined, undefined, otherId);
+      assert.equal(await getConnectionTokens(USER, otherId), null);
+      assert.equal(await connectWork(), otherId);
+      assert.equal((await sync({ connectionId: otherId })).imported, 0);
+      assert.deepEqual((await tasks()).map(task => task.title), ['Completed']);
+      other.failWith = { code: 401 };
+      assert.equal((await sync({ connectionId: otherId })).status, 'needs_reconnect');
+      assert.equal((await sync({ connectionId: primaryId })).status, 'synced');
+    });
+  });
+
+  it('persists individual opt-out, inherits it on recurrence and reconciles only the owned event', async () => {
+    let status = 200;
+    let row!: TaskRow & { calendar_export: number };
+    const res = {
+      status(value: number) { status = value; return this; },
+      json(value: typeof row) { row = value; },
+    } as Response;
+    const input = { title: 'Private', time: '10:00', dueDate: '2026-12-16', recurrence_type: 'daily' };
+    const create = (calendar_export: unknown) => createTask(
+      { user: { id: USER }, body: { ...input, calendar_export } } as Request, res);
+    await create('false');
+    assert.equal(status, 400);
+    await create(false);
+    assert.equal(status, 201);
+    assert.equal(row.calendar_export, 0);
+    const id = row.id;
+    const next = await generateNextOccurrenceIfRecurring(id);
+    assert.equal(next?.calendar_export, 0);
+    const edit = (body: object) => updateTask({ user: { id: USER }, params: { id }, body } as unknown as Request, res);
+    await edit({ title: 'Edited' });
+    assert.equal(row.calendar_export, 0);
+    assert.equal((await sync()).exported, 0);
+    await edit({ calendar_export: true });
+    assert.equal((await sync()).exported, 1);
+    await edit({ calendar_export: false });
+    assert.equal((await sync({ scope: 'export' })).exportRemoved, 1);
+    assert.equal((await sync()).exported, 0);
+    assert.equal(calendar.events.size, 0);
+    await edit({ calendar_export: true });
+    assert.equal((await sync()).exported, 1);
+    assert.equal(calendar.events.size, 1);
+    assert.ok(calendar.events.has(exportEventId(id)));
   });
 
   describe('Google push', () => {
@@ -1233,14 +1502,14 @@ describe('Google Calendar sync', () => {
       assert.equal((await state()).sync_token, 'fresh');
 
       // The old backend's local queue finishes cleanup after the new snapshot.
-      await store.calendarTransaction(USER, () => store.removeOpenImportedTasksKeepingHistory(USER));
+      await store.calendarTransaction(USER, () => store.removeOpenImportedTasksKeepingHistory(USER, primaryId));
       assert.deepEqual(await tasks(), []);
       assert.equal((await state()).sync_token, null);
-      assert.deepEqual(await pendingImports(8), [USER]);
+      assert.deepEqual(await pendingUsers(8), [USER]);
       assert.equal((await sync({ scope: 'pendingImport' })).imported, 1);
       assert.deepEqual(calendar.queries.at(-1), calendar.queries[0]);
       assert.equal((await tasks()).length, 1);
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
     });
 
     it('keeps the delta cursor when the current listing retires old links', async () => {
@@ -1252,7 +1521,7 @@ describe('Google Calendar sync', () => {
       assert.equal((await sync()).status, 'synced');
       assert.deepEqual(await listLinks(USER), []);
       assert.equal((await state()).sync_token, 'next');
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
     });
 
     it('fences an in-flight page during legacy cleanup without losing the full run', async () => {
@@ -1264,7 +1533,7 @@ describe('Google Calendar sync', () => {
       assert.ok(connection);
       const lease = await claimImport(connection, false);
       assert.ok(lease?.checkpoint);
-      await store.calendarTransaction(USER, () => store.removeOpenImportedTasksKeepingHistory(USER));
+      await store.calendarTransaction(USER, () => store.removeOpenImportedTasksKeepingHistory(USER, primaryId));
       await commitImport(lease, 'window', 'stale');
       assert.equal((await state()).sync_token, null);
       assert.equal((await state()).full_run, 1);
@@ -1288,7 +1557,7 @@ describe('Google Calendar sync', () => {
       assert.equal((await state()).revision, revision);
       assert.deepEqual(await db.get('SELECT expires_at, token_hash FROM google_calendar_channels'),
         { expires_at: 0, token_hash: '' });
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
 
       await saveSettings(USER, { importEvents: true });
       await sync();
@@ -1308,7 +1577,7 @@ describe('Google Calendar sync', () => {
       calendar.nextList = async () => ({ events: [], complete: false, nextPageToken: 'stale' });
       assert.equal((await sync()).status, 'continuing');
       await db.run('UPDATE google_calendar_connections SET import_events = FALSE WHERE user_id = ?', USER);
-      await store.calendarTransaction(USER, () => store.removeOpenImportedTasksKeepingHistory(USER));
+      await store.calendarTransaction(USER, () => store.removeOpenImportedTasksKeepingHistory(USER, primaryId));
       assert.equal((await state()).sync_token, null);
       assert.equal(await db.get('SELECT * FROM google_calendar_import_pages'), undefined);
       assert.deepEqual(await tasks(), []);
@@ -1328,7 +1597,7 @@ describe('Google Calendar sync', () => {
       await commitImport(lease, (await state()).window_key, 'committed', lease.revision, true);
       assert.equal((await state()).full_run, 1);
       await getDatabase().run('UPDATE google_calendar_imports SET lease_until = 0');
-      assert.deepEqual(await pendingImports(8), [USER]);
+      assert.deepEqual(await pendingUsers(8), [USER]);
       const insert = calendar.insertEvent.bind(calendar);
       calendar.insertEvent = async event => {
         await deliver();
@@ -1338,16 +1607,16 @@ describe('Google Calendar sync', () => {
       assert.deepEqual(calendar.queries.at(-1), { syncToken: 'committed' });
       assert.equal((await state()).full_run, 0);
       await ready();
-      assert.deepEqual(await pendingImports(8), [USER]);
+      assert.deepEqual(await pendingUsers(8), [USER]);
       assert.equal((await sync({ scope: 'pendingImport' })).exported, 0);
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
     });
 
     it('uses connection defaults for nullable switches on backfill, push and full sync', async () => {
       const db = getDatabase();
       await db.run('UPDATE google_calendar_connections SET import_events = NULL, needs_reconnect = NULL');
       await scheduleWatches();
-      assert.deepEqual(await pendingImports(8), [USER]);
+      assert.deepEqual(await pendingUsers(8), [USER]);
       assert.equal((await sync({ scope: 'pendingImport' })).status, 'synced');
       calendar.add(meeting('from-push', 'Agenda', '2026-12-16T12:00:00Z'));
       await deliver();
@@ -1358,9 +1627,9 @@ describe('Google Calendar sync', () => {
       await db.run('UPDATE google_calendar_connections SET import_events = FALSE');
       await deliver({ 'X-Goog-Message-Number': '3' });
       await ready();
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
       await db.run('UPDATE google_calendar_connections SET import_events = NULL, needs_reconnect = TRUE');
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
       assert.equal((await sync()).status, 'needs_reconnect');
     });
 
@@ -1384,7 +1653,7 @@ describe('Google Calendar sync', () => {
       assert.equal((await state()).sync_token, 'cursor');
       calendar.nextList = async () => { throw Object.assign(new Error('temporary'), { code: 503 }); };
       assert.equal((await resume()).status, 'failed');
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
       assert.equal((await state()).sync_token, 'cursor');
       await elapseBackoff();
       calendar.nextList = async () => ({ events: [], complete: true, nextSyncToken: 'final' });
@@ -1392,15 +1661,15 @@ describe('Google Calendar sync', () => {
       assert.deepEqual(calendar.queries[2], { syncToken: 'cursor', pageToken: 'next' });
       assert.deepEqual(calendar.queries[3], calendar.queries[2]);
       assert.deepEqual((await tasks()).map(t => t.title), ['Fica', 'Nova']);
-      assert.deepEqual(await pendingImports(8), [USER]);
+      assert.deepEqual(await pendingUsers(8), [USER]);
       assert.equal((await resume()).status, 'synced');
       assert.deepEqual(calendar.queries[4], { syncToken: 'final' });
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
     });
 
     it('backfills existing accounts, ignores forged notifications, coalesces a burst and only imports', async () => {
       await scheduleWatches();
-      assert.deepEqual(await pendingImports(8), [USER]);
+      assert.deepEqual(await pendingUsers(8), [USER]);
       await sync({ scope: 'pendingImport' });
       assert.equal(calendar.watches[0].address, 'https://api.jarvi.test/api/google-calendar/notifications');
       assert.equal(await deliver({ 'X-Goog-Channel-ID': '' }), 400);
@@ -1421,7 +1690,7 @@ describe('Google Calendar sync', () => {
       assert.equal(result.imported, 1);
       assert.equal(result.exported, 0);
       assert.deepEqual(calendar.queries[1], { syncToken: 'cursor' });
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
       assert.equal((await sync({ scope: 'pendingImport' })).status, 'throttled');
       assert.equal(calendar.queries.length, 2);
     });
@@ -1445,7 +1714,7 @@ describe('Google Calendar sync', () => {
       await send(n);
       assert.equal((await state()).revision, 2);
       await ready();
-      assert.deepEqual(await pendingImports(8), [USER]);
+      assert.deepEqual(await pendingUsers(8), [USER]);
     });
 
     it('accepts the same delivery again after a failed queue write, and resets numbering per channel', async () => {
@@ -1477,7 +1746,7 @@ describe('Google Calendar sync', () => {
       await db.run("UPDATE google_calendar_imports SET due_at = 0 WHERE user_id = 'maintenance'");
       await deliver();
       await db.run('UPDATE google_calendar_imports SET due_at = 1 WHERE user_id = ?', USER);
-      assert.deepEqual(await pendingImports(2), [USER, 'maintenance']);
+      assert.deepEqual(await pendingUsers(2), [USER, 'maintenance']);
       await sync({ scope: 'pendingImport' });
       assert.equal((await state()).revision, 0);
     });
@@ -1507,14 +1776,14 @@ describe('Google Calendar sync', () => {
       const running = new Map<string, () => void>();
       const started: string[] = [];
       const drain = createImportDrainer(
-        async (id) => {
+        async ({ userId: id }) => {
           jobs.splice(jobs.indexOf(id), 1);
           started.push(id);
           await new Promise<void>(resolve => running.set(id, resolve));
           running.delete(id);
           return true;
         },
-        async limit => jobs.slice(0, limit),
+        async limit => jobs.slice(0, limit).map(userId => ({ userId, connectionId: primaryId })),
       );
       await drain();
       assert.equal(running.size, 8);
@@ -1543,7 +1812,7 @@ describe('Google Calendar sync', () => {
       assert.deepEqual(calendar.writes(), []);
       assert.equal((await sync({ minIntervalMs: 15_000 })).status, 'throttled');
       await scheduleWatches();
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
       assert.equal(calendar.queries.length, 0);
       calendar.watchError = undefined;
       await elapseBackoff();
@@ -1583,16 +1852,16 @@ describe('Google Calendar sync', () => {
       assert.equal((await state()).sync_token, 'cursor');
       assert.equal((await state()).attempts, 0);
       assert.equal((await getConnection(USER))?.quotaAttempts, 1);
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
       assert.equal((await sync()).status, 'throttled');
       await elapseBackoff();
-      assert.deepEqual(await pendingImports(8), [USER]);
+      assert.deepEqual(await pendingUsers(8), [USER]);
       assert.equal((await resume()).status, 'synced');
       assert.deepEqual(fetched, [undefined, 'page-two']);
       assert.deepEqual(calendar.queries[2], { syncToken: 'cursor', pageToken: 'page-two' });
       assert.deepEqual((await tasks()).map(t => t.title), ['Primeira', 'Segunda']);
       assert.equal((await state()).sync_token, 'final');
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
     });
 
     it('keeps the unread token on a quota response on page two and defers the export', async () => {
@@ -1618,7 +1887,7 @@ describe('Google Calendar sync', () => {
       assert.equal(connection?.quotaAttempts, 1);
       assert.equal(connection?.lastSyncError, 'rate_limited');
       assert.equal((await state()).due_at, connection?.quotaRetryAt);
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
       await elapseBackoff();
       const resumed = await sync({ scope: 'pendingImport' });
       assert.deepEqual(tokens, [undefined, 'second', 'second']);
@@ -1645,7 +1914,7 @@ describe('Google Calendar sync', () => {
       assert.equal(failed.status, 'failed');
       assert.equal(failed.throttleReason, 'retry');
       assert.equal((await getConnection(USER))?.quotaAttempts, 0);
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
       await elapseBackoff();
       calendar.fetchPage = async token => {
         tokens.push(token);
@@ -1656,7 +1925,7 @@ describe('Google Calendar sync', () => {
       assert.equal(retried.imported, 1);
       assert.deepEqual(calendar.writes(), []);
       assert.equal((await state()).sync_token, 'done');
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
     });
 
     it('keeps a transport failure on the unread page without accepting invalid cursors or stale leases', async () => {
@@ -1786,7 +2055,7 @@ describe('Google Calendar sync', () => {
       assert.deepEqual(await otherTasks(), before);
       assert.deepEqual(second.calls, ['list']);
       assert.deepEqual(rooms, [`user:${USER}`]);
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
     });
 
     for (const code of [400, 410]) {
@@ -1819,7 +2088,7 @@ describe('Google Calendar sync', () => {
         assert.deepEqual(calendar.calls.filter(call => call.startsWith('get:')).sort(), ['get:gone', 'get:restored']);
         assert.equal((await state()).sync_token, 'fresh');
         assert.equal((await state()).retry_event_ids, null);
-        assert.deepEqual(await pendingImports(8), []);
+        assert.deepEqual(await pendingUsers(8), []);
       });
     }
 
@@ -1852,7 +2121,7 @@ describe('Google Calendar sync', () => {
       assert.ok(calendar.calls.includes('get:gone'));
       assert.ok(calendar.calls.includes('get:restored'));
       assert.ok(!calendar.calls.includes('get:unchanged'));
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
     });
 
     it('keeps a cancellation across midnight when the page checkpoint itself cannot be written', async () => {
@@ -1882,7 +2151,7 @@ describe('Google Calendar sync', () => {
       assert.equal(retried.removed, 1);
       assert.ok(calendar.calls.includes('get:gone'));
       assert.equal((await state()).retry_event_ids, null);
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
     });
 
     it('rechecks a cancellation after a timeout interrupts a listing across midnight', async () => {
@@ -1954,10 +2223,10 @@ describe('Google Calendar sync', () => {
       assert.equal((await state()).attempts, 0);
       assert.equal((await getConnection(USER))?.quotaAttempts, 1);
       assert.equal((await tasks()).length, 2);
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
       calendar.onGet = null;
       await elapseBackoff();
-      assert.deepEqual(await pendingImports(8), [USER]);
+      assert.deepEqual(await pendingUsers(8), [USER]);
       assert.equal((await resume()).removed, 2);
       assert.equal(calendar.queries[3].pageToken, 'last');
       assert.equal((await state()).sync_token, 'final');
@@ -1994,7 +2263,7 @@ describe('Google Calendar sync', () => {
       assert.deepEqual(lookups().slice(1).sort(), ['get:a', 'get:b', 'get:c', 'get:explicit']);
       assert.deepEqual((await tasks()).map(task => task.title), [restored, 'untouched', 'Enviar']);
       assert.equal(await getDatabase().get('SELECT * FROM google_calendar_import_pages'), undefined);
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
     });
 
     it('keeps a lookup interrupted by a 429 through a temporary failure the next day', async () => {
@@ -2017,7 +2286,7 @@ describe('Google Calendar sync', () => {
       const resumed = await resume();
       assert.equal(resumed.removed, 1);
       assert.equal(resumed.exported, 1);
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
     });
 
     it('resumes interrupted snapshot lookups without replaying the expired delta page', async () => {
@@ -2061,9 +2330,9 @@ describe('Google Calendar sync', () => {
         assert.equal((await sync(options)).status, 'throttled');
       }
       assert.deepEqual(calendar.calls, calls);
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
       await elapseBackoff();
-      assert.deepEqual(await pendingImports(8), [USER]);
+      assert.deepEqual(await pendingUsers(8), [USER]);
       assert.equal((await sync()).status, 'failed');
       assert.equal((await getConnection(USER))?.quotaAttempts, 2);
       assert.equal((await tasks()).length, 2);
@@ -2085,7 +2354,7 @@ describe('Google Calendar sync', () => {
       assert.equal((await sync({ scope: 'export' })).status, 'failed');
       assert.equal((await sync()).status, 'throttled');
       assert.equal(calendar.writes().length, 1);
-      await saveConnection(USER, { accessToken: 'new', refreshToken: 'new-r' }, 'other@example.com');
+      await saveConnection(USER, { accessToken: 'new', refreshToken: 'new-r' }, 'ana@example.com');
       calendar = new FakeCalendar();
       assert.equal((await sync()).exported, 1);
     });
@@ -2093,7 +2362,7 @@ describe('Google Calendar sync', () => {
     it('ignores a late 429 from the previous grant', async () => {
       await addTask('out', 'Enviar', '2026-12-16', '10:00');
       calendar.insertEvent = async () => {
-        await saveConnection(USER, { accessToken: 'new', refreshToken: 'new-r' }, 'other@example.com');
+        await saveConnection(USER, { accessToken: 'new', refreshToken: 'new-r' }, 'ana@example.com');
         throw Object.assign(new Error('rate limited'), { code: 429 });
       };
       assert.equal((await sync()).status, 'failed');
@@ -2110,12 +2379,12 @@ describe('Google Calendar sync', () => {
       assert.equal((await state()).due_at, null);
       const lease = await claimImport(connection, false);
       assert.ok(lease);
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
       await getDatabase().run('UPDATE google_calendar_imports SET lease_until = 0');
-      assert.deepEqual(await pendingImports(8), [USER]);
+      assert.deepEqual(await pendingUsers(8), [USER]);
       assert.equal((await sync({ scope: 'pendingImport' })).exported, 1);
       assert.equal((await state()).full_run, 0);
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
     });
 
     it('stops a stale full export after a second worker claims the expired lease', async (t) => {
@@ -2129,7 +2398,7 @@ describe('Google Calendar sync', () => {
       const list = store.listTimedTasks;
       let successor: string | undefined;
       t.mock.method(store, 'listTimedTasks', async (userId: string) => {
-        const stale = await list(userId);
+        const stale = await list(userId, primaryId);
         await db.run('UPDATE google_calendar_imports SET lease_until = 0');
         const lease = await claimImport(connection, true);
         assert.ok(lease);
@@ -2169,7 +2438,7 @@ describe('Google Calendar sync', () => {
       assert.equal(result.status, 'throttled');
       assert.equal(result.exported, 1);
       assert.equal(calendar.writes().length, 1);
-      assert.equal((await listLinks(USER)).length, 1);
+      assert.equal((await listLinks(USER)).filter(link => link.fingerprint).length, 1);
     });
 
     it('allows only one worker to advance a cursor and recovers abandoned leases', async () => {
@@ -2214,11 +2483,11 @@ describe('Google Calendar sync', () => {
         return { events: [], complete: true, nextSyncToken: 'new' };
       };
       await sync({ scope: 'pendingImport' });
-      assert.deepEqual(await pendingImports(8), [USER]);
+      assert.deepEqual(await pendingUsers(8), [USER]);
       calendar.nextList = undefined;
       await sync({ scope: 'pendingImport' });
       assert.deepEqual(calendar.queries[2], { syncToken: 'new' });
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
     });
 
     it('observes a shared quota recorded while registering a replacement watch', async (t) => {
@@ -2299,7 +2568,7 @@ describe('Google Calendar sync', () => {
       assert.equal((await sync()).status, 'throttled');
       await deliver({}, calendar.watches[1]);
       assert.equal((await state()).revision, 1);
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
       await elapseBackoff();
       assert.equal((await sync({ scope: 'pendingImport' })).status, 'synced');
       assert.equal(calendar.watches.length, 2);
@@ -2415,7 +2684,7 @@ describe('Google Calendar sync', () => {
         throw new Error('exit after commit');
       }, { times: 1 });
       await assert.rejects(disableImports(), /exit after commit/);
-      assert.deepEqual(await pendingImports(8), [USER]);
+      assert.deepEqual(await pendingUsers(8), [USER]);
       const disabled = await getConnection(USER);
       assert.ok(disabled && !disabled.importEvents);
       const abandoned = await claimImport(disabled, true);
@@ -2423,11 +2692,11 @@ describe('Google Calendar sync', () => {
       assert.equal(await claimImport(disabled, true), null);
       await getDatabase().run('UPDATE google_calendar_imports SET lease_until = 0');
       await getDatabase().run("UPDATE tasks SET title = 'Latest' WHERE id = 'out'");
-      assert.deepEqual(await pendingImports(8), [USER]);
+      assert.deepEqual(await pendingUsers(8), [USER]);
       assert.equal((await sync({ scope: 'pendingImport' })).exported, 1);
       assert.equal(calendar.events.get(exportEventId('out'))?.summary, 'Latest');
       assert.equal(calendar.queries.length, 0);
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
       assert.equal((await sync({ scope: 'pendingImport' })).exported, 0);
       assert.equal(calendar.writes().length, 1);
     });
@@ -2441,19 +2710,19 @@ describe('Google Calendar sync', () => {
       await disableImports();
       const retry = () => sync({ scope: 'pendingImport' });
       assert.equal((await retry()).throttleReason, 'quota');
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
       assert.deepEqual(calendar.calls, []);
       await elapseBackoff();
-      assert.deepEqual(await pendingImports(8), [USER]);
+      assert.deepEqual(await pendingUsers(8), [USER]);
       calendar.failWith = Object.assign(new Error('quota'), { code: 429 });
       assert.equal((await retry()).throttleReason, 'quota');
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
       calendar.failWith = null;
       await elapseBackoff();
-      assert.deepEqual(await pendingImports(8), [USER]);
+      assert.deepEqual(await pendingUsers(8), [USER]);
       assert.equal((await retry()).exported, 1);
       assert.equal(calendar.queries.length, 0);
-      assert.deepEqual(await pendingImports(8), []);
+      assert.deepEqual(await pendingUsers(8), []);
     });
 
     it('does not hand the interrupted export to a replacement Google account', async () => {
@@ -2464,6 +2733,7 @@ describe('Google Calendar sync', () => {
       // A grant change is holding the outbound lock when the handoff starts.
       await serializeCalendarChange(USER, async () => {
         await disableImports();
+        await deleteConnection(USER);
         await saveConnection(USER, { accessToken: 'new', refreshToken: 'new' }, 'other@example.test');
       });
       await sync({ scope: 'pendingImport' });
@@ -2478,8 +2748,8 @@ describe('Google Calendar sync', () => {
           { json: (body: unknown) => { response = body; } } as Response,
         );
         assert.deepEqual(response, { success: true, importEvents: true, exportTasks: true });
-        // The controller enqueues work before replying. Drain the same user queue.
-        assert.equal((await sync({ scope: 'pendingImport' })).status, 'throttled');
+        // The controller enqueues work before replying. Drain the same account queue.
+        assert.equal((await sync({ scope: 'pendingImport', connectionId: primaryId })).status, 'throttled');
       };
       await saveSettings(USER, { exportTasks: false });
       await addTask('out', 'Enviar', '2099-12-16', '10:00');
@@ -2644,6 +2914,27 @@ describe('Google Calendar sync', () => {
       assert.ok(!calendar.calls.includes('list'));
     });
 
+    it('does not create a past or completed task on retry after a lost response', async () => {
+      for (const id of ['completed', 'past', 'actually-sent']) {
+        await addTask(id, id, '2026-12-16', '09:00');
+      }
+      const insert = calendar.insertEvent.bind(calendar);
+      calendar.insertEvent = async event => {
+        if (event.id === exportEventId('actually-sent')) await insert(event);
+        throw new Error('response lost');
+      };
+      assert.equal((await sync({ scope: 'export' })).exportFailures, 3);
+      await getDatabase().run("UPDATE tasks SET completed = 1 WHERE id <> 'past'");
+      await getDatabase().run("UPDATE tasks SET due_date = '2026-12-14' WHERE id = 'past'");
+      calendar.insertEvent = insert;
+      calendar.calls = [];
+      const retry = await sync({ scope: 'export' });
+      assert.equal(retry.exported, 0);
+      assert.equal(retry.exportUpdated, 1);
+      assert.deepEqual(calendar.writes(), [`patch:${exportEventId('actually-sent')}`]);
+      assert.deepEqual((await listLinks(USER)).map(link => link.task_id), ['actually-sent']);
+    });
+
     it('keeps going when one event fails and reports the run as partial', async () => {
       await addTask('t-bad', 'Falha', '2026-12-16', '09:00');
       await addTask('t-good', 'Funciona', '2026-12-16', '10:00');
@@ -2664,8 +2955,10 @@ describe('Google Calendar sync', () => {
       assert.equal((await sync({ scope: 'pendingImport' })).status, 'synced');
       assert.equal((await getConnection(USER))?.lastSyncError, 'partial');
       assert.equal((await getConnection(USER))?.lastSyncedAt, null);
-      // The failed one has no link left behind, so the next run tries it again
-      assert.deepEqual((await listLinks(USER)).map((link) => link.task_id), ['t-good']);
+      // A 500 leaves an unconfirmed reservation. It must retry on this account.
+      const links = await listLinks(USER);
+      assert.equal(links.find(link => link.task_id === 't-bad')?.fingerprint, null);
+      assert.ok(links.find(link => link.task_id === 't-good')?.fingerprint);
 
       calendar.insertEvent = insert;
       const retry = await sync();
@@ -2756,8 +3049,8 @@ describe('Google Calendar sync', () => {
     it('reports the longest applicable wait across quota, import retry and recent sync', async () => {
       await sync();
       const db = getDatabase();
-      await db.run(`INSERT INTO google_calendar_quota (user_id, connected_at, retry_at, attempts)
-        SELECT user_id, connected_at, ?, 1 FROM google_calendar_connections WHERE user_id = ?`, Date.now() + 5000, USER);
+      await db.run(`INSERT INTO google_calendar_quota (user_id, connection_id, connected_at, retry_at, attempts)
+        SELECT user_id, connection_id, connected_at, ?, 1 FROM google_calendar_connections WHERE user_id = ?`, Date.now() + 5000, USER);
       await db.run('UPDATE google_calendar_imports SET attempts = 1, due_at = ? WHERE user_id = ?', Date.now() + 60_000, USER);
       const manual = () => sync({ minIntervalMs: 15_000 });
       const retry = await manual();

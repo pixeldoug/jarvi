@@ -16,6 +16,7 @@ export interface AppConnections {
   googleCalendarConfigured: boolean;
   googleCalendarLinked: boolean;
   googleCalendarEmail: string;
+  googleCalendarCount: number;
 }
 
 export function useAppConnections() {
@@ -27,6 +28,7 @@ export function useAppConnections() {
     googleCalendarConfigured: false,
     googleCalendarLinked: false,
     googleCalendarEmail: '',
+    googleCalendarCount: 0,
   }));
   const [isLoading, setIsLoading] = useState(true);
 
@@ -71,6 +73,7 @@ export function useAppConnections() {
           ...prev,
           googleCalendarConfigured: Boolean(data.configured),
           googleCalendarLinked: Boolean(data.connected),
+          googleCalendarCount: Array.isArray(data.accounts) ? data.accounts.length : 0,
           googleCalendarEmail: typeof data.email === 'string' ? data.email : '',
         }));
       } catch {

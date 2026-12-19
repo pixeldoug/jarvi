@@ -15,6 +15,8 @@ export interface TaskDraft {
   description: string;
   /** False when the stored description has formatting or attachments from the web. */
   descriptionEditable: boolean;
+  /** Imported mirrors are never eligible for export. */
+  calendarExport: boolean | null;
   dueDate: string | null;
   time: string | null;
   category: string | null;
@@ -29,6 +31,7 @@ export function emptyDraft(defaults: Partial<TaskDraft> = {}): TaskDraft {
     title: '',
     description: '',
     descriptionEditable: true,
+    calendarExport: true,
     dueDate: null,
     time: null,
     category: null,
@@ -47,6 +50,7 @@ export function draftFromTask(task: Task, reminders: ConfiguredReminder[] = []):
     title: task.title,
     description: description.text,
     descriptionEditable: description.editable,
+    calendarExport: task.source === 'google_calendar' ? null : Boolean(task.calendar_export ?? true),
     dueDate,
     // Some rows carry a time without a date; the app never edits that time.
     time: dueDate ? normalizeTime(task.time) : null,
@@ -99,6 +103,7 @@ export function createInput(draft: TaskDraft): CreateTaskInput {
   const recurrence = recurrenceFields(draft);
   return {
     title: draft.title.trim(),
+    ...(draft.calendarExport === false ? { calendar_export: false } : {}),
     ...(draft.description.trim() ? { description: serializeDescription(draft.description) } : {}),
     ...(draft.dueDate ? { dueDate: draft.dueDate } : {}),
     ...(draft.dueDate && draft.time ? { time: draft.time } : {}),
@@ -124,6 +129,9 @@ export function updateInput(original: TaskDraft, draft: TaskDraft): UpdateTaskIn
   if (draft.dueDate !== original.dueDate) input.dueDate = draft.dueDate ?? '';
   const time = draft.dueDate ? draft.time : null;
   if (time !== original.time) input.time = time ?? '';
+  if (draft.calendarExport !== null && draft.calendarExport !== original.calendarExport) {
+    input.calendar_export = draft.calendarExport;
+  }
   if (draft.category !== original.category) input.category = draft.category;
   if (draft.priority !== original.priority) input.priority = draft.priority;
 

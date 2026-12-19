@@ -24,6 +24,7 @@
       "remove": "Remove category"
     }
   },
+  "calendarExport": "Allow sending to Google Calendar",
   "checkbox": {
     "markComplete": "Mark as done",
     "markIncomplete": "Mark as not done",

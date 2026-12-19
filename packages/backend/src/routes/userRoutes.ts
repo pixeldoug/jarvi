@@ -1575,6 +1575,7 @@ router.delete('/me', authenticateToken, async (req: Request, res: Response) => {
         await client.query('DELETE FROM gmail_processed_emails WHERE user_id = $1', [userId]);
 
         // Delete the Google Calendar connection and its event <-> task links
+        await client.query('DELETE FROM google_calendar_history WHERE user_id = $1', [userId]);
         await client.query('DELETE FROM google_calendar_links WHERE user_id = $1', [userId]);
         await client.query('DELETE FROM google_calendar_connections WHERE user_id = $1', [userId]);
 
@@ -1628,6 +1629,9 @@ router.delete('/me', authenticateToken, async (req: Request, res: Response) => {
       await db.run('DELETE FROM lists WHERE user_id = ?', [userId]);
       await db.run('DELETE FROM user_memory_profiles WHERE user_id = ?', [userId]);
       await db.run('DELETE FROM gmail_processed_emails WHERE user_id = ?', [userId]);
+      for (const table of ['channels', 'import_pages', 'imports', 'quota', 'history', 'write_locks']) {
+        await db.run(`DELETE FROM google_calendar_${table} WHERE user_id = ?`, [userId]);
+      }
       await db.run('DELETE FROM google_calendar_links WHERE user_id = ?', [userId]);
       await db.run('DELETE FROM google_calendar_connections WHERE user_id = ?', [userId]);
       await db.run('DELETE FROM daily_summary_deliveries WHERE user_id = ?', [userId]);

@@ -34,6 +34,7 @@ let calendarConfirmation: Promise<void> | null = null;
  * URL: what the page shows must not be something a crafted link can write.
  */
 let calendarConfirmationError: string | null = null;
+let connectedAccountId: string | undefined;
 
 const completeCalendarConnectFromUrl = (token: string): Promise<void> => {
   const params = new URLSearchParams(window.location.search);
@@ -53,6 +54,7 @@ const completeCalendarConnectFromUrl = (token: string): Promise<void> => {
         body: JSON.stringify({ handoff }),
       });
       const data = await parseApiPayload(res);
+      if (res.ok && typeof data.connectionId === 'string') connectedAccountId = data.connectionId;
       url.searchParams.set('gcal', res.ok ? 'connected' : 'error');
       if (!res.ok) {
         calendarConfirmationError = typeof data.error === 'string' ? data.error : null;
@@ -87,6 +89,8 @@ const isKnownReason = (reason: string): reason is keyof typeof REASON_KEYS => re
 // ============================================================================
 
 interface CalendarStatus {
+  id?: string;
+  connectedAt?: string;
   /** False until the backend has its Google OAuth settings */
   configured: boolean;
   connected: boolean;
@@ -108,6 +112,8 @@ const INITIAL_STATUS: CalendarStatus = {
 };
 
 const readStatus = (data: Record<string, unknown>): CalendarStatus => ({
+  id: typeof data.id === 'string' ? data.id : undefined,
+  connectedAt: typeof data.connectedAt === 'string' ? data.connectedAt : undefined,
   configured: data.configured !== false,
   connected: Boolean(data.connected),
   email: typeof data.email === 'string' ? data.email : null,
@@ -129,7 +135,11 @@ export function GoogleCalendarConnectPage() {
   const queryClient = useQueryClient();
   const { formatNumber } = useFormat();
 
-  const [status, setStatus] = useState<CalendarStatus>(INITIAL_STATUS);
+  const [accounts, setAccounts] = useState<CalendarStatus[]>([]);
+  const [selectedId, setSelectedId] = useState<string>();
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const status = accounts.find(account => account.id === selectedId) ?? accounts[0] ?? INITIAL_STATUS;
+  const target = { connectionId: status.id, connectedAt: status.connectedAt };
   const [statusRevision, setStatusRevision] = useState(0);
   const [statusLoading, setStatusLoading] = useState(true);
   const [connectLoading, setConnectLoading] = useState(false);
@@ -147,6 +157,7 @@ export function GoogleCalendarConnectPage() {
   }, [syncWait]);
 
   const clearFeedback = () => {
+    setConfirmDisconnect(false);
     setSyncWait(null);
     setError('');
     setSuccessMsg('');
@@ -170,7 +181,14 @@ export function GoogleCalendarConnectPage() {
         const data = await parseApiPayload(res);
         if (cancelled) return;
         if (!res.ok) throw new Error('status');
-        setStatus(readStatus(data));
+        const all = Array.isArray(data.accounts) && data.accounts.length
+          ? data.accounts.map(account => readStatus({ ...data, ...account, connected: true }))
+          : [readStatus(data)];
+        setAccounts(all);
+        if (connectedAccountId) {
+          setSelectedId(connectedAccountId);
+          connectedAccountId = undefined;
+        }
 
         // Query params left by the OAuth return
         const params = new URLSearchParams(window.location.search);
@@ -204,11 +222,13 @@ export function GoogleCalendarConnectPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, statusRevision]);
 
-  const handleConnect = async () => {
+  const handleConnect = async (reconnect = false) => {
     clearFeedback();
     setConnectLoading(true);
     try {
-      const res = await fetch(`${API_URL}/api/google-calendar/connect`, { headers: authHeaders });
+      const params = reconnect && status.id && status.connectedAt
+        ? '?' + new URLSearchParams({ connectionId: status.id, connectedAt: status.connectedAt }) : '';
+      const res = await fetch(`${API_URL}/api/google-calendar/connect${params}`, { headers: authHeaders });
       const data = await parseApiPayload(res);
       if (!res.ok) throw new Error(String(data.error || t('googleCalendar.errors.connect')));
       const url = typeof data.url === 'string' ? data.url : '';
@@ -221,23 +241,29 @@ export function GoogleCalendarConnectPage() {
   };
 
   const handleDisconnect = async () => {
-    clearFeedback();
+    setError('');
+    setSuccessMsg('');
+    setSyncWait(null);
     setDisconnectLoading(true);
     try {
       const res = await fetch(`${API_URL}/api/google-calendar/disconnect`, {
         method: 'DELETE',
-        headers: authHeaders,
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify(target),
       });
       const data = await parseApiPayload(res);
       if (res.status === 409 && data.code === 'GOOGLE_CALENDAR_CONNECTION_CHANGED') {
         setStatusRevision(value => value + 1);
       }
       if (!res.ok) throw new Error(String(data.error || t('googleCalendar.errors.disconnect')));
-      setStatus((current) => ({ ...INITIAL_STATUS, configured: current.configured, importDays: current.importDays }));
+      setSelectedId(undefined);
+      setStatusRevision(value => value + 1);
+      refreshTaskListInBackground(queryClient);
       setSuccessMsg(t('googleCalendar.success.disconnected'));
     } catch (err) {
       setError(err instanceof Error ? err.message : t('googleCalendar.errors.disconnect'));
     } finally {
+      setConfirmDisconnect(false);
       setDisconnectLoading(false);
     }
   };
@@ -249,7 +275,7 @@ export function GoogleCalendarConnectPage() {
       const res = await fetch(`${API_URL}/api/google-calendar/sync`, {
         method: 'POST',
         headers: { ...authHeaders, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ supportsContinuation: true }),
+        body: JSON.stringify({ ...target, supportsContinuation: true }),
       });
       const data = await parseApiPayload(res);
       // A newly hit quota comes with an error response. Later requests
@@ -261,7 +287,7 @@ export function GoogleCalendarConnectPage() {
         return;
       }
       if (!res.ok) {
-        if (data.code === 'GOOGLE_CALENDAR_RECONNECT') setStatus((current) => ({ ...current, needsReconnect: true }));
+        if (res.status === 409) setStatusRevision(value => value + 1);
         throw new Error(String(data.error || t('googleCalendar.errors.sync')));
       }
       // A manual refresh also recovers updates missed while disconnected.
@@ -297,25 +323,30 @@ export function GoogleCalendarConnectPage() {
   const handleToggle = async (setting: CalendarSetting, value: boolean) => {
     clearFeedback();
     setSavingSetting(setting);
-    const previous = status;
-    setStatus((current) => ({ ...current, [setting]: value }));
+
     try {
       const res = await fetch(`${API_URL}/api/google-calendar/settings`, {
         method: 'PATCH',
         headers: { ...authHeaders, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ [setting]: value }),
+        body: JSON.stringify({ ...target, [setting]: value }),
       });
       const data = await parseApiPayload(res);
+      if (res.status === 409) setStatusRevision(revision => revision + 1);
       if (!res.ok) throw new Error(String(data.error || t('googleCalendar.errors.settings')));
+      setAccounts(previous => previous.map(account => {
+        if (account.id === status.id) return { ...account, [setting]: value };
+        if (setting === 'exportTasks' && value) return { ...account, exportTasks: false };
+        return account;
+      }));
+      if (setting === 'importEvents' && !value) refreshTaskListInBackground(queryClient);
     } catch (err) {
-      setStatus(previous);
       setError(err instanceof Error ? err.message : t('googleCalendar.errors.settings'));
     } finally {
       setSavingSetting(null);
     }
   };
 
-  const busy = disconnectLoading || syncLoading || connectLoading;
+  const busy = disconnectLoading || syncLoading || connectLoading || savingSetting !== null;
   const connected = status.connected && !status.needsReconnect;
   const waitTime = syncWait && formatNumber(syncWait.seconds, { style: 'unit', unit: 'second', unitDisplay: 'long' });
 
@@ -336,6 +367,44 @@ export function GoogleCalendarConnectPage() {
 
       <p className={styles.pageSubtitle}>{t('googleCalendar.subtitle')}</p>
 
+      {!statusLoading && status.connected && (
+        <div className={styles.formSection}>
+          {accounts.length > 1 ? (
+            <label className={styles.fieldLabel}>
+              {t('googleCalendar.account')}
+              <select
+                className={styles.calendarAccount}
+                value={status.id}
+                disabled={busy}
+                onChange={event => { clearFeedback(); setSelectedId(event.target.value); }}
+              >
+                {accounts.map(account => (
+                  <option key={account.id} value={account.id}>
+                    {account.email ?? t('googleCalendar.original')}
+                    {account.needsReconnect ? t('googleCalendar.reconnectSuffix')
+                      : account.exportTasks ? t('googleCalendar.destinationSuffix') : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <div className={styles.connectedRow}>
+              {connected && <ConnectionChip />}
+              <p className={`${styles.connectedPhone} ${styles.connectedAccount}`}>
+                {status.email ?? t('googleCalendar.original')}
+              </p>
+            </div>
+          )}
+          {status.configured && status.id && (
+            <div className={styles.actionsRow}>
+              <Button variant="secondary" size="small" disabled={busy} onClick={() => void handleConnect()}>
+                {t('googleCalendar.addAccount')}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Feedback */}
       {statusLoading && <p className={styles.pageSubtitle}>{t('common:status.loading')}</p>}
       {error && <p className={styles.feedbackError}>{error}</p>}
@@ -355,10 +424,26 @@ export function GoogleCalendarConnectPage() {
         <p className={styles.helperText}>{t('googleCalendar.notAvailable')}</p>
       )}
 
+      {!statusLoading && status.connected && confirmDisconnect && (
+        <div className={styles.formSection}>
+          <p className={styles.note}>
+            {t('googleCalendar.confirmDisconnect', { email: status.email ?? t('googleCalendar.original') })}
+          </p>
+          <div className={styles.actionsRow}>
+            <Button variant="secondary" disabled={busy} onClick={() => setConfirmDisconnect(false)}>
+              {t('common:actions.cancel')}
+            </Button>
+            <Button variant="destructive" disabled={busy} loading={disconnectLoading} onClick={handleDisconnect}>
+              {t('common:actions.disconnect')}
+            </Button>
+          </div>
+        </div>
+      )}
+
       {/* ── NOT CONNECTED ─────────────────────────────────────────── */}
       {!statusLoading && status.configured && !status.connected && (
         <div className={styles.formSection}>
-          <Button variant="primary" loading={connectLoading} disabled={connectLoading} onClick={handleConnect}>
+          <Button variant="primary" loading={connectLoading} disabled={connectLoading} onClick={() => void handleConnect()}>
             {t('googleCalendar.connectWithGoogle')}
           </Button>
           <p className={styles.helperText}>{t('googleCalendar.redirectHelper')}</p>
@@ -366,14 +451,14 @@ export function GoogleCalendarConnectPage() {
       )}
 
       {/* ── GOOGLE NO LONGER ACCEPTS THE CONNECTION ───────────────── */}
-      {!statusLoading && status.connected && status.needsReconnect && (
+      {!statusLoading && status.connected && status.needsReconnect && !confirmDisconnect && (
         <div className={styles.formSection}>
           <p className={styles.note}>{t('googleCalendar.needsReconnect')}</p>
           <div className={styles.actionsRow}>
-            <Button variant="primary" loading={connectLoading} disabled={busy} onClick={handleConnect}>
+            <Button variant="primary" loading={connectLoading} disabled={busy} onClick={() => void handleConnect(true)}>
               {t('googleCalendar.reconnect')}
             </Button>
-            <Button variant="secondary" loading={disconnectLoading} disabled={busy} onClick={handleDisconnect}>
+            <Button variant="secondary" disabled={busy} onClick={() => setConfirmDisconnect(true)}>
               {t('common:actions.disconnect')}
             </Button>
           </div>
@@ -381,15 +466,8 @@ export function GoogleCalendarConnectPage() {
       )}
 
       {/* ── CONNECTED ─────────────────────────────────────────────── */}
-      {!statusLoading && connected && (
+      {!statusLoading && connected && !confirmDisconnect && (
         <div className={styles.formSection}>
-          <div className={styles.connectedRow}>
-            <ConnectionChip />
-            {status.email && (
-              <p className={`${styles.connectedPhone} ${styles.connectedAccount}`}>{status.email}</p>
-            )}
-          </div>
-
           <ListCardGroup>
             <ListCard
               as="li"
@@ -409,7 +487,9 @@ export function GoogleCalendarConnectPage() {
               as="li"
               icon={<CalendarPlus size={20} weight="regular" />}
               title={t('googleCalendar.exportTitle')}
-              description={t('googleCalendar.exportDescription')}
+              description={accounts.length > 1
+                ? t('googleCalendar.destinationDescription')
+                : t('googleCalendar.exportDescription')}
               action={
                 <Switch
                   checked={status.exportTasks}
@@ -425,7 +505,7 @@ export function GoogleCalendarConnectPage() {
             <Button variant="secondary" loading={syncLoading} disabled={busy} onClick={handleSyncNow}>
               {t('googleCalendar.syncNow')}
             </Button>
-            <Button variant="secondary" loading={disconnectLoading} disabled={busy} onClick={handleDisconnect}>
+            <Button variant="secondary" disabled={busy} onClick={() => setConfirmDisconnect(true)}>
               {t('common:actions.disconnect')}
             </Button>
           </div>

@@ -95,10 +95,67 @@ async function checkCalendar(page, visit) {
   await page.route('**/api/google-calendar/disconnect', route =>
     route.fulfill({ status: 409, json: { code: 'GOOGLE_CALENDAR_CONNECTION_CHANGED' } }));
   await disconnect.click();
+  await page.getByText(/Desconectar original/).waitFor();
+  await disconnect.click();
   await page.getByText(email, { exact: true }).waitFor();
   assert.equal(await page.getByText('Google Calendar desconectado.').count(), 0);
+  const accounts = [
+    { id: 'work', email: 'work@example.test', connectedAt: 'v1', importEvents: true, exportTasks: true },
+    { id: 'home', email: 'home@example.test', connectedAt: 'v2', importEvents: true, exportTasks: false },
+  ];
+  await page.route('**/api/google-calendar/status', route =>
+    route.fulfill({ json: { configured: true, connected: true, accounts } }));
+  await visit('/apps?app=google-calendar');
+  const selector = page.getByRole('combobox', { name: 'Conta do Google' });
+  await page.getByRole('button', { name: 'Conectar outra conta' }).waitFor();
+  await selector.selectOption('home');
+  const destination = page.getByRole('switch', { name: 'Tarefas na agenda' });
+  assert.equal(await destination.isChecked(), false);
+  const change = page.waitForRequest('**/api/google-calendar/settings');
+  await destination.press('Space');
+  assert.deepEqual((await change).postDataJSON(), { connectionId: 'home', connectedAt: 'v2', exportTasks: true });
+  await page.getByRole('switch', { name: 'Tarefas na agenda', checked: true }).waitFor();
+  await selector.selectOption('work');
+  assert.equal(await destination.isChecked(), false);
+  const manual = page.waitForRequest('**/api/google-calendar/sync');
+  await sync.click();
+  assert.equal((await manual).postDataJSON().connectionId, 'work');
+  await selector.selectOption('home');
+  await disconnect.click();
+  await page.getByText(/Desconectar home/).waitFor();
+  const remove = page.waitForRequest('**/api/google-calendar/disconnect');
+  await disconnect.click();
+  assert.deepEqual((await remove).postDataJSON(), { connectionId: 'home', connectedAt: 'v2' });
+  await selector.waitFor();
+
   await page.unroute('**/api/tasks');
+  await visit('/tasks');
+  const toggle = page.getByRole('switch', { name: 'Permitir envio ao Google Calendar' });
+  const bar = page.locator('[data-control-bar]');
+  await bar.locator('button[aria-pressed=false]').click();
+  const title = bar.locator('input[type=text]');
+  await title.fill('Tarefa privada');
+  await bar.getByText('Hoje', { exact: true }).click();
+  await page.getByRole('button', { name: 'Definir Horário' }).click();
+  await page.locator('[data-time-value="10:00"]').click();
+  // Choosing a time leaves the date picker open until the next outside click.
+  await page.mouse.click(5, 5);
+  assert.equal(await toggle.isChecked(), true);
+  await toggle.press('Space');
+  const created = page.waitForRequest(req => req.url().endsWith('/api/tasks') && req.method() === 'POST');
+  await page.route('**/api/tasks', route => route.fulfill({ json: route.request().method() === 'POST'
+    ? { ...task, id: 'created', calendar_export: false } : tasks }));
+  await title.press('Enter');
+  const payload = (await created).postDataJSON();
+  assert.equal(payload.calendar_export, false);
+  assert.equal(payload.time, '10:00');
   await page.clock.setFixedTime(new Date(today));
+  await visit('/tasks');
+  await page.getByText(tasks[1].title, { exact: true }).first().click();
+  const edited = page.waitForRequest('**/api/tasks/1');
+  await toggle.press('Space');
+  assert.deepEqual((await edited).postDataJSON(), { calendar_export: false });
+  await page.unroute('**/api/tasks');
 }
 
 async function confirmComposition(field) {

@@ -128,3 +128,12 @@ describe('reminders', () => {
     expect(remindersChanged([relative], [{ ...relative, channel: 'call' }])).toBe(true);
   });
 });
+
+it('keeps Calendar opt-out across rescheduling and hides the switch on imported tasks', () => {
+  const draft = draftFromTask({ ...task, calendar_export: 0 });
+  expect(createInput(draft).calendar_export).toBe(false);
+  expect(updateInput(draft, { ...draft, time: '10:00' })).toEqual({ time: '10:00' });
+  expect(updateInput(draft, { ...draft, calendarExport: true })).toEqual({ calendar_export: true });
+  expect(draftFromTask(task).calendarExport).toBe(true);
+  expect(draftFromTask({ ...task, source: 'google_calendar' }).calendarExport).toBeNull();
+});

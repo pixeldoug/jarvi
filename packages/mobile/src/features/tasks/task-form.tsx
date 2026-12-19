@@ -176,6 +176,15 @@ export function TaskForm({ draft, onChange, autoFocusTitle = false, initialField
           </>
         ) : null}
 
+        {draft.dueDate && draft.time && draft.calendarExport !== null ? (
+          <ListRow
+            label={t('tasks:form.calendarExport')}
+            icon={<CalendarBlankIcon size={18} color={iconColor} />}
+            switchValue={draft.calendarExport}
+            onSwitchChange={(calendarExport) => set({ calendarExport })}
+          />
+        ) : null}
+
         <ListRow
           label={t('tasks:form.repeat')}
           icon={<RepeatIcon size={18} color={iconColor} />}

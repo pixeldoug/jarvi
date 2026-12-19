@@ -234,6 +234,7 @@ export function Notes() {
         dueDate: taskData.dueDate || '',
         important: false,
         time: taskData.time || '',
+        calendar_export: taskData.calendar_export,
         recurrence_type: taskData.recurrence_type,
         recurrence_config: taskData.recurrence_config,
         recurrence_until: taskData.recurrence_until,

@@ -110,6 +110,7 @@ export function useDeleteTask() {
         category: task.category ?? undefined,
         important: task.important,
         time: task.time ?? undefined,
+        calendar_export: task.source !== 'google_calendar' && Boolean(task.calendar_export ?? true),
         dueDate: task.due_date ?? undefined,
         // A recurring task comes back recurring (completing it still schedules the next one).
         ...(task.recurrence_type && task.recurrence_type !== 'none'

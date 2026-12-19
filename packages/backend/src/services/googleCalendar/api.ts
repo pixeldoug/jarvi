@@ -176,8 +176,8 @@ const isGone = (error: unknown): boolean => {
 // googleapis implementation
 // ---------------------------------------------------------------------------
 
-const createGoogleCalendarApi = async (userId: string, expectedGrant?: string): Promise<CalendarApi> => {
-  const tokens = await getCalendarGrant(userId);
+const createGoogleCalendarApi = async (userId: string, expectedGrant?: string, connectionId?: string): Promise<CalendarApi> => {
+  const tokens = await getCalendarGrant(userId, connectionId);
   if (!tokens) throw new CalendarAuthError(`No Google Calendar tokens for user ${userId}`);
   if (expectedGrant && tokens.connectedAt !== expectedGrant) throw new Error('Calendar connection changed');
 
@@ -189,7 +189,7 @@ const createGoogleCalendarApi = async (userId: string, expectedGrant?: string): 
     saveRefreshedTokens(userId, tokens.connectedAt, {
       accessToken: fresh.access_token,
       refreshToken: fresh.refresh_token ?? tokens.refreshToken,
-    }).catch((error) => console.error('[googleCalendar] could not save refreshed tokens:', error));
+    }, connectionId).catch((error) => console.error('[googleCalendar] could not save refreshed tokens:', error));
   });
 
   const calendar = google.calendar({ version: 'v3', auth, timeout: GOOGLE_REQUEST_TIMEOUT_MS });
@@ -278,11 +278,11 @@ const createGoogleCalendarApi = async (userId: string, expectedGrant?: string): 
 // Factory
 // ---------------------------------------------------------------------------
 
-export type CalendarApiFactory = (userId: string, expectedGrant?: string) => Promise<CalendarApi>;
+export type CalendarApiFactory = (userId: string, expectedGrant?: string, connectionId?: string) => Promise<CalendarApi>;
 
 let factory: CalendarApiFactory = createGoogleCalendarApi;
 
-export const getCalendarApi: CalendarApiFactory = (userId, expectedGrant) => factory(userId, expectedGrant);
+export const getCalendarApi: CalendarApiFactory = (userId, expectedGrant, connectionId) => factory(userId, expectedGrant, connectionId);
 
 export function __setCalendarApiFactoryForTesting(testFactory: CalendarApiFactory | null): void {
   factory = testFactory ?? createGoogleCalendarApi;

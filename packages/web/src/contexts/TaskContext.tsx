@@ -36,6 +36,7 @@ export interface Task {
   priority: 'low' | 'medium' | 'high' | 'urgent';
   category?: string;
   important?: boolean;
+  calendar_export?: boolean | number;
   time?: string;
   due_date?: string;
   recurrence_type?: RecurrenceType;
@@ -67,6 +68,7 @@ export interface CreateTaskData {
   priority?: 'low' | 'medium' | 'high' | 'urgent';
   category?: string;
   important?: boolean;
+  calendar_export?: boolean;
   time?: string;
   dueDate?: string;
   recurrence_type?: RecurrenceType;
@@ -82,6 +84,7 @@ export interface UpdateTaskData {
   priority?: 'low' | 'medium' | 'high' | 'urgent';
   category?: string;
   important?: boolean;
+  calendar_export?: boolean;
   time?: string;
   dueDate?: string;
   recurrence_type?: RecurrenceType;
@@ -433,6 +436,7 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
         category: taskData.task.category,
         important: taskData.task.important,
         time: taskData.task.time,
+        calendar_export: taskData.task.source !== 'google_calendar' && Boolean(taskData.task.calendar_export ?? true),
         dueDate: taskData.task.due_date,
       };
 

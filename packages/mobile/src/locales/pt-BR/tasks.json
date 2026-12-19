@@ -80,6 +80,7 @@
     "createFailed": "Não foi possível criar a tarefa"
   },
   "form": {
+    "calendarExport": "Permitir envio ao Google Calendar",
     "titlePlaceholder": "O que precisa ser feito?",
     "titleA11y": "Título da tarefa",
     "notesPlaceholder": "Adicionar notas",

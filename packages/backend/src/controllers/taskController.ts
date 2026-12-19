@@ -95,6 +95,7 @@ export const createTask = async (
       priority,
       category,
       important,
+      calendar_export,
       time,
       dueDate,
       recurrence_type,
@@ -109,6 +110,11 @@ export const createTask = async (
 
     if (!userId) {
       sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
+      return;
+    }
+
+    if (calendar_export !== undefined && typeof calendar_export !== 'boolean') {
+      sendError(res, req, 400, 'INVALID_CALENDAR_EXPORT', 'errors.googleCalendar.invalidSettings');
       return;
     }
 
@@ -137,8 +143,8 @@ export const createTask = async (
       try {
         // Inserir diretamente (colunas já existem)
         await client.query(
-          `INSERT INTO tasks (id, user_id, title, description, priority, category, important, time, due_date, recurrence_type, recurrence_config, recurrence_until, created_at, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+          `INSERT INTO tasks (id, user_id, title, description, priority, category, important, time, due_date, recurrence_type, recurrence_config, recurrence_until, created_at, updated_at, calendar_export)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
           [
             taskId,
             userId,
@@ -154,6 +160,7 @@ export const createTask = async (
             sanitizedRecurrenceUntil,
             now,
             now,
+            calendar_export ?? true,
           ]
         );
 
@@ -166,8 +173,8 @@ export const createTask = async (
       // SQLite
       const db = getDatabase();
       await db.run(
-        `INSERT INTO tasks (id, user_id, title, description, priority, category, important, time, due_date, recurrence_type, recurrence_config, recurrence_until, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO tasks (id, user_id, title, description, priority, category, important, time, due_date, recurrence_type, recurrence_config, recurrence_until, created_at, updated_at, calendar_export)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           taskId,
           userId,
@@ -183,6 +190,7 @@ export const createTask = async (
           sanitizedRecurrenceUntil,
           now,
           now,
+          calendar_export ?? true,
         ]
       );
 
@@ -273,6 +281,7 @@ export const updateTask = async (
       priority,
       category,
       important,
+      calendar_export,
       time,
       dueDate,
       recurrence_type,
@@ -287,6 +296,11 @@ export const updateTask = async (
       return;
     }
 
+    if (calendar_export !== undefined && typeof calendar_export !== 'boolean') {
+      sendError(res, req, 400, 'INVALID_CALENDAR_EXPORT', 'errors.googleCalendar.invalidSettings');
+      return;
+    }
+
     // Only write the fields the caller edited. A calendar import may have
     // moved or cancelled this task between the ownership check and the UPDATE.
     const patch = {
@@ -296,6 +310,7 @@ export const updateTask = async (
       priority,
       category,
       important,
+      calendar_export,
       time: time === undefined ? undefined : sanitizeTimeString(time),
       due_date: dueDate === '' ? null : dueDate,
       recurrence_type: recurrence_type === undefined ? undefined : sanitizeRecurrenceType(recurrence_type),

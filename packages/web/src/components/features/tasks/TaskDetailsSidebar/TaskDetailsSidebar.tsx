@@ -14,6 +14,7 @@ import { isComposing } from '../../../../lib/keyboard';
 import { Task, useTasks } from '../../../../contexts/TaskContext';
 import { useCategories, type Category } from '../../../../contexts/CategoryContext';
 import { useMergedTaskCategories } from '../../../../hooks/useMergedTaskCategories';
+import { CalendarExportSwitch } from '../CalendarExportSwitch';
 import { TaskCheckbox } from '../TaskCheckbox';
 import { TaskDatePicker } from '../TaskDatePicker';
 import { PriorityPicker, getPriorityLabel, type Priority } from '../PriorityPicker';
@@ -508,6 +509,14 @@ function TaskDetails({
   ].filter(Boolean).join(' ');
 
   // Chips: Date, Category, Priority, Recurrence, Reminders
+  const calendarSwitch = selectedDate && task.source !== 'google_calendar' && (
+    <CalendarExportSwitch
+      checked={Boolean(task.calendar_export ?? true)}
+      onChange={value => void onUpdateTask(task.id, { calendar_export: value })
+        .catch(() => toast.error(i18n.t('apps:googleCalendar.errors.settings')))}
+    />
+  );
+
   const chips = (
     <div className={styles.chipsContainer}>
       <div ref={dateChipRef} style={{ display: 'inline-flex' }}>
@@ -713,6 +722,7 @@ function TaskDetails({
           </div>
 
           {chips}
+          {calendarSwitch}
 
           <RichTextEditor
             content={description}
@@ -804,6 +814,7 @@ function TaskDetails({
       </div>
 
       {chips}
+      {calendarSwitch}
       </div>
 
       {/* Description - Rich Text Editor */}

@@ -80,6 +80,7 @@
     "createFailed": "Couldn't create the task"
   },
   "form": {
+    "calendarExport": "Allow sending to Google Calendar",
     "titlePlaceholder": "What needs to be done?",
     "titleA11y": "Task title",
     "notesPlaceholder": "Add notes",

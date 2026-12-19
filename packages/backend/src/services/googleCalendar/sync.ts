@@ -43,7 +43,7 @@ import { ensureWatch, notificationAddress, channelRetirement } from './push';
 import type { CalendarEvent } from './mapping';
 import {
   addDaysToDate,
-  dateOnly,
+  JARVI_TASK_PROPERTY,
   eventToTaskFields,
   exportEventId,
   exportFingerprint,
@@ -71,7 +71,9 @@ import {
   insertImportedTask,
   listLinkedTasks,
   listLinks,
-  listSyncableUserIds,
+  listSyncableConnections,
+  listConnections,
+  CalendarConnectionChanged,
   listTimedTasks,
   markNeedsReconnect,
   markSynced,
@@ -290,7 +292,7 @@ async function importEvents(ctx: SyncContext, untitledTitle: string, lease: Impo
       return;
     }
     const linkByEvent = new Map(ctx.links.map((link) => [link.event_id, link]));
-    const taskById = new Map((await listLinkedTasks(userId)).map((task) => [task.id, task]));
+    const taskById = new Map((await listLinkedTasks(userId, ctx.connection.id)).map((task) => [task.id, task]));
     /** Events that are still on the calendar as something to import. */
     const present = new Set<string>();
 
@@ -317,7 +319,7 @@ async function importEvents(ctx: SyncContext, untitledTitle: string, lease: Impo
       if (!link) {
         const taskId = randomUUID();
         const linkId = await claimLink({
-          userId,
+          connectionId: ctx.connection.id, userId,
           taskId,
           eventId: event.id,
           direction: 'import',
@@ -390,7 +392,7 @@ async function importEvents(ctx: SyncContext, untitledTitle: string, lease: Impo
         await tombstoneLink(userId, link.id);
       }
 
-      await deleteImportLinksBefore(userId, addDaysToDate(today, -LINK_RETENTION_DAYS));
+      await deleteImportLinksBefore(userId, ctx.connection.id, addDaysToDate(today, -LINK_RETENTION_DAYS));
       await commitImport(lease, windowKey, canAdvance ? nextSyncToken ?? null : null, revision, exportPending);
     } else {
       if (!nextPageToken || nextPageToken === page?.pageToken) throw new Error('Calendar listing did not advance');
@@ -430,7 +432,7 @@ class ExportInterrupted extends Error {}
 // A cooldown or disabled switch blocks new requests, including the PATCH
 // after a 409. A completed Google write still belongs to the same grant.
 async function checkExport(connection: CalendarConnection, step: 'request' | 'commit' = 'request'): Promise<void> {
-  const current = await getConnection(connection.userId);
+  const current = await getConnection(connection.userId, connection.id);
   if (current?.connectedAt !== connection.connectedAt) throw new ExportInterrupted();
   if (step === 'request' && (!current.exportTasks || current.needsReconnect || current.quotaRetryAt > Date.now())) {
     throw new ExportInterrupted();
@@ -460,7 +462,7 @@ async function exportTasks(
   const exportLinks = ctx.links.filter((link) => link.direction === 'export');
   const linkByTask = new Map(exportLinks.map((link) => [link.task_id, link]));
 
-  const rows = await listTimedTasks(userId);
+  const rows = await listTimedTasks(userId, connection.id);
   const exportable = new Map<string, { task: ExportableTask; completed: boolean }>();
   for (const row of rows) {
     // A task that mirrors a Google event already is on the calendar.
@@ -475,6 +477,19 @@ async function exportTasks(
     await checkExport(connection);
     if (lease && !await renewImportLease(lease, 'request')) throw new ExportInterrupted();
   };
+
+  // Reject stale decisions when another worker already replaced the link.
+  const currentLink = (link: CalendarLink) => calendarDb.one(
+    `SELECT 1 FROM google_calendar_links WHERE id = $1 AND user_id = $2 AND connection_id = $3
+       AND direction = 'export' AND COALESCE(fingerprint, '') = $4 AND COALESCE(removed_at, '') = $5`,
+    [link.id, userId, connection.id, link.fingerprint ?? '', link.removed_at ?? ''],
+  );
+  // A queued snapshot may predate a task opt-out or an edit on another replica.
+  const stillEligible = async (taskId: string) => Boolean(await calendarDb.one(
+    `SELECT 1 FROM tasks WHERE id = $1 AND user_id = $2 AND calendar_export = TRUE
+       AND due_date IS NOT NULL AND time IS NOT NULL AND time <> ''
+       AND COALESCE(source, '') <> 'google_calendar'`, [taskId, userId],
+  ));
 
   let writes = 0;
   let failures = 0;
@@ -500,30 +515,47 @@ async function exportTasks(
     const link = linkByTask.get(task.id);
     const fingerprint = exportFingerprint(task, timezone);
 
-    if (!link) {
-      // Nothing to put on a calendar for what is done or already past.
-      if (completed || task.dueDate < today) continue;
+    const canCreate = !completed && task.dueDate >= today;
+    if (!link || (canCreate && !link.removed_at && link.fingerprint === null)) {
+      if (!link && !canCreate) continue;
       const eventId = exportEventId(task.id);
       await guard(async () => {
-        const linkId = await writeExportLink(connection, 'request', () => claimLink({
-          userId, taskId: task.id, eventId, direction: 'export', fingerprint, eventDate: null,
+        if ((link && !await currentLink(link)) || !await stillEligible(task.id)) return;
+        // NULL is an unconfirmed insert. Keep ownership if a timeout or a
+        // crash leaves the outcome uncertain, even if the destination changes.
+        const linkId = link ? link.id : await writeExportLink(connection, 'request', () => claimLink({
+          connectionId: connection.id, userId, taskId: task.id, eventId, direction: 'export',
+          fingerprint: null, eventDate: null,
         }));
         if (!linkId) return;
+        const body = taskToEventBody(task, timezone, bodyOptions);
+        let outcome;
         try {
-          const body = taskToEventBody(task, timezone, bodyOptions);
           await checkRequest();
-          const outcome = await api.insertEvent({ ...body, id: eventId });
-          // The id is taken by an earlier event of this task (a retry, or one
-          // left from a previous connection): bring it back up to date.
-          if (outcome === 'exists') {
-            await checkRequest();
-            await api.patchEvent(eventId, { ...body, status: 'confirmed' });
-          }
+          outcome = await api.insertEvent({ ...body, id: eventId });
         } catch (error) {
-          // Only discard this attempt's reservation, never its replacement.
-          await deleteLink(userId, linkId);
+          // An explicit rejection of the first insert never created an event.
+          const status = googleErrorStatus(error);
+          if (!link && (error instanceof ExportInterrupted || (status && status >= 400 && status < 500 && status !== 408))) {
+            await deleteLink(userId, linkId);
+          }
           throw error;
         }
+        if (outcome === 'exists') {
+          await checkRequest();
+          const event = await api.getEvent(eventId);
+          // A cancelled event may have lost its private fields. Only active
+          // events carrying our exact task ID may be edited on a collision.
+          if (!event || (event.status !== 'cancelled' && event.extendedProperties?.private?.[JARVI_TASK_PROPERTY] !== task.id)) {
+            throw new Error('Calendar event ownership not confirmed');
+          }
+          await checkRequest();
+          if (!await stillEligible(task.id)) return;
+          if (await api.patchEvent(eventId, { ...body, status: 'confirmed' }) === 'gone') {
+            throw new Error('Calendar event could not be restored');
+          }
+        }
+        await writeExportLink(connection, 'commit', () => updateLink(userId, linkId, { fingerprint, eventDate: null }));
         result.exported++;
       });
       continue;
@@ -533,6 +565,22 @@ async function exportTasks(
     if (link.removed_at || link.fingerprint === fingerprint) continue;
 
     await guard(async () => {
+      if (!await currentLink(link) || !await stillEligible(task.id)) return;
+      // A task can be completed or expire between an ambiguous response
+      // and the retry. Reconcile an existing event without creating one.
+      if (link.fingerprint === null) {
+        const event = await api.getEvent(link.event_id);
+        if (!event || event.status === 'cancelled') {
+          await writeExportLink(connection, 'commit', () => event
+            ? tombstoneLink(userId, link.id) : deleteLink(userId, link.id));
+          return;
+        }
+        if (event.extendedProperties?.private?.[JARVI_TASK_PROPERTY] !== task.id) {
+          throw new Error('Calendar event ownership not confirmed');
+        }
+        await checkRequest();
+        if (!await stillEligible(task.id)) return;
+      }
       const outcome = await api.patchEvent(link.event_id, taskToEventBody(task, timezone, bodyOptions));
       await writeExportLink(connection, 'commit', async () => {
         if (outcome === 'gone') return tombstoneLink(userId, link.id);
@@ -547,9 +595,16 @@ async function exportTasks(
     if (exportable.has(link.task_id)) continue;
     if (writes >= MAX_EXPORT_WRITES_PER_RUN) break;
     await guard(async () => {
-      if (!link.removed_at) await api.deleteEvent(link.event_id);
+      if (!await currentLink(link) || await stillEligible(link.task_id)) return;
+      let owned = !link.removed_at;
+      if (owned && link.fingerprint === null) {
+        const event = await api.getEvent(link.event_id);
+        owned = event?.extendedProperties?.private?.[JARVI_TASK_PROPERTY] === link.task_id;
+        await checkRequest();
+      }
+      if (owned) await api.deleteEvent(link.event_id);
       await writeExportLink(connection, 'commit', () => deleteLink(userId, link.id));
-      result.exportRemoved++;
+      if (owned) result.exportRemoved++;
     });
   }
 
@@ -561,6 +616,7 @@ async function exportTasks(
 // ---------------------------------------------------------------------------
 
 export interface CalendarSyncOptions {
+  connectionId?: string;
   /** Task writes only export. Queued work can include a full run's remaining export. */
   scope?: 'all' | 'export' | 'pendingImport';
   /** An interrupted export belongs only to the grant that requested it. */
@@ -614,14 +670,14 @@ function syncDelay(connection: CalendarConnection, options: CalendarSyncOptions)
 }
 
 async function blockedSync(connection: CalendarConnection, options: CalendarSyncOptions): Promise<CalendarSyncResult> {
-  const current = await getConnection(connection.userId);
+  const current = await getConnection(connection.userId, connection.id);
   if (!current || current.connectedAt !== connection.connectedAt) return emptyResult('not_connected');
   if (current.needsReconnect) return emptyResult('needs_reconnect');
   return syncDelay(current, options) ?? throttled('busy');
 }
 
 async function runUserSync(userId: string, options: CalendarSyncOptions): Promise<CalendarSyncResult> {
-  const connection = await getConnection(userId);
+  const connection = await getConnection(userId, options.connectionId);
   if (!connection || (options.expectedGrant && connection.connectedAt !== options.expectedGrant)) {
     return emptyResult('not_connected');
   }
@@ -652,8 +708,8 @@ async function runUserSync(userId: string, options: CalendarSyncOptions): Promis
     const [timezone, locale, api, links] = await Promise.all([
       getUserTimezone(userId),
       getUserLocale(userId),
-      getCalendarApi(userId, connection.connectedAt),
-      listLinks(userId),
+      getCalendarApi(userId, connection.connectedAt, connection.id),
+      listLinks(userId, connection.id),
     ]);
     const ctx: SyncContext = {
       userId,
@@ -677,7 +733,7 @@ async function runUserSync(userId: string, options: CalendarSyncOptions): Promis
     const { fullRun } = progress;
     const exportDue = fullRun || options.scope === 'export' || exportLease?.exportOnly;
     if (connection.exportTasks && exportDue && result.status !== 'continuing') {
-      if (connection.importEvents && fullRun) ctx.links = await listLinks(userId);
+      if (connection.importEvents && fullRun) ctx.links = await listLinks(userId, connection.id);
       ({ failures } = await exportTasks(ctx, t(locale, 'notifications.googleCalendar.eventDescription'), exportLease));
       if (exportLease && !await renewImportLease(exportLease, 'commit')) throw new ExportInterrupted();
       if (failures) result.exportFailures = failures;
@@ -732,7 +788,7 @@ export const syncUserCalendar = (
   userId: string,
   options: CalendarSyncOptions = {},
 ): Promise<CalendarSyncResult> =>
-  inUserQueue(userId, () =>
+  inUserQueue(JSON.stringify([userId, options.connectionId]), () =>
     runUserSync(userId, options).catch((error) => {
       // e.g. the database failing before the run starts: one user's failure
       // must not stop the sweep or reach a timer as a rejection.
@@ -752,69 +808,63 @@ export async function disableCalendarImports(connection: CalendarConnection, exp
   const { userId, connectedAt } = connection;
   const retirement = channelRetirement(userId);
   const { removed, resumeExport } = await calendarTransaction(userId, async () => {
-    const current = await getConnection(userId);
-    if (current?.connectedAt !== connectedAt) throw new Error('Calendar connection changed');
+    const current = await getConnection(userId, connection.id);
+    if (current?.connectedAt !== connectedAt) throw new CalendarConnectionChanged();
     // The opt-out trigger clears full_run. Capture the outstanding export
     // under the connection lock before invalidating the old worker's lease.
     const resumeExport = current.exportTasks && exportTasks !== false && Boolean(await calendarDb.one(
-      'SELECT 1 FROM google_calendar_imports WHERE user_id = $1 AND connected_at = $2 AND full_run = TRUE',
-      [userId, connectedAt],
+      'SELECT 1 FROM google_calendar_imports WHERE user_id = $1 AND connected_at = $2 AND full_run = TRUE AND connection_id = $3',
+      [userId, connectedAt, connection.id],
     ));
-    await retirement.capture(connectedAt);
-    await saveSettings(userId, { importEvents: false, exportTasks });
-    await clearImportState(userId);
-    const removed = await removeOpenImportedTasksKeepingHistory(userId);
+    await retirement.capture(connectedAt, connection.id);
+    await saveSettings(userId, { importEvents: false, exportTasks }, connection);
+    await clearImportState(userId, connection.id);
+    const removed = await removeOpenImportedTasksKeepingHistory(userId, connection.id);
     if (resumeExport) {
       // Keep only the grant and its outstanding work. The regular worker can
       // recover this row after a restart, a quota pause or an expired lease.
       await calendarDb.exec(
-        `INSERT INTO google_calendar_imports (user_id, connected_at, full_run, due_at)
-         VALUES ($1, $2, TRUE, $3)`,
-        [userId, connectedAt, Date.now()],
+        `INSERT INTO google_calendar_imports (user_id, connected_at, full_run, due_at, connection_id)
+         VALUES ($1, $2, TRUE, $3, $4)`,
+        [userId, connectedAt, Date.now(), connection.id],
       );
     }
     return { removed, resumeExport };
   }, 'afterCommit');
   // Start a fresh pass behind any local work, never reuse the old snapshot.
-  if (resumeExport) void syncUserCalendar(userId, { scope: 'pendingImport', expectedGrant: connectedAt });
+  if (resumeExport) void syncUserCalendar(userId, { scope: 'pendingImport', expectedGrant: connectedAt, connectionId: connection.id });
   await retirement.stopAfterCommit();
   return removed;
 }
 
-/**
- * The calendar was disconnected, or replaced by another Google account:
- * imported open tasks leave the list and the export links are forgotten.
- * Events Jarvi wrote stay on the user's calendar; if they connect again, the
- * same events are picked up (see `exportEventId`).
- *
- * `keepImportHistory` (a plain disconnect) keeps the import links of completed
- * and deleted tasks, so connecting the same account again doesn't bring those
- * events back. Another account's event ids never match them, so they are harmless.
- */
+/** Explicit cleanup for a single calendar, independent of the other grants. */
 export const forgetCalendarData = (
-  userId: string,
-  options: { keepImportHistory?: boolean } = {},
+  userId: string, options: { keepImportHistory?: boolean; connectionId?: string } = {},
 ): Promise<number> =>
-  inUserQueue(userId, () => calendarTransaction(userId, async () => {
+  inUserQueue(JSON.stringify([userId, options.connectionId]), () => calendarTransaction(userId, async () => {
+    const current = await getConnection(userId, options.connectionId);
+    if (!current) return 0;
     const removed = options.keepImportHistory
-      ? await removeOpenImportedTasksKeepingHistory(userId)
-      : await deleteOpenImportedTasks(userId);
-    await deleteLinks(userId, options.keepImportHistory ? 'export' : undefined);
+      ? await removeOpenImportedTasksKeepingHistory(userId, current.id)
+      : await deleteOpenImportedTasks(userId, current.id);
+    await deleteLinks(userId, current.id, options.keepImportHistory ? 'export' : undefined);
     return removed;
   }));
 
-/**
- * The account is being deleted: once any running sync is done, the connection
- * and the links go, so nothing queued behind this finds a calendar to sync.
- * The tasks themselves go with the account.
- */
+/** Jarvi account deletion also purges detached history. A delayed worker
+ * cannot commit past the deleted connection and lease. */
 export async function purgeCalendarConnection(userId: string): Promise<void> {
-  const retirement = channelRetirement(userId);
-  await inUserQueue(userId, () => serializeCalendarChange(userId, async () => {
-    await deleteConnection(userId, undefined, retirement.capture);
-    await deleteLinks(userId);
+  const retirements: ReturnType<typeof channelRetirement>[] = [];
+  await inUserQueue(JSON.stringify([userId, undefined]), () => serializeCalendarChange(userId, async () => {
+    for (const connection of await listConnections(userId)) {
+      const retirement = channelRetirement(userId);
+      await deleteConnection(userId, connection.connectedAt, retirement.capture, connection.id);
+      retirements.push(retirement);
+    }
+    await calendarDb.exec('DELETE FROM google_calendar_links WHERE user_id = $1', [userId]);
+    await calendarDb.exec('DELETE FROM google_calendar_history WHERE user_id = $1', [userId]);
   }));
-  await retirement.stopAfterCommit();
+  await Promise.all(retirements.map(retirement => retirement.stopAfterCommit()));
 }
 
 // ---------------------------------------------------------------------------
@@ -834,7 +884,10 @@ export function requestCalendarExport(userId: string, delayMs = 2000): void {
   if (existing) clearTimeout(existing);
   const timer = setTimeout(() => {
     pendingExports.delete(userId);
-    void syncUserCalendar(userId, { scope: 'export' });
+    void listConnections(userId).then(accounts => {
+      const destination = accounts.find(account => account.exportTasks);
+      if (destination) return syncUserCalendar(userId, { scope: 'export', connectionId: destination.id });
+    }).catch(() => console.warn('[googleCalendar] could not schedule export'));
   }, delayMs);
   timer.unref?.();
   pendingExports.set(userId, timer);
@@ -847,11 +900,11 @@ export async function runCalendarSyncSweep(): Promise<{ users: number }> {
   if (sweepRunning) return { users: 0 };
   sweepRunning = true;
   try {
-    const userIds = await listSyncableUserIds();
-    for (const userId of userIds) {
-      await syncUserCalendar(userId);
+    const jobs = await listSyncableConnections();
+    for (const { userId, connectionId } of jobs) {
+      await syncUserCalendar(userId, { connectionId });
     }
-    return { users: userIds.length };
+    return { users: new Set(jobs.map(job => job.userId)).size };
   } catch (error) {
     console.error('[googleCalendar] sweep failed:', error);
     return { users: 0 };
@@ -861,8 +914,8 @@ export async function runCalendarSyncSweep(): Promise<{ users: number }> {
 }
 
 function startImportWorker(): void {
-  const drain = createImportDrainer(async (userId) => {
-    const result = await syncUserCalendar(userId, { scope: 'pendingImport' });
+  const drain = createImportDrainer(async ({ userId, connectionId }) => {
+    const result = await syncUserCalendar(userId, { scope: 'pendingImport', connectionId });
     // On database failures a job may still be due. Wait for the idle poll
     // instead of retrying in a tight loop.
     return result.status === 'synced' || result.status === 'continuing';

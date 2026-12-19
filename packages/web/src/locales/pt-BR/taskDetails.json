@@ -24,6 +24,7 @@
       "remove": "Remover categoria"
     }
   },
+  "calendarExport": "Permitir envio ao Google Calendar",
   "checkbox": {
     "markComplete": "Marcar como concluída",
     "markIncomplete": "Marcar como não concluída",

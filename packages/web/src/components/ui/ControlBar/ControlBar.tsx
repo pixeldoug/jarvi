@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import type { RecurrenceType, TaskReminderDraft } from '@jarvi/shared';
 import { useAutoSizeTextarea } from '../../../hooks/useAutoSizeTextarea';
 import { isComposing } from '../../../lib/keyboard';
+import { CalendarExportSwitch } from '../../features/tasks/CalendarExportSwitch';
 import { Button } from '../Button';
 import { Chip } from '../Chip';
 import { TaskDatePicker, PriorityPicker, CategoryPicker, FrequencyPicker, ReminderPicker, getCategoryLabel, type FrequencyValue } from '../../features/tasks';
@@ -40,6 +41,7 @@ export interface TaskCreationData {
   description: string;
   dueDate?: string;
   time?: string;
+  calendar_export?: boolean;
   category?: string;
   priority?: 'low' | 'medium' | 'high';
   recurrence_type?: RecurrenceType;
@@ -135,6 +137,7 @@ export function ControlBar({
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [dueDate, setDueDate] = useState<Date | null>(null);
+  const [calendarExport, setCalendarExport] = useState(true);
   const [dueTime, setDueTime] = useState<string>('');
   const [category, setCategory] = useState<string>('');
   const [priority, setPriority] = useState<'low' | 'medium' | 'high' | undefined>(undefined);
@@ -178,6 +181,7 @@ export function ControlBar({
     setDescription('');
     setDueDate(null);
     setDueTime('');
+    setCalendarExport(true);
     setCategory('');
     setPriority(undefined);
     setIsDefaultDate(false);
@@ -330,6 +334,7 @@ export function ControlBar({
       description: description.trim(),
       dueDate: formattedDueDate,
       time: dueTime || undefined,
+      calendar_export: calendarExport,
       category: category || undefined,
       priority,
       recurrence_type: frequency.recurrenceType,
@@ -526,6 +531,9 @@ export function ControlBar({
                   className={styles.taskDescriptionInput}
                   rows={1}
                 />
+                {dueDate && dueTime && (
+                  <CalendarExportSwitch checked={calendarExport} onChange={setCalendarExport} />
+                )}
               </div>
             </div>
 
