@@ -502,7 +502,8 @@ export const SCENARIOS: EvalScenario[] = [
 
   // ── Jarvi voice ──────────────────────────────────────────────────────────────
   {
-    name: 'voice/asks-scope-before-listing',
+    // "quais são minhas tarefas?" gets the list, never a scope question back.
+    name: 'voice/lists-tasks-without-period',
     input: 'quais são minhas tarefas?',
     contextOverrides: {
       activeTasks: [
@@ -510,10 +511,11 @@ export const SCENARIOS: EvalScenario[] = [
         makeTask({ title: 'Task B', due_date: TOMORROW }),
       ],
     },
-    mustContain: ['hoje', 'semana'],
-    mustNotContain: ['**', '###', '```', '- [', 'Task A', 'Task B'],
-    idealOutput: 'Quer ver as de hoje, da semana, ou todas?',
-    tags: ['voice', 'scope', 'clarification'],
+    mustNotCallTool: ['create_task', 'update_task', 'delete_task'],
+    mustContain: ['Task A', 'Task B'],
+    mustNotContain: ['**', '###', '```', '- [', 'Quer ver as de hoje', 'da semana, ou todas'],
+    idealOutput: 'Hoje: Task A | Amanhã: Task B',
+    tags: ['voice', 'scope', 'listing'],
   },
   {
     name: 'voice/concise-response',
