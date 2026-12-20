@@ -161,6 +161,7 @@ export function GoogleCalendarConnectPage({ onCalendarChange }: { onCalendarChan
   const target = { connectionId: status.id, connectedAt: status.connectedAt };
   const [statusRevision, setStatusRevision] = useState(0);
   const [statusLoading, setStatusLoading] = useState(true);
+  const [settingsUnconfirmed, setSettingsUnconfirmed] = useState(false);
   const [connectLoading, setConnectLoading] = useState(false);
   const [disconnectLoading, setDisconnectLoading] = useState(false);
   const [syncLoading, setSyncLoading] = useState(false);
@@ -214,6 +215,7 @@ export function GoogleCalendarConnectPage({ onCalendarChange }: { onCalendarChan
         const oauthTarget = oauthAccountId;
         oauthAccountId = undefined;
         setAccounts(all);
+        setSettingsUnconfirmed(false);
         const [first] = all;
         onCalendarChange({ configured: first.configured, count: first.connected ? all.length : 0, email: first.email });
         setSelectedId(current => {
@@ -397,18 +399,17 @@ export function GoogleCalendarConnectPage({ onCalendarChange }: { onCalendarChan
         body: JSON.stringify({ ...target, [setting]: value }),
       });
       const data = await parseApiPayload(res);
-      if (res.status === 409) setStatusRevision(revision => revision + 1);
       if (!res.ok) throw new Error(String(data.error || t('googleCalendar.errors.settings')));
-      void queryClient.invalidateQueries({ queryKey: ['calendarTaskPreference'] });
-      setAccounts(previous => previous.map(account => {
-        if (account.id === status.id) return { ...account, [setting]: value };
-        if (setting === 'exportTasks' && value) return { ...account, exportTasks: false };
-        return account;
-      }));
-      if (setting === 'importEvents' && !value) refreshTaskListInBackground(queryClient);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('googleCalendar.errors.settings'));
     } finally {
+      // Another tab can move the destination without changing either grant.
+      // Even a lost response may have committed. Reread all accounts by ID.
+      setSettingsUnconfirmed(true);
+      setStatusLoading(true);
+      setStatusRevision(revision => revision + 1);
+      void queryClient.invalidateQueries({ queryKey: ['calendarTaskPreference'] });
+      if (setting === 'importEvents' && !value) refreshTaskListInBackground(queryClient);
       setSavingSetting(null);
     }
   };
@@ -456,7 +457,7 @@ export function GoogleCalendarConnectPage({ onCalendarChange }: { onCalendarChan
 
       <p className={styles.pageSubtitle}>{t('googleCalendar.subtitle')}</p>
 
-      {!statusLoading && status.connected && (
+      {!statusLoading && !settingsUnconfirmed && status.connected && (
         <div className={styles.formSection}>
           {accounts.length > 1 ? (
             <label className={styles.fieldLabel}>
@@ -497,6 +498,15 @@ export function GoogleCalendarConnectPage({ onCalendarChange }: { onCalendarChan
       {/* Feedback */}
       {statusLoading && <p className={styles.pageSubtitle}>{t('common:status.loading')}</p>}
       {error && <p className={styles.feedbackError}>{error}</p>}
+      {!statusLoading && settingsUnconfirmed && (
+        <Button variant="secondary" onClick={() => {
+          clearFeedback();
+          setStatusLoading(true);
+          setStatusRevision(revision => revision + 1);
+        }}>
+          {t('common:actions.retry')}
+        </Button>
+      )}
       {syncWait && (
         <p className={styles.helperText}>
           {syncWait.reason === 'quota'
@@ -555,7 +565,7 @@ export function GoogleCalendarConnectPage({ onCalendarChange }: { onCalendarChan
       )}
 
       {/* ── CONNECTED ─────────────────────────────────────────────── */}
-      {!statusLoading && connected && !confirmDisconnect && (
+      {!statusLoading && !settingsUnconfirmed && connected && !confirmDisconnect && (
         <div className={styles.formSection}>
           <ListCardGroup>
             <ListCard

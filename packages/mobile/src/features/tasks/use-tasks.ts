@@ -83,9 +83,9 @@ export function useUpdateTask(taskId: string) {
         const saved = await tasksApi.update(id, input);
         if (!isCurrent(edit)) throw new Error(i18n.t('tasks:detail.saveFailed'));
         setTasks(queryClient, (tasks) => tasks.map((task) => (task.id === saved.id ? saved : task)));
-        // The task PUT is already committed even if replacing reminders fails.
-        edit.onTaskSaved?.();
       }
+      // The task fields are now settled even if replacing reminders fails.
+      edit.onTaskSaved?.();
       if (reminders) {
         const saved = await tasksApi.replaceReminders(id, reminders.map(reminderToApi));
         if (isCurrent(edit)) queryClient.setQueryData(queryKeys.reminders(id), saved.map(reminderFromApi));

@@ -135,10 +135,34 @@ async function checkCalendar(page, visit) {
   assert.equal(await selector.inputValue(), 'home');
   const destination = page.getByRole('switch', { name: 'Tarefas na agenda' });
   assert.equal(await destination.isChecked(), false);
+  const changeDestination = (id, { loseResponse = false } = {}) => {
+    return page.route('**/api/google-calendar/settings', route => {
+      listedAccounts = [accounts[1], renewed].map(account => ({ ...account, exportTasks: account.id === id }));
+      if (loseResponse) return route.abort();
+      return route.fulfill({ json: { success: true } });
+    }, { times: 1 });
+  };
+  await changeDestination('home');
   const change = page.waitForRequest('**/api/google-calendar/settings');
   await destination.press('Space');
   assert.deepEqual((await change).postDataJSON(), { connectionId: 'home', connectedAt: 'v2', exportTasks: true });
   await page.getByRole('switch', { name: 'Tarefas na agenda', checked: true }).waitFor();
+  // Another tab moved the destination to work before home was disabled.
+  // Neither grant changed, so the PATCH is still accepted.
+  await changeDestination('work');
+  await destination.press('Space');
+  await page.getByRole('switch', { name: 'Tarefas na agenda', checked: false }).waitFor();
+  assert.equal(await selector.inputValue(), 'home');
+  assert.match(await selector.locator('option[value="work"]').innerText(), /recebe tarefas/);
+  // The second write is applied but its response and the first reread fail.
+  await changeDestination('home', { loseResponse: true });
+  await page.route('**/api/google-calendar/status', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  await destination.press('Space');
+  await page.getByText('Erro ao verificar a conexão com o Google Calendar').waitFor();
+  assert.equal(await destination.count(), 0);
+  await page.getByRole('button', { name: 'Tentar de novo' }).click();
+  await page.getByRole('switch', { name: 'Tarefas na agenda', checked: true }).waitFor();
+  assert.equal(await selector.inputValue(), 'home');
   await selector.selectOption('work');
   assert.equal(await destination.isChecked(), false);
   const manual = page.waitForRequest('**/api/google-calendar/sync');

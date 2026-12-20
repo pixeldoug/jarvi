@@ -120,24 +120,27 @@ export function createInput(draft: TaskDraft): CreateTaskInput {
   };
 }
 
-export function updateInput(original: TaskDraft, draft: TaskDraft): UpdateTaskInput {
+/** Fields from a PUT with no response may have changed remotely. Resend
+ * their current values, even if the user reverted the edit in the meantime. */
+export function updateInput(original: TaskDraft, draft: TaskDraft, pending: UpdateTaskInput = {}): UpdateTaskInput {
   const input: UpdateTaskInput = {};
-  if (draft.title.trim() !== original.title.trim()) input.title = draft.title.trim();
-  if (draft.descriptionEditable && draft.description.trim() !== original.description.trim()) {
+  if ('title' in pending || draft.title.trim() !== original.title.trim()) input.title = draft.title.trim();
+  if (draft.descriptionEditable && ('description' in pending || draft.description.trim() !== original.description.trim())) {
     input.description = serializeDescription(draft.description);
   }
-  if (draft.dueDate !== original.dueDate) input.dueDate = draft.dueDate ?? '';
+  if ('dueDate' in pending || draft.dueDate !== original.dueDate) input.dueDate = draft.dueDate ?? '';
   const time = draft.dueDate ? draft.time : null;
-  if (time !== original.time) input.time = time ?? '';
-  if (draft.calendarExport !== null && draft.calendarExport !== original.calendarExport) {
+  if ('time' in pending || time !== original.time) input.time = time ?? '';
+  if (draft.calendarExport !== null && ('calendar_export' in pending || draft.calendarExport !== original.calendarExport)) {
     input.calendar_export = draft.calendarExport;
   }
-  if (draft.category !== original.category) input.category = draft.category;
-  if (draft.priority !== original.priority) input.priority = draft.priority;
+  if ('category' in pending || draft.category !== original.category) input.category = draft.category;
+  if ('priority' in pending || draft.priority !== original.priority) input.priority = draft.priority;
 
   const before = recurrenceFields(original);
   const after = recurrenceFields(draft);
-  if (before.recurrence_type !== after.recurrence_type || before.recurrence_config !== after.recurrence_config) {
+  if ('recurrence_type' in pending || before.recurrence_type !== after.recurrence_type ||
+      before.recurrence_config !== after.recurrence_config) {
     Object.assign(input, after);
   }
   return input;

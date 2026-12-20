@@ -109,6 +109,21 @@ describe('withRecurrence', () => {
   });
 });
 
+it('retries only ambiguous fields with current values even after multiple lost responses', () => {
+  const original = emptyDraft({ title: 'First' });
+  const change = withRecurrence({
+    ...original, title: 'Second', dueDate: '2099-01-01', category: 'Work', priority: 'high',
+  }, 'daily');
+  const pending = updateInput(original, change);
+  const next = updateInput(original, { ...original, calendarExport: false }, pending);
+  expect(next).toEqual({
+    title: 'First', dueDate: '', category: null, priority: null, calendar_export: false,
+    recurrence_type: 'none', recurrence_config: null, recurrence_until: null,
+  });
+  expect(updateInput(original, original, next)).toEqual({ ...next, calendar_export: true });
+  expect(updateInput(original, original)).toEqual({});
+});
+
 describe('reminders', () => {
   it('keeps relative reminders on unrelated edits, even without a time', () => {
     const untimed = { ...draftFromTask({ ...task, time: null }, [relative]) };

@@ -4,7 +4,7 @@ import { Alert } from 'react-native';
 
 import { errorMessage, getSessionVersion } from '@/api/client';
 import type { ConfiguredReminder } from '@/lib/reminders';
-import type { Task } from '@/types/models';
+import type { Task, UpdateTaskInput } from '@/types/models';
 import { useToast } from '@/ui/toast';
 import { draftFromTask, remindersChanged, updateInput } from './task-draft';
 import { useUpdateTask } from './use-tasks';
@@ -17,7 +17,8 @@ export function useTaskEditor(task: Task, reminders: ConfiguredReminder[]) {
   const [original, setOriginal] = useState(() => draftFromTask(task, reminders));
   const [draft, setDraft] = useState(original);
   const [saving, setSaving] = useState(false);
-  const [calendarPending, setCalendarPending] = useState(false);
+  const [pending, setPending] = useState<UpdateTaskInput>({});
+  const [remindersPending, setRemindersPending] = useState(false);
   const open = useRef(true);
   const [session] = useState(getSessionVersion);
   useEffect(() => {
@@ -25,11 +26,8 @@ export function useTaskEditor(task: Task, reminders: ConfiguredReminder[]) {
     return () => { open.current = false; };
   }, []);
 
-  const input = updateInput(original, draft);
-  // A lost PUT response leaves either value possible on the server. Even
-  // returning to the original choice needs an explicit write until confirmed.
-  if (calendarPending && draft.calendarExport !== null) input.calendar_export = draft.calendarExport;
-  const reminderChange = remindersChanged(original.reminders, draft.reminders);
+  const input = updateInput(original, draft, pending);
+  const reminderChange = remindersPending || remindersChanged(original.reminders, draft.reminders);
   const dirty = Object.keys(input).length > 0 || reminderChange;
 
   async function save(leave: () => void) {
@@ -39,14 +37,19 @@ export function useTaskEditor(task: Task, reminders: ConfiguredReminder[]) {
       return;
     }
     setSaving(true);
-    if (input.calendar_export !== undefined) setCalendarPending(true);
+    setPending(input);
     try {
       await update.mutateAsync(input, reminderChange ? draft.reminders : undefined, () => {
         if (!open.current) return;
-        setCalendarPending(false);
+        setPending({});
+        setRemindersPending(reminderChange);
         setOriginal((previous) => ({ ...draft, reminders: previous.reminders }));
       });
-      if (open.current && session === getSessionVersion()) leave();
+      if (open.current && session === getSessionVersion()) {
+        setRemindersPending(false);
+        setOriginal(draft);
+        leave();
+      }
     } catch (error) {
       if (session !== getSessionVersion()) return;
       if (open.current) Alert.alert(t('detail.saveFailed'), errorMessage(error));

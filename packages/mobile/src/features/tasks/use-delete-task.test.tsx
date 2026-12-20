@@ -229,6 +229,57 @@ it.each([false, true])('sends an explicit choice after losing the PUT response (
   }
 });
 
+it('clears a time saved by an unconfirmed PUT when re-enabling Calendar', async () => {
+  const { client } = await setup();
+  const initial = { ...task, time: null };
+  const leave = jest.fn();
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  jest.mocked(tasksApi.update).mockRejectedValueOnce(new Error('lost response')).mockResolvedValueOnce(initial);
+  try {
+    const { result } = await renderHook(() => useTaskEditor(initial, []), {
+      wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+    });
+    await act(async () => { result.current.setDraft(d => ({ ...d, time: '09:00', calendarExport: false })); });
+    await act(async () => { await result.current.save(leave); });
+    expect(tasksApi.update).toHaveBeenCalledWith(task.id, { time: '09:00', calendar_export: false });
+    await act(async () => { result.current.setDraft(d => ({ ...d, time: null, calendarExport: true })); });
+    await act(async () => { await result.current.save(leave); });
+    expect(tasksApi.update).toHaveBeenLastCalledWith(task.id, { time: '', calendar_export: true });
+    expect(leave).toHaveBeenCalledTimes(1);
+  } finally {
+    alert.mockRestore();
+  }
+});
+
+it('retries reverted reminders without rewriting an already confirmed Calendar preference', async () => {
+  const { client } = await setup();
+  const leave = jest.fn();
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  jest.mocked(tasksApi.update).mockResolvedValueOnce({ ...task, calendar_export: false });
+  jest.mocked(tasksApi.replaceReminders).mockRejectedValueOnce(new Error('lost response')).mockResolvedValueOnce([]);
+  try {
+    const { result } = await renderHook(() => useTaskEditor(task, []), {
+      wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+    });
+    await act(async () => {
+      result.current.setDraft(d => ({
+        ...d, calendarExport: false,
+        reminders: [{ id: 'one', type: 'absolute', channel: 'whatsapp', scheduledAt: '2099-01-01T08:00' }],
+      }));
+    });
+    await act(async () => { await result.current.save(leave); });
+    expect(alert).toHaveBeenCalledTimes(1);
+    await act(async () => { result.current.setDraft(d => ({ ...d, reminders: [] })); });
+    expect(result.current.dirty).toBe(true);
+    await act(async () => { await result.current.save(leave); });
+    expect(tasksApi.update).toHaveBeenCalledTimes(1);
+    expect(tasksApi.replaceReminders).toHaveBeenNthCalledWith(2, task.id, []);
+    expect(leave).toHaveBeenCalledTimes(1);
+  } finally {
+    alert.mockRestore();
+  }
+});
+
 it.each(['cancel', 'unmount', 'switch'] as const)('reports a late save failure only in the same session after %s', async (action) => {
   const { client } = await setup();
   const leave = jest.fn();
