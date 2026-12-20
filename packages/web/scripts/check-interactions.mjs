@@ -407,6 +407,53 @@ async function checkCalendar(page, visit) {
   await page.unroute('**/api/tasks/1');
   await page.unroute('**/api/tasks');
 
+  // An untimed task can become exportable while the opt-out is in flight.
+  // If it fails, even a failed reconciliation must not leave the switch off.
+  for (const rejected of [false, true]) {
+    const row = { ...tasks[1], calendar_export: true };
+    const release = Promise.withResolvers();
+    const writes = [];
+    let failReads = false;
+    await page.route('**/api/tasks', route => route.fulfill(failReads
+      ? { status: 503, json: {} } : { json: [row] }));
+    await page.route('**/api/tasks/1', async route => {
+      const patch = route.request().postDataJSON();
+      writes.push(patch);
+      if ('calendar_export' in patch) {
+        await release.promise;
+        if (rejected) {
+          failReads = true;
+          return route.fulfill({ status: 500, json: {} });
+        }
+      }
+      Object.assign(row, patch);
+      return route.fulfill({ json: row });
+    });
+    await visit('/tasks');
+    await page.getByText(row.title, { exact: true }).first().click();
+    const preference = page.waitForRequest('**/api/tasks/1');
+    const settled = rejected
+      ? page.getByText('Não foi possível atualizar as tarefas. Mostrando a última lista disponível.').waitFor()
+      : page.waitForResponse(res => res.url().endsWith('/api/tasks/1') && res.request().postDataJSON().time === '10:00');
+    try {
+      await toggle.press('Space');
+      await preference;
+      await page.locator('[class*="chipsContainer"]').getByText('Hoje', { exact: true }).first().click();
+      await page.getByRole('button', { name: 'Definir Horário' }).click();
+      await page.locator('[data-time-value="10:00"]').click();
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.deepEqual(writes, [{ calendar_export: false }]);
+    } finally {
+      release.resolve();
+    }
+    await settled;
+    assert.deepEqual(writes, rejected ? [{ calendar_export: false }] : [{ calendar_export: false }, { time: '10:00' }]);
+    assert.equal(await toggle.isChecked(), rejected);
+    assert.equal(row.calendar_export, rejected);
+    await page.unroute('**/api/tasks/1');
+    await page.unroute('**/api/tasks');
+  }
+
   // A recurrence and an undo receipt both copy the persisted preference.
   // Delay the first response *after* applying the enable on the server.
   for (const action of ['complete', 'delete']) {

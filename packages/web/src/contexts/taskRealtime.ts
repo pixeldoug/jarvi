@@ -5,7 +5,7 @@ const taskList = { queryKey: ['tasks'], exact: true };
 
 export const calendarExportKey = (userId?: string) => ['calendar-export', userId];
 
-// A recurrence or an undo receipt copies the server's current preference.
+// Scheduling, recurrence and undo depend on the server's current preference.
 // Wait for the last queued choice per affected task, including paused writes.
 // Do not add an async boundary to ordinary optimistic task actions.
 export function pendingCalendarWrites(client: QueryClient, userId: string | undefined, ids: readonly string[]) {

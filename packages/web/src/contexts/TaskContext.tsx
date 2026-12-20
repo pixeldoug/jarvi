@@ -321,6 +321,36 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
   const updateTask = useCallback(async (taskId: string, taskData: UpdateTaskData, _showLoading?: boolean) => {
     if (!token) return;
 
+    // A title, date or time can make an event exportable on its own. Never
+    // let such a write overtake the pending opt-out, even after closing the
+    // sidebar. The preference mutation itself must not wait on its own key.
+    if (taskData.calendar_export === undefined &&
+        (taskData.title !== undefined || taskData.time !== undefined || taskData.dueDate !== undefined ||
+         taskData.completed !== undefined || taskData.recurrence_type !== undefined)) {
+      const pending = pendingCalendarWrites(queryClient, user?.id, [taskId]);
+      if (pending && !await pending) throw new Error('Calendar preference not confirmed');
+    }
+    if (localStorage.getItem('jarvi_token') !== token) return;
+
+    // Pending switch choices are already visible via useMutationState.
+    // Keep the shared cache confirmed, even if both PUT and refetch fail.
+    if (taskData.calendar_export !== undefined && Object.keys(taskData).length === 1) {
+      try {
+        const saved = await apiClient.put<Task>(`/api/tasks/${taskId}`, taskData);
+        if (localStorage.getItem('jarvi_token') !== token) return;
+        if (saved?.id !== taskId || saved.calendar_export == null ||
+            Boolean(saved.calendar_export) !== taskData.calendar_export) {
+          throw new Error('Calendar preference not confirmed');
+        }
+        applyConfirmedTaskChange<Task>(queryClient, rows =>
+          rows.map(row => row.id === taskId ? { ...row, calendar_export: saved.calendar_export } : row));
+      } catch (error) {
+        if (localStorage.getItem('jarvi_token') === token) void refreshTaskList(queryClient);
+        throw error;
+      }
+      return;
+    }
+
     // Optimistic update — map API payload keys (dueDate) onto Task model keys (due_date).
     // Spreading taskData raw would leave `dueDate` on the cache object while `due_date`
     // stayed stale, so live readers (e.g. chat artifacts) missed the new date.
@@ -356,7 +386,7 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
       throw err;
     }
-  }, [token, queryClient]);
+  }, [token, user?.id, queryClient]);
 
   const deleteTask = useCallback(async (taskId: string, _showLoading?: boolean): Promise<DeletedTask | null> => {
     if (!token) return null;
