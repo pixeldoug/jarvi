@@ -273,6 +273,19 @@ async function checkCalendar(page, visit) {
   assert.equal(await toggle.isChecked(), true);
   await toggle.press('Space');
   assert.equal(await toggle.isChecked(), false);
+  // A failed confirmation must keep the entire draft for inspection.
+  await page.route('**/api/tasks', route => route.fulfill({ status: 500, json: {} }), { times: 1 });
+  await title.press('Enter');
+  const unconfirmed = page.getByText('Não foi possível confirmar a criação. Confira a lista antes de tentar de novo.');
+  await unconfirmed.waitFor();
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 360, height: 740 });
+  assert.equal(await unconfirmed.evaluate(label => label.offsetWidth <= label.parentElement.clientWidth), true);
+  await page.setViewportSize(viewport);
+  assert.equal(await title.inputValue(), 'Tarefa privada');
+  assert.equal(await toggle.isChecked(), false);
+  assert.equal(await toggle.isEnabled(), true);
+  assert.equal(await page.getByText('Tarefa criada com sucesso').count(), 0);
   const created = page.waitForRequest(req => req.url().endsWith('/api/tasks') && req.method() === 'POST');
   const finishCreate = Promise.withResolvers();
   let creations = 0;

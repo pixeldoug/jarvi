@@ -352,8 +352,12 @@ export function ControlBar({
     } finally {
       setCreating(false);
     }
-    // The caller reports failures. Keep the draft and its Calendar choice.
-    if (!createdTask) return;
+    if (!createdTask) {
+      // A lost response can still mean the task was created. Keep the draft
+      // and let the user check the list before deciding whether to retry.
+      toast.error(t('controlBar.toast.taskUnconfirmed'));
+      return;
+    }
 
     toast.success(t('controlBar.toast.taskCreated'), {
       hasButton: true,

@@ -20,6 +20,7 @@
     },
     "toast": {
       "taskCreated": "Tarefa criada com sucesso",
+      "taskUnconfirmed": "Não foi possível confirmar a criação. Confira a lista antes de tentar de novo.",
       "view": "Visualizar",
       "categoryExists": "Categoria já existe",
       "categoryExistsHint": "Escolha um nome diferente",

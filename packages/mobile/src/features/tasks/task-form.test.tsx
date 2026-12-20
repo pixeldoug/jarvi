@@ -1,13 +1,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { googleCalendarApi } from '@/api/endpoints';
+import { useState } from 'react';
+import { categoriesApi, googleCalendarApi } from '@/api/endpoints';
 import { emptyDraft } from './task-draft';
 import { TaskForm } from './task-form';
 
 jest.mock('@/auth/auth-provider', () => ({ useAuth: () => ({ user: { id: 'ana' } }) }));
-jest.mock('@/api/endpoints', () => ({ googleCalendarApi: { status: jest.fn() } }));
+jest.mock('@/api/endpoints', () => ({ categoriesApi: { create: jest.fn() }, googleCalendarApi: { status: jest.fn() } }));
 jest.mock('@/api/client', () => ({ errorMessage: jest.fn() }));
-jest.mock('./use-tasks', () => ({ useCategoryNames: () => [] }));
+jest.mock('./use-tasks', () => ({ queryKeys: { categories: ['categories'] }, useCategoryNames: () => [] }));
 jest.mock('./reminders-editor', () => ({ RemindersEditor: () => null }));
 jest.mock('@/ui/toast', () => ({ useToast: () => jest.fn() }));
 jest.mock('@/ui/date-time-field', () => ({ DateTimeField: () => null }));
@@ -32,10 +33,13 @@ async function showForm(configured: boolean, taskExportActive: boolean | undefin
     jest.mocked(googleCalendarApi.status).mockResolvedValue(status);
   }
   const onChange = jest.fn();
-  const draft = emptyDraft({ dueDate: '2026-12-16', time: '09:00' });
+  function Editor() {
+    const [draft, setDraft] = useState(() => emptyDraft({ dueDate: '2026-12-16', time: '09:00' }));
+    return <TaskForm draft={draft} onChange={(change) => { onChange(change); setDraft(change); }} saving={saving} />;
+  }
   await render(
     <QueryClientProvider client={client}>
-      <TaskForm draft={draft} onChange={onChange} saving={saving} />
+      <Editor />
     </QueryClientProvider>,
   );
   if (errorStatus) {
@@ -82,5 +86,24 @@ it('starts enabled and lets the user opt out with the same label', async () => {
   expect(toggle).toBeChecked();
   expect(screen.queryByText(/Esta preferência vale quando/)).toBeNull();
   await fireEvent(toggle, 'valueChange', false);
-  expect(change).toHaveBeenCalledWith(expect.objectContaining({ calendarExport: false }));
+  expect(change).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText(label)).not.toBeChecked();
+});
+
+it('keeps the latest Calendar choice when a pending category finishes', async () => {
+  let finish!: () => void;
+  jest.mocked(categoriesApi.create).mockImplementationOnce((name) => new Promise((resolve) => {
+    finish = () => resolve({ id: 'one', user_id: 'ana', name, created_at: '', updated_at: '' });
+  }));
+  await showForm(true, true);
+  await fireEvent.press(screen.getByText('Categoria'));
+  const field = screen.getByLabelText('Nome da nova categoria');
+  await fireEvent.changeText(field, 'Trabalho');
+  await fireEvent(field, 'submitEditing');
+  expect(categoriesApi.create).toHaveBeenCalledWith('Trabalho');
+  await fireEvent(screen.getByLabelText(label), 'valueChange', false);
+  expect(screen.getByLabelText(label)).not.toBeChecked();
+  await act(async () => { finish(); });
+  expect(screen.getByText('Trabalho')).toBeOnTheScreen();
+  expect(screen.getByLabelText(label)).not.toBeChecked();
 });

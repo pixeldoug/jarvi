@@ -92,7 +92,7 @@
   font-weight: var(--typography-label-md-font-weight);
   line-height: var(--typography-label-md-line-height);
   color: var(--semantic-content-primary);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 /* View Button (Secondary button style) */

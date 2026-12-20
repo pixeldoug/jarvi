@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
@@ -29,7 +29,7 @@ type Field = TaskFormField;
 
 interface TaskFormProps {
   draft: TaskDraft;
-  onChange: (draft: TaskDraft) => void;
+  onChange: Dispatch<SetStateAction<TaskDraft>>;
   saving?: boolean;
   autoFocusTitle?: boolean;
   /** A property whose choices start open (e.g. the date, when rescheduling). */
@@ -61,7 +61,8 @@ export function TaskForm({ draft, onChange, saving = false, autoFocusTitle = fal
   const [open, setOpen] = useState<Field | null>(initialField ?? null);
   const [newCategory, setNewCategory] = useState('');
 
-  const set = (patch: Partial<TaskDraft>) => onChange(applyDraftPatch(draft, patch));
+  // A pending category request may finish after another field was edited.
+  const set = (patch: Partial<TaskDraft>) => onChange((current) => applyDraftPatch(current, patch));
   const toggle = (field: Field) => setOpen((current) => (current === field ? null : field));
   const iconColor = colors.contentSecondary;
   const today = useToday();
@@ -223,7 +224,7 @@ export function TaskForm({ draft, onChange, saving = false, autoFocusTitle = fal
                   accessibilityRole="radio"
                   accessibilityState={{ selected }}
                   onPress={() => {
-                    if (!selected) onChange(withRecurrence(draft, type));
+                    if (!selected) onChange((current) => withRecurrence(current, type));
                     setOpen(null);
                   }}
                   style={styles.option}

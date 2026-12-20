@@ -20,6 +20,7 @@
     },
     "toast": {
       "taskCreated": "Task created",
+      "taskUnconfirmed": "We couldn’t confirm the task was created. Check your list before trying again.",
       "view": "View",
       "categoryExists": "That category already exists",
       "categoryExistsHint": "Try a different name",
