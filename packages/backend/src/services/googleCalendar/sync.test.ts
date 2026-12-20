@@ -3892,6 +3892,26 @@ describe('Google Calendar sync', () => {
       return { db, run, id: exportEventId('resume') };
     }
 
+    it('keeps the reservation if Google forgets the cancelled event between GET and reactivation PATCH', async () => {
+      const { run, id } = await prepareReactivation();
+      const [original] = await listLinks(USER);
+      const patch = calendar.patchEvent.bind(calendar);
+      calendar.patchEvent = async (eventId, changes) => {
+        assert.equal(eventId, id);
+        assert.equal(changes.status, 'confirmed');
+        calendar.deleted.delete(id);
+        return 'gone';
+      };
+      assert.equal((await run()).exportFailures, 1);
+      assert.equal((await listLinks(USER))[0].export_state, 'removed');
+      calendar.patchEvent = patch;
+      calendar.calls = [];
+      assert.equal((await run()).exported, 1);
+      assert.deepEqual(calendar.calls, [`get:${id}`, `insert:${id}`]);
+      assert.equal((await listLinks(USER))[0].id, original.id);
+      assert.deepEqual([...calendar.events.keys()], [id]);
+    });
+
     it('recovers a Jarvi removal after a 503 on the first reactivation request', async () => {
       const { run, id } = await prepareReactivation();
       calendar.failWith = Object.assign(new Error('unavailable'), { code: 503 });

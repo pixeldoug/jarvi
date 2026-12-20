@@ -49,7 +49,12 @@ export function useCreateTask() {
 
 type Session = { session: number | null };
 type TaskAction = Session & { task: Task };
-type TaskEdit = Session & { id: string; input: UpdateTaskInput; reminders?: ConfiguredReminder[] };
+type TaskEdit = Session & {
+  id: string;
+  input: UpdateTaskInput;
+  reminders?: ConfiguredReminder[];
+  onTaskSaved?: () => void;
+};
 
 function isCurrent({ session }: Session) {
   return session !== null && session === getSessionVersion();
@@ -78,6 +83,8 @@ export function useUpdateTask(taskId: string) {
         const saved = await tasksApi.update(id, input);
         if (!isCurrent(edit)) throw new Error(i18n.t('tasks:detail.saveFailed'));
         setTasks(queryClient, (tasks) => tasks.map((task) => (task.id === saved.id ? saved : task)));
+        // The task PUT is already committed even if replacing reminders fails.
+        edit.onTaskSaved?.();
       }
       if (reminders) {
         const saved = await tasksApi.replaceReminders(id, reminders.map(reminderToApi));
@@ -100,10 +107,10 @@ export function useUpdateTask(taskId: string) {
     },
   });
   return {
-    mutateAsync(input: UpdateTaskInput, reminders?: ConfiguredReminder[]) {
+    mutateAsync(input: UpdateTaskInput, reminders?: ConfiguredReminder[], onTaskSaved?: () => void) {
       const key = saveKey(session, taskId);
       const previous = pendingSaves.get(key);
-      const write = () => save.mutateAsync({ id: taskId, input, reminders, session });
+      const write = () => save.mutateAsync({ id: taskId, input, reminders, session, onTaskSaved });
       const pending = previous ? previous.then(write, write) : write();
       pendingSaves.set(key, pending);
       return pending.finally(() => {

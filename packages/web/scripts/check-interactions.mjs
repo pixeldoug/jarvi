@@ -274,12 +274,26 @@ async function checkCalendar(page, visit) {
   await toggle.press('Space');
   assert.equal(await toggle.isChecked(), false);
   const created = page.waitForRequest(req => req.url().endsWith('/api/tasks') && req.method() === 'POST');
-  await page.route('**/api/tasks', route => route.fulfill({ json: route.request().method() === 'POST'
-    ? { ...task, id: 'created', calendar_export: false } : tasks }));
-  await title.press('Enter');
-  const payload = (await created).postDataJSON();
-  assert.equal(payload.calendar_export, false);
-  assert.equal(payload.time, '10:00');
+  const finishCreate = Promise.withResolvers();
+  let creations = 0;
+  await page.route('**/api/tasks', async route => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: tasks });
+    creations++;
+    await finishCreate.promise;
+    return route.fulfill({ json: { ...task, id: 'created', calendar_export: false } });
+  });
+  try {
+    await title.press('Enter');
+    const payload = (await created).postDataJSON();
+    assert.equal(payload.calendar_export, false);
+    assert.equal(payload.time, '10:00');
+    assert.equal(await toggle.isEnabled(), false);
+    await title.press('Enter');
+  } finally {
+    finishCreate.resolve();
+  }
+  await toggle.waitFor({ state: 'detached' });
+  assert.equal(creations, 1);
   await page.clock.setFixedTime(new Date(today));
   await visit('/tasks');
   await page.getByText(tasks[1].title, { exact: true }).first().click();

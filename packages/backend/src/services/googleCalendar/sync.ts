@@ -697,6 +697,9 @@ async function exportTasks(
             patched = restoring
               ? await api.patchEvent(eventId, { ...body, status: 'confirmed' }, event.etag ?? undefined)
               : await api.patchEvent(eventId, body);
+            // A 404/410 means Google forgot Jarvi's cancellation before
+            // the PATCH. Keep the reservation for a same-account INSERT.
+            if (patched === 'gone') mayHaveRestored = false;
           } catch (error) {
             // A refused request did not restore anything. A precondition
             // failure, however, needs a fresh read of the changed event.
@@ -709,7 +712,7 @@ async function exportTasks(
             if (restoring && !mayHaveRestored) await rememberRemoval(linkId);
           }
           if (patched === 'gone') {
-            if (restoring) throw new Error('Calendar event could not be restored');
+            if (restoring) throw new Error('Calendar event disappeared before confirmation');
             await writeExportLink(connection, 'commit', () => tombstoneLink(userId, linkId));
             return;
           }

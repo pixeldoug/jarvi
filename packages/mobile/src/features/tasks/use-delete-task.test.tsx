@@ -5,6 +5,7 @@ import type { PropsWithChildren } from 'react';
 import { getSessionVersion, setSessionToken } from '@/api/client';
 import { tasksApi } from '@/api/endpoints';
 import type { Task } from '@/types/models';
+import { draftFromTask, updateInput } from './task-draft';
 import { queryKeys, useDeleteTask, useTaskReminders, useToggleTask, useUpdateTask } from './use-tasks';
 
 const mockToast = jest.fn();
@@ -20,6 +21,7 @@ const task: Task = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(tasksApi.update).mockReset();
   setSessionToken('test');
 });
 
@@ -171,6 +173,28 @@ it('cannot use an old undo action after switching accounts', async () => {
   expect(mockToast).toHaveBeenCalledTimes(1);
 });
 
+
+it.each([true, false])('can revert Calendar to %s after only the reminder request fails', async (initial) => {
+  const { client } = await setup();
+  const { result } = await renderHook(() => useUpdateTask(task.id), {
+    wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+  let original = draftFromTask({ ...task, calendar_export: initial });
+  const submitted = { ...original, calendarExport: !initial };
+  jest.mocked(tasksApi.update)
+    .mockResolvedValueOnce({ ...task, calendar_export: !initial })
+    .mockResolvedValueOnce({ ...task, calendar_export: initial });
+  jest.mocked(tasksApi.replaceReminders).mockRejectedValueOnce(new Error('reminders')).mockResolvedValueOnce([]);
+  await act(async () => {
+    await expect(result.current.mutateAsync(updateInput(original, submitted), [], () => {
+      original = submitted;
+    })).rejects.toThrow('reminders');
+    await result.current.mutateAsync(updateInput(original, { ...submitted, calendarExport: initial }), []);
+  });
+  expect(tasksApi.update).toHaveBeenNthCalledWith(2, task.id, { calendar_export: initial });
+  expect(tasksApi.replaceReminders).toHaveBeenCalledTimes(2);
+  expect(client.getQueryData(queryKeys.tasks)).toEqual([{ ...task, calendar_export: initial }]);
+});
 
 it.each(['complete', 'delete', 'failed', 'session'] as const)(
   'orders %s after saving the preference even when the editor closes',

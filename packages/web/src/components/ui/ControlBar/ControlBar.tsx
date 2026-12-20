@@ -10,6 +10,7 @@ import type { ClipboardEvent, CSSProperties, DragEvent, ReactNode } from 'react'
 import { CalendarDots, Hash, Fire, Sparkle, PencilSimple, PaperPlaneTilt, CaretDown, Paperclip, FileText, X, UploadSimple, Bell, Repeat } from '@phosphor-icons/react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useTranslation } from 'react-i18next';
+import type { Task } from '../../../contexts/TaskContext';
 import type { RecurrenceType, TaskReminderDraft } from '@jarvi/shared';
 import { useAutoSizeTextarea } from '../../../hooks/useAutoSizeTextarea';
 import { isComposing } from '../../../lib/keyboard';
@@ -52,7 +53,7 @@ export interface TaskCreationData {
 
 export interface ControlBarProps {
   /** Callback when a task is created */
-  onCreateTask?: (task: TaskCreationData) => Promise<any> | void;
+  onCreateTask?: (task: TaskCreationData) => Promise<Task | undefined>;
   /** Callback to open task details sidebar with a task */
   onOpenTaskDetails?: (task: any) => void;
   /** Callback to open AI chat panel */
@@ -137,6 +138,7 @@ export function ControlBar({
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [dueDate, setDueDate] = useState<Date | null>(null);
+  const [creating, setCreating] = useState(false);
   const [calendarExport, setCalendarExport] = useState(true);
   const [dueTime, setDueTime] = useState<string>('');
   const [category, setCategory] = useState<string>('');
@@ -322,7 +324,7 @@ export function ControlBar({
   // ── Task creation handlers ────────────────────────────────────────────────────
 
   const handleSubmitTask = async () => {
-    if (!title.trim()) return;
+    if (creating || !onCreateTask || !title.trim()) return;
 
     let formattedDueDate: string | undefined;
     if (dueDate) {
@@ -343,12 +345,20 @@ export function ControlBar({
       reminders: reminders.length > 0 ? reminders : undefined,
     };
 
-    const createdTask = await onCreateTask?.(taskData);
+    setCreating(true);
+    let createdTask: Task | undefined;
+    try {
+      createdTask = await onCreateTask(taskData);
+    } finally {
+      setCreating(false);
+    }
+    // The caller reports failures. Keep the draft and its Calendar choice.
+    if (!createdTask) return;
 
     toast.success(t('controlBar.toast.taskCreated'), {
       hasButton: true,
       action:
-        createdTask && onOpenTaskDetails
+        onOpenTaskDetails
           ? { label: t('controlBar.toast.view'), onClick: () => onOpenTaskDetails(createdTask) }
           : undefined,
     });
@@ -359,7 +369,7 @@ export function ControlBar({
 
   const handleTaskKeyDown = (e: React.KeyboardEvent) => {
     if (isComposing(e)) return;
-    if (e.key === 'Escape') handleSwitchToPrompt();
+    if (e.key === 'Escape' && !creating) handleSwitchToPrompt();
     if (e.key === 'Enter' && !e.shiftKey && e.target === titleInputRef.current) {
       e.preventDefault();
       if (title.trim()) handleSubmitTask();
@@ -419,7 +429,7 @@ export function ControlBar({
     }
   };
 
-  const isSubmitDisabled = !title.trim();
+  const isSubmitDisabled = creating || !title.trim();
 
   // ── Toggle group ─────────────────────────────────────────────────────────────
 
@@ -434,6 +444,7 @@ export function ControlBar({
           <ControlBarToggleButton
             active={mode === 'prompt'}
             onClick={mode === 'task' ? handleSwitchToPrompt : undefined}
+            disabled={creating}
             aria-label={t('controlBar.aiMode')}
             aria-pressed={mode === 'prompt'}
             icon={<Sparkle weight={mode === 'prompt' ? 'fill' : 'regular'} size={18} />}
@@ -532,7 +543,7 @@ export function ControlBar({
                   rows={1}
                 />
                 {dueDate && dueTime && (
-                  <CalendarExportSwitch checked={calendarExport} onChange={setCalendarExport} />
+                  <CalendarExportSwitch disabled={creating} checked={calendarExport} onChange={setCalendarExport} />
                 )}
               </div>
             </div>

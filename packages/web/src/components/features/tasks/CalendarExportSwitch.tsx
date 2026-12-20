@@ -5,7 +5,8 @@ import { apiClient } from '../../../lib/apiClient';
 import { Switch } from '../../ui/Switch';
 import styles from './CalendarExportSwitch.module.css';
 
-export function CalendarExportSwitch({ checked, onChange }: {
+export function CalendarExportSwitch({ checked, onChange, disabled }: {
+  disabled?: boolean;
   checked: boolean;
   onChange: (next: boolean) => void;
 }) {
@@ -25,7 +26,7 @@ export function CalendarExportSwitch({ checked, onChange }: {
         {t('calendarExport')}
         {(isError || !data.taskExportActive) && <small className={styles.hint}>{t('calendarExportHint')}</small>}
       </span>
-      <Switch checked={checked} onChange={onChange} aria-label={t('calendarExport')} />
+      <Switch disabled={disabled} checked={checked} onChange={onChange} aria-label={t('calendarExport')} />
     </label>
   );
 }

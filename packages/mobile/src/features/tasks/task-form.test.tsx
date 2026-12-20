@@ -21,7 +21,7 @@ jest.mock('@/ui/icons', () => ({
 
 const label = 'Sincronizar com Google Calendar';
 
-async function showForm(configured: boolean, taskExportActive: boolean | undefined, errorStatus?: number) {
+async function showForm(configured: boolean, taskExportActive: boolean | undefined, errorStatus?: number, saving = false) {
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
   const status = { configured, taskExportActive };
   const key = ['calendarTaskPreference', 'ana'];
@@ -35,7 +35,7 @@ async function showForm(configured: boolean, taskExportActive: boolean | undefin
   const draft = emptyDraft({ dueDate: '2026-12-16', time: '09:00' });
   await render(
     <QueryClientProvider client={client}>
-      <TaskForm draft={draft} onChange={onChange} />
+      <TaskForm draft={draft} onChange={onChange} saving={saving} />
     </QueryClientProvider>,
   );
   if (errorStatus) {
@@ -65,6 +65,15 @@ it('explains a saved preference when no account can export', async () => {
   await showForm(true, false);
   expect(screen.getByText(label)).toBeOnTheScreen();
   expect(screen.getByText(/Esta preferência vale quando/)).toBeOnTheScreen();
+});
+
+it('locks the submitted Calendar choice while a save is pending', async () => {
+  const change = await showForm(true, true, undefined, true);
+  const toggle = screen.getByLabelText(label);
+  expect(toggle).toBeChecked();
+  expect(toggle).toBeDisabled();
+  await fireEvent(toggle, 'valueChange', false);
+  expect(change).not.toHaveBeenCalled();
 });
 
 it('starts enabled and lets the user opt out with the same label', async () => {

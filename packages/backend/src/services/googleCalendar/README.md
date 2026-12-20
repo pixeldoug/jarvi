@@ -49,6 +49,8 @@ aguardar a reabertura ou o reagendamento da tarefa sem consultar o Google a
 cada rodada. Quando o Google já esqueceu o evento, a Jarvi registra a
 reinserção pendente (`reinserting`) na mesma conta. Se a tentativa for
 interrompida antes do envio ou recusada, a reserva volta a `removed`.
+O mesmo vale se o Google esquecer o ID entre a consulta e a reativação
+e responder `404` ou `410` ao `PATCH` de confirmação.
 Se a resposta se perder, a Jarvi consulta o ID original antes de tentar de
 novo e respeita um cancelamento feito no Google.
 Se o primeiro envio recebe `409`, o estado `conflict` registra

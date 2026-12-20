@@ -86,7 +86,7 @@ function TaskEditor({ task, reminders, focus }: { task: Task; reminders: Configu
   }, []);
   const { remove } = useDeleteTask();
   const toggle = useToggleWithFeedback();
-  const [original] = useState<TaskDraft>(() => draftFromTask(task, reminders));
+  const [original, setOriginal] = useState<TaskDraft>(() => draftFromTask(task, reminders));
   const [draft, setDraft] = useState<TaskDraft>(original);
   const [saving, setSaving] = useState(false);
 
@@ -102,7 +102,9 @@ function TaskEditor({ task, reminders, focus }: { task: Task; reminders: Configu
     }
     setSaving(true);
     try {
-      await update.mutateAsync(input, reminderChange ? draft.reminders : undefined);
+      await update.mutateAsync(input, reminderChange ? draft.reminders : undefined, () => {
+        if (open.current) setOriginal((previous) => ({ ...draft, reminders: previous.reminders }));
+      });
       if (open.current && session === getSessionVersion()) leave();
     } catch (error) {
       if (open.current && session === getSessionVersion()) Alert.alert(t('tasks:detail.saveFailed'), errorMessage(error));
@@ -143,6 +145,7 @@ function TaskEditor({ task, reminders, focus }: { task: Task; reminders: Configu
       >
         <TaskForm
           draft={draft}
+          saving={saving}
           onChange={setDraft}
           autoFocusTitle={focus === 'title'}
           initialField={focus === 'date' ? 'date' : undefined}

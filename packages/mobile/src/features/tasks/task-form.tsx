@@ -30,6 +30,7 @@ type Field = TaskFormField;
 interface TaskFormProps {
   draft: TaskDraft;
   onChange: (draft: TaskDraft) => void;
+  saving?: boolean;
   autoFocusTitle?: boolean;
   /** A property whose choices start open (e.g. the date, when rescheduling). */
   initialField?: TaskFormField;
@@ -41,7 +42,7 @@ interface TaskFormProps {
  * Title, notes and every task property. Choices expand inline under their
  * row, so the editor never stacks a second sheet over itself.
  */
-export function TaskForm({ draft, onChange, autoFocusTitle = false, initialField, leading }: TaskFormProps) {
+export function TaskForm({ draft, onChange, saving = false, autoFocusTitle = false, initialField, leading }: TaskFormProps) {
   const { colors } = useTheme();
   const { t } = useTranslation(['tasks', 'common']);
   const { locale, formatTime } = useFormat();
@@ -191,7 +192,8 @@ export function TaskForm({ draft, onChange, autoFocusTitle = false, initialField
               label={t('tasks:form.calendarExport')}
               icon={<CalendarBlankIcon size={18} color={iconColor} />}
               switchValue={draft.calendarExport}
-              onSwitchChange={(calendarExport) => set({ calendarExport })}
+              disabled={saving}
+              onSwitchChange={saving ? undefined : (calendarExport) => set({ calendarExport })}
             />
             {calendar.isError || !calendar.data.taskExportActive ? (
               <Expanded>
