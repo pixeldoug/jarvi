@@ -1,19 +1,18 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, StyleSheet, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { errorMessage, getSessionVersion } from '@/api/client';
-import { draftFromTask, remindersChanged, updateInput, type TaskDraft } from '@/features/tasks/task-draft';
+import { errorMessage } from '@/api/client';
+import { useTaskEditor } from '@/features/tasks/use-task-editor';
 import { TaskForm } from '@/features/tasks/task-form';
 import { displayTitle } from '@/features/tasks/task-row';
 import {
   useDeleteTask,
   useTaskReminders,
   useTasks,
-  useUpdateTask,
 } from '@/features/tasks/use-tasks';
 import { useConfirmDiscard } from '@/features/tasks/use-confirm-discard';
 import { useToggleWithFeedback } from '@/features/tasks/use-toggle-with-feedback';
@@ -67,7 +66,7 @@ export default function TaskDetailScreen() {
     );
   }
 
-  return <TaskEditor task={task} reminders={reminders.data} focus={focus} />;
+  return <TaskEditor key={task.id} task={task} reminders={reminders.data} focus={focus} />;
 }
 
 /**
@@ -77,41 +76,10 @@ export default function TaskDetailScreen() {
 function TaskEditor({ task, reminders, focus }: { task: Task; reminders: ConfiguredReminder[]; focus: Focus }) {
   const { colors } = useTheme();
   const { t } = useTranslation(['tasks', 'common']);
-  const update = useUpdateTask(task.id);
-  const session = getSessionVersion();
-  const open = useRef(true);
-  useEffect(() => {
-    open.current = true;
-    return () => { open.current = false; };
-  }, []);
   const { remove } = useDeleteTask();
   const toggle = useToggleWithFeedback();
-  const [original, setOriginal] = useState<TaskDraft>(() => draftFromTask(task, reminders));
-  const [draft, setDraft] = useState<TaskDraft>(original);
-  const [saving, setSaving] = useState(false);
-
-  const input = updateInput(original, draft);
-  const reminderChange = remindersChanged(original.reminders, draft.reminders);
-  const dirty = Object.keys(input).length > 0 || reminderChange;
+  const { draft, setDraft, dirty, saving, save, dismiss } = useTaskEditor(task, reminders);
   const leave = useConfirmDiscard(dirty && !saving);
-
-  const save = async () => {
-    if (!draft.title.trim()) {
-      Alert.alert(t('tasks:detail.titleRequired'));
-      return;
-    }
-    setSaving(true);
-    try {
-      await update.mutateAsync(input, reminderChange ? draft.reminders : undefined, () => {
-        if (open.current) setOriginal((previous) => ({ ...draft, reminders: previous.reminders }));
-      });
-      if (open.current && session === getSessionVersion()) leave();
-    } catch (error) {
-      if (open.current && session === getSessionVersion()) Alert.alert(t('tasks:detail.saveFailed'), errorMessage(error));
-    } finally {
-      setSaving(false);
-    }
-  };
 
   const confirmDelete = () =>
     Alert.alert(t('tasks:detail.deleteConfirmTitle'), displayTitle(task.title), [
@@ -121,7 +89,7 @@ function TaskEditor({ task, reminders, focus }: { task: Task; reminders: Configu
         style: 'destructive',
         onPress: () => {
           // Failures are reported by the mutation itself: this screen is gone by then.
-          open.current = false;
+          dismiss();
           remove.mutate(task);
           leave();
         },
@@ -132,8 +100,11 @@ function TaskEditor({ task, reminders, focus }: { task: Task; reminders: Configu
     <SafeAreaView edges={['bottom']} style={[styles.root, { backgroundColor: colors.surfaceGrouped }]}>
       <ModalHeader
         title={t('tasks:detail.title')}
-        onCancel={() => router.back()}
-        onConfirm={() => void save()}
+        onCancel={() => {
+          if (saving) dismiss();
+          router.back();
+        }}
+        onConfirm={() => void save(leave)}
         confirmDisabled={!dirty}
         busy={saving}
       />

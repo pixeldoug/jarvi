@@ -20,6 +20,8 @@
     },
     "toast": {
       "taskCreated": "Task created",
+      "taskRejected": "We couldn’t create the task.",
+      "taskListUnconfirmed": "Task creation unconfirmed. Refresh your list before trying again.",
       "taskUnconfirmed": "We couldn’t confirm the task was created. Check your list before trying again.",
       "view": "View",
       "categoryExists": "That category already exists",

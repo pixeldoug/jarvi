@@ -20,6 +20,8 @@
     },
     "toast": {
       "taskCreated": "Tarefa criada com sucesso",
+      "taskRejected": "Não foi possível criar a tarefa.",
+      "taskListUnconfirmed": "Criação sem confirmação. Atualize a lista antes de tentar de novo.",
       "taskUnconfirmed": "Não foi possível confirmar a criação. Confira a lista antes de tentar de novo.",
       "view": "Visualizar",
       "categoryExists": "Categoria já existe",

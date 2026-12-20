@@ -8,7 +8,7 @@ import {
 import { usePostHog } from 'posthog-js/react';
 import { shouldEmitProductAnalytics } from '../lib/productAnalytics';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { apiClient } from '../lib/apiClient';
+import { ApiError, apiClient } from '../lib/apiClient';
 import { io } from 'socket.io-client';
 import { toast } from '../components/ui/Sonner';
 import { i18n, useFormat } from '../i18n';
@@ -280,23 +280,42 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
   // ── Mutations ─────────────────────────────────────────────────────────────
 
   const createMutation = useMutation({
-    mutationFn: (taskData: CreateTaskData) =>
-      apiClient.post<Task>('/api/tasks', {
+    mutationFn: async ({ taskData, current }: { taskData: CreateTaskData; current: () => boolean }) => {
+      if (!current()) throw new Error('Session changed');
+      const created = await apiClient.post<Task>('/api/tasks', {
         ...taskData,
-        dueDate: taskData.dueDate,
         important: taskData.important || false,
-        reminders: taskData.reminders,
-      }),
-    onSuccess: (newTask) => {
+      });
+      if (!current() || !created?.id) throw new Error('Task creation not confirmed');
+      return created;
+    },
+    onSuccess: (newTask, { current }) => {
+      if (!current()) return;
       applyConfirmedTaskChange<Task>(queryClient, (old) =>
         sortTasks(insertTaskIfMissing(old, newTask)),
       );
+    },
+    onError: async (error, { current }) => {
+      if (!current()) return;
+      if (error instanceof ApiError && [400, 401, 403].includes(error.status)) {
+        // Plan refusals are explained by the upgrade dialog.
+        toast.error(i18n.t('ui:controlBar.toast.taskRejected'));
+        return;
+      }
+      // The server may already have inserted the task. Keep the form busy
+      // until a fresh GET finishes, including when a pre-POST GET was running.
+      await refreshTaskList(queryClient, current);
+      if (!current()) return;
+      const list = queryClient.getQueryState(['tasks']);
+      const fresh = list?.status === 'success' && list.fetchStatus === 'idle' && !list.isInvalidated;
+      toast.error(i18n.t(fresh ? 'ui:controlBar.toast.taskUnconfirmed' : 'ui:controlBar.toast.taskListUnconfirmed'));
     },
   });
 
   const createTask = useCallback(async (taskData: CreateTaskData, _showLoading?: boolean): Promise<Task> => {
     if (!token) throw new Error('No authentication token');
-    return createMutation.mutateAsync(taskData);
+    const current = () => localStorage.getItem('jarvi_token') === token;
+    return createMutation.mutateAsync({ taskData, current });
   }, [token, createMutation]);
 
   const updateTask = useCallback(async (taskId: string, taskData: UpdateTaskData, _showLoading?: boolean) => {

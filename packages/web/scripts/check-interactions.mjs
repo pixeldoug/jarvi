@@ -273,9 +273,31 @@ async function checkCalendar(page, visit) {
   assert.equal(await toggle.isChecked(), true);
   await toggle.press('Space');
   assert.equal(await toggle.isChecked(), false);
-  // A failed confirmation must keep the entire draft for inspection.
-  await page.route('**/api/tasks', route => route.fulfill({ status: 500, json: {} }), { times: 1 });
-  await title.press('Enter');
+  // The POST persisted before its response failed. Wait for a new list
+  // before allowing another submission of the preserved draft.
+  const reread = Promise.withResolvers();
+  let submissions = 0;
+  const uncertainCreate = async route => {
+    if (route.request().method() === 'POST') {
+      submissions++;
+      return route.fulfill({ status: 500, json: {} });
+    }
+    await reread.promise;
+    return route.fulfill({ json: [{ ...task, id: 'post-lost', title: 'Tarefa privada', calendar_export: false }, ...tasks] });
+  };
+  await page.route('**/api/tasks', uncertainCreate);
+  const reloading = page.waitForRequest(req => req.url().endsWith('/api/tasks') && req.method() === 'GET');
+  try {
+    await title.press('Enter');
+    await reloading;
+    assert.equal(await toggle.isEnabled(), false);
+    await title.press('Enter');
+  } finally {
+    reread.resolve();
+  }
+  await page.getByText('Tarefa privada', { exact: true }).first().waitFor();
+  assert.equal(submissions, 1);
+  await page.unroute('**/api/tasks', uncertainCreate);
   const unconfirmed = page.getByText('Não foi possível confirmar a criação. Confira a lista antes de tentar de novo.');
   await unconfirmed.waitFor();
   const viewport = page.viewportSize();
@@ -286,6 +308,17 @@ async function checkCalendar(page, visit) {
   assert.equal(await toggle.isChecked(), false);
   assert.equal(await toggle.isEnabled(), true);
   assert.equal(await page.getByText('Tarefa criada com sucesso').count(), 0);
+  // If even the reread fails, the user must know the list may be stale.
+  await title.fill('Outra tarefa privada');
+  const offline = route => route.fulfill({ status: 503, json: {} });
+  await page.route('**/api/tasks', offline);
+  await title.press('Enter');
+  await page.getByText('Criação sem confirmação. Atualize a lista antes de tentar de novo.').waitFor();
+  await page.unroute('**/api/tasks', offline);
+  assert.equal(await toggle.isEnabled(), true);
+  assert.equal(await toggle.isChecked(), false);
+  assert.equal(await title.inputValue(), 'Outra tarefa privada');
+
   const created = page.waitForRequest(req => req.url().endsWith('/api/tasks') && req.method() === 'POST');
   const finishCreate = Promise.withResolvers();
   let creations = 0;

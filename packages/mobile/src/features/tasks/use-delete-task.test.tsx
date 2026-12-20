@@ -1,10 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import type { PropsWithChildren } from 'react';
+import { Alert } from 'react-native';
 
 import { getSessionVersion, setSessionToken } from '@/api/client';
 import { tasksApi } from '@/api/endpoints';
 import type { Task } from '@/types/models';
+import { useTaskEditor } from './use-task-editor';
 import { draftFromTask, updateInput } from './task-draft';
 import { queryKeys, useDeleteTask, useTaskReminders, useToggleTask, useUpdateTask } from './use-tasks';
 
@@ -194,6 +196,58 @@ it.each([true, false])('can revert Calendar to %s after only the reminder reques
   expect(tasksApi.update).toHaveBeenNthCalledWith(2, task.id, { calendar_export: initial });
   expect(tasksApi.replaceReminders).toHaveBeenCalledTimes(2);
   expect(client.getQueryData(queryKeys.tasks)).toEqual([{ ...task, calendar_export: initial }]);
+});
+
+it.each([false, true])('sends an explicit choice after losing the PUT response (initial %s)', async (initial) => {
+  const { client } = await setup();
+  const leave = jest.fn();
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  let remote = { ...task, calendar_export: initial };
+  jest.mocked(tasksApi.update).mockImplementation(async (_id, input) => {
+    remote = { ...remote, calendar_export: input.calendar_export ?? remote.calendar_export };
+    if (remote.calendar_export !== initial) throw new Error('lost response');
+    return remote;
+  });
+  try {
+    const { result, rerender } = await renderHook(() => useTaskEditor(remote, []), {
+      wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+    });
+    await act(async () => { result.current.setDraft(draft => ({ ...draft, calendarExport: !initial })); });
+    await act(async () => { await result.current.save(leave); });
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(leave).not.toHaveBeenCalled();
+    expect(remote.calendar_export).toBe(!initial);
+    await rerender(undefined);
+    await act(async () => { result.current.setDraft(draft => ({ ...draft, calendarExport: initial })); });
+    expect(result.current.dirty).toBe(true);
+    await act(async () => { await result.current.save(leave); });
+    expect(tasksApi.update).toHaveBeenNthCalledWith(2, task.id, { calendar_export: initial });
+    expect(remote.calendar_export).toBe(initial);
+    expect(leave).toHaveBeenCalledTimes(1);
+  } finally {
+    alert.mockRestore();
+  }
+});
+
+it.each(['cancel', 'unmount', 'switch'] as const)('reports a late save failure only in the same session after %s', async (action) => {
+  const { client } = await setup();
+  const leave = jest.fn();
+  const { result, unmount } = await renderHook(() => useTaskEditor(task, []), {
+    wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+  let rejectSave!: (error: Error) => void;
+  jest.mocked(tasksApi.update).mockReturnValueOnce(new Promise((_resolve, reject) => { rejectSave = reject; }));
+  await act(async () => { result.current.setDraft(draft => ({ ...draft, calendarExport: false })); });
+  let pending!: Promise<void>;
+  await act(async () => { pending = result.current.save(leave); });
+  await waitFor(() => expect(tasksApi.update).toHaveBeenCalledTimes(1));
+  if (action === 'cancel') result.current.dismiss();
+  else await unmount();
+  if (action === 'switch') switchAccount(client);
+  await act(async () => { rejectSave(new Error('offline')); await pending; });
+  expect(leave).not.toHaveBeenCalled();
+  if (action === 'switch') expect(mockToast).not.toHaveBeenCalled();
+  else expect(mockToast).toHaveBeenCalledWith({ message: 'offline' });
 });
 
 it.each(['complete', 'delete', 'failed', 'session'] as const)(

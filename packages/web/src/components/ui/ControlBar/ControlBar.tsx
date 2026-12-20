@@ -352,12 +352,8 @@ export function ControlBar({
     } finally {
       setCreating(false);
     }
-    if (!createdTask) {
-      // A lost response can still mean the task was created. Keep the draft
-      // and let the user check the list before deciding whether to retry.
-      toast.error(t('controlBar.toast.taskUnconfirmed'));
-      return;
-    }
+    // TaskContext reconciles uncertain writes and reports the outcome.
+    if (!createdTask) return;
 
     toast.success(t('controlBar.toast.taskCreated'), {
       hasButton: true,
