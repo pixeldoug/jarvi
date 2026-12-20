@@ -514,6 +514,14 @@ async function exportTasks(
     updateLink(userId, linkId, { fingerprint: '[]', eventDate: null }));
   const lookupExport = async (link: CalendarLink) => {
     const event = await api.getEvent(link.event_id);
+    // Google may forget the ID before the next pass. A manual cancellation
+    // is final even if the task or quota changed during the lookup.
+    if (event?.status === 'cancelled' && !canRestoreCancellation(link, event)) {
+      await writeExportLink(connection, 'commit', async () => {
+        if (await currentLink(link)) await tombstoneLink(userId, link.id);
+      });
+      return null;
+    }
     if (!event || event.status === 'cancelled' || link.fingerprint !== null ||
         event.extendedProperties?.private?.[JARVI_TASK_PROPERTY] !== link.task_id) {
       return { event, link };
@@ -606,7 +614,9 @@ async function exportTasks(
         // when Google has actually forgotten it.
         const reactivating = link?.export_state === 'removed' || link?.export_state === 'deleting' ||
           link?.export_state === 'reinserting';
-        const previous = reactivating ? (await lookupExport(link)).event : null;
+        const observed = reactivating ? await lookupExport(link) : undefined;
+        if (observed === null) return;
+        const previous = observed?.event;
         const reinserting = reactivating && !previous;
         if (reinserting && link.export_state !== 'reinserting') {
           // Persist the original ownership across a crash or lost response.
@@ -622,7 +632,8 @@ async function exportTasks(
           // after that wait, immediately before disclosing anything to Google.
           if (!await stillEligible(task.id, fingerprint)) return;
           // A conflict or attempted confirmation already has a remote id.
-          if (previous || link?.export_state === 'conflict' || link?.export_state === 'restoring') {
+          if (previous || link?.export_state === 'conflict' || link?.export_state === 'verifying' ||
+              link?.export_state === 'restoring') {
             outcome = 'exists';
           } else {
             mayHaveInserted = true;
@@ -639,11 +650,13 @@ async function exportTasks(
           }
         }
         if (outcome === 'exists') {
-          if (!link) {
-            // A first-attempt conflict predates this reservation (e.g. the
-            // task regained its time). Keep that fact if the lookup fails.
-            await writeExportLink(connection, 'commit', () =>
-              updateLink(userId, linkId, { fingerprint: null, eventDate: null, exportState: 'conflict' }));
+          if (!link || link.export_state === null) {
+            // A first-attempt conflict predates this reservation. A conflict
+            // on retry may be our lost INSERT. Keep probing that ID without
+            // permission to revive it, even if the next GET is interrupted.
+            await writeExportLink(connection, 'commit', () => updateLink(userId, linkId, {
+              fingerprint: null, eventDate: null, exportState: link ? 'verifying' : 'conflict',
+            }));
           }
           await checkRequest();
           const event = previous ?? await api.getEvent(eventId);
@@ -715,7 +728,9 @@ async function exportTasks(
       // A task can be completed or expire between an ambiguous response
       // and the retry. Reconcile an existing event without creating one.
       if (link.fingerprint === null) {
-        const { event } = await lookupExport(link);
+        const observed = await lookupExport(link);
+        if (!observed) return;
+        const { event } = observed;
         if (!event || event.status === 'cancelled') {
           return reconcileCancellation(link, event);
         }
@@ -752,9 +767,11 @@ async function exportTasks(
       if (link.fingerprint === null || await calendarDb.one(
         'SELECT 1 FROM task_undo_receipts WHERE user_id = $1 AND task_id = $2', [userId, link.task_id],
       )) {
-        const { event, link: observed } = await lookupExport(link);
+        const observed = await lookupExport(link);
+        if (!observed) return;
+        const { event } = observed;
         await checkRequest();
-        if (!await currentLink(observed) || await stillEligible(link.task_id)) return;
+        if (!await currentLink(observed.link) || await stillEligible(link.task_id)) return;
         if (!event || event.status === 'cancelled') {
           return reconcileCancellation(link, event);
         }

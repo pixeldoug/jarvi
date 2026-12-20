@@ -47,47 +47,102 @@ export function useCreateTask() {
   });
 }
 
-export function useUpdateTask() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, input }: { id: string; input: UpdateTaskInput }) => tasksApi.update(id, input),
-    onMutate: async ({ id, input }) => {
-      await queryClient.cancelQueries(taskList);
-      setTasks(queryClient, (tasks) => tasks.map((task) => (task.id === id ? applyUpdate(task, input) : task)));
-    },
-    onSuccess: (saved) => setTasks(queryClient, (tasks) => tasks.map((task) => (task.id === saved.id ? saved : task))),
-    onSettled: () => queryClient.invalidateQueries(taskList),
-  });
+type Session = { session: number | null };
+type TaskAction = Session & { task: Task };
+type TaskEdit = Session & { id: string; input: UpdateTaskInput; reminders?: ConfiguredReminder[] };
+
+function isCurrent({ session }: Session) {
+  return session !== null && session === getSessionVersion();
 }
 
-/**
- * Completing a recurring task makes the backend spawn the next occurrence,
- * which is returned so the screen can announce it.
- */
+// A receipt and a recurring occurrence copy the last saved task. Keep the
+// whole save (including reminders) alive when the editor is dismissed.
+const pendingSaves = new Map<string, Promise<void>>();
+const saveKey = (session: number | null, id: string) => `${session}:${id}`;
+
+async function beforeTaskAction(queryClient: QueryClient, action: TaskAction) {
+  const key = saveKey(action.session, action.task.id);
+  while (pendingSaves.has(key)) await pendingSaves.get(key);
+  if (!isCurrent(action)) return;
+  await queryClient.cancelQueries(taskList);
+}
+
+export function useUpdateTask(taskId: string) {
+  const queryClient = useQueryClient();
+  const session = getSessionVersion();
+  const save = useMutation({
+    mutationFn: async (edit: TaskEdit) => {
+      const { id, input, reminders } = edit;
+      if (!isCurrent(edit)) throw new Error(i18n.t('tasks:detail.saveFailed'));
+      if (Object.keys(input).length) {
+        const saved = await tasksApi.update(id, input);
+        if (!isCurrent(edit)) throw new Error(i18n.t('tasks:detail.saveFailed'));
+        setTasks(queryClient, (tasks) => tasks.map((task) => (task.id === saved.id ? saved : task)));
+      }
+      if (reminders) {
+        const saved = await tasksApi.replaceReminders(id, reminders.map(reminderToApi));
+        if (isCurrent(edit)) queryClient.setQueryData(queryKeys.reminders(id), saved.map(reminderFromApi));
+      }
+    },
+    onMutate: async (edit) => {
+      if (!isCurrent(edit)) return;
+      const { id, input, reminders } = edit;
+      await queryClient.cancelQueries(taskList);
+      if (!isCurrent(edit)) return;
+      setTasks(queryClient, (tasks) => tasks.map((task) => (task.id === id ? applyUpdate(task, input) : task)));
+      if (reminders) queryClient.setQueryData(queryKeys.reminders(id), reminders);
+    },
+    onError: (_error, edit) => {
+      if (edit.reminders && isCurrent(edit)) return queryClient.invalidateQueries({ queryKey: queryKeys.reminders(edit.id) });
+    },
+    onSettled: (_result, _error, edit) => {
+      if (isCurrent(edit)) return queryClient.invalidateQueries(taskList);
+    },
+  });
+  return {
+    mutateAsync(input: UpdateTaskInput, reminders?: ConfiguredReminder[]) {
+      const key = saveKey(session, taskId);
+      const previous = pendingSaves.get(key);
+      const write = () => save.mutateAsync({ id: taskId, input, reminders, session });
+      const pending = previous ? previous.then(write, write) : write();
+      pendingSaves.set(key, pending);
+      return pending.finally(() => {
+        if (pendingSaves.get(key) === pending) pendingSaves.delete(key);
+      });
+    },
+  };
+}
+
+/** Completing a recurring task makes the backend spawn the next occurrence. */
 export function useToggleTask() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (task: Task) => tasksApi.toggle(task.id),
-    onMutate: async (task) => {
-      await queryClient.cancelQueries(taskList);
+    mutationFn: (action: TaskAction) => {
+      if (!isCurrent(action)) throw new Error(i18n.t('tasks:toast.updateFailed'));
+      return tasksApi.toggle(action.task.id);
+    },
+    onMutate: async (action) => {
+      await beforeTaskAction(queryClient, action);
+      if (!isCurrent(action)) return;
+      const { task } = action;
       setTasks(queryClient, (tasks) => tasks.map((t) => (t.id === task.id ? { ...t, completed: !task.completed } : t)));
     },
-    onSuccess: ({ next_occurrence: next, ...saved }) =>
+    onSuccess: ({ next_occurrence: next, ...saved }, action) => {
+      if (!isCurrent(action)) return;
       setTasks(queryClient, (tasks) => {
         const updated = tasks.map((t) => (t.id === saved.id ? saved : t));
         return next && !updated.some((t) => t.id === next.id) ? [...updated, next] : updated;
-      }),
-    onError: (_error, task) =>
-      setTasks(queryClient, (tasks) => tasks.map((t) => (t.id === task.id ? { ...t, completed: task.completed } : t))),
-    // Also picks up a recurrence the server extended without returning it.
-    onSettled: () => queryClient.invalidateQueries(taskList),
+      });
+    },
+    onError: (_error, action) => {
+      if (!isCurrent(action)) return;
+      const { task } = action;
+      setTasks(queryClient, (tasks) => tasks.map((t) => (t.id === task.id ? { ...t, completed: task.completed } : t)));
+    },
+    onSettled: (_result, _error, action) => {
+      if (isCurrent(action)) return queryClient.invalidateQueries(taskList);
+    },
   });
-}
-
-type TaskDeletion = { task: Task; session: number | null };
-
-function isCurrent({ session }: TaskDeletion) {
-  return session !== null && session === getSessionVersion();
 }
 
 // The task screen can close before DELETE finishes. Offer undo only once
@@ -98,11 +153,11 @@ export function useDeleteTask() {
   // Mutation options can be replaced on re-render. Carry the originating
   // session with the operation through both requests and their callbacks.
   const session = getSessionVersion();
-  const refresh = (_data: unknown, _error: unknown, deletion: TaskDeletion) => {
+  const refresh = (_data: unknown, _error: unknown, deletion: TaskAction) => {
     if (isCurrent(deletion)) return queryClient.invalidateQueries(taskList);
   };
   const restore = useMutation({
-    mutationFn: (deletion: TaskDeletion & { receipt?: string }) => {
+    mutationFn: (deletion: TaskAction & { receipt?: string }) => {
       if (!isCurrent(deletion)) throw new Error(i18n.t('tasks:toast.undoFailed'));
       const { task, receipt } = deletion;
       if (receipt) return tasksApi.restore(task.id, receipt);
@@ -130,13 +185,12 @@ export function useDeleteTask() {
     onSettled: refresh,
   });
   const remove = useMutation({
-    mutationFn: (deletion: TaskDeletion) => {
+    mutationFn: (deletion: TaskAction) => {
       if (!isCurrent(deletion)) throw new Error(i18n.t('tasks:toast.deleteFailed'));
       return tasksApi.remove(deletion.task.id);
     },
     onMutate: async (deletion) => {
-      if (!isCurrent(deletion)) return;
-      await queryClient.cancelQueries(taskList);
+      await beforeTaskAction(queryClient, deletion);
       if (isCurrent(deletion)) setTasks(queryClient, (tasks) => tasks.filter((t) => t.id !== deletion.task.id));
     },
     onSuccess: (deleted, deletion) => {
@@ -170,17 +224,6 @@ export function useTaskReminders(taskId: string | undefined) {
     queryKey: queryKeys.reminders(taskId ?? ''),
     queryFn: async () => (await tasksApi.reminders(taskId!)).map(reminderFromApi),
     enabled: !!taskId,
-  });
-}
-
-export function useReplaceReminders(taskId: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (reminders: ConfiguredReminder[]) =>
-      (await tasksApi.replaceReminders(taskId, reminders.map(reminderToApi))).map(reminderFromApi),
-    onMutate: (reminders) => queryClient.setQueryData(queryKeys.reminders(taskId), reminders),
-    onSuccess: (saved) => queryClient.setQueryData(queryKeys.reminders(taskId), saved),
-    onError: () => queryClient.invalidateQueries({ queryKey: queryKeys.reminders(taskId) }),
   });
 }
 

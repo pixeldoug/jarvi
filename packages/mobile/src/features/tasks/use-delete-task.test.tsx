@@ -2,15 +2,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import type { PropsWithChildren } from 'react';
 
-import { setSessionToken } from '@/api/client';
+import { getSessionVersion, setSessionToken } from '@/api/client';
 import { tasksApi } from '@/api/endpoints';
 import type { Task } from '@/types/models';
-import { queryKeys, useDeleteTask, useTaskReminders } from './use-tasks';
+import { queryKeys, useDeleteTask, useTaskReminders, useToggleTask, useUpdateTask } from './use-tasks';
 
 const mockToast = jest.fn();
 jest.mock('@/ui/toast', () => ({ useToast: () => mockToast }));
 jest.mock('@/api/endpoints', () => ({
-  tasksApi: { remove: jest.fn(), restore: jest.fn(), create: jest.fn(), reminders: jest.fn() },
+  tasksApi: { update: jest.fn(), toggle: jest.fn(), replaceReminders: jest.fn(), remove: jest.fn(), restore: jest.fn(), create: jest.fn(), reminders: jest.fn() },
 }));
 
 const task: Task = {
@@ -170,3 +170,57 @@ it('cannot use an old undo action after switching accounts', async () => {
   expect(tasksApi.create).not.toHaveBeenCalled();
   expect(mockToast).toHaveBeenCalledTimes(1);
 });
+
+
+it.each(['complete', 'delete', 'failed', 'session'] as const)(
+  'orders %s after saving the preference even when the editor closes',
+  async (action) => {
+    const { client, result } = await setup();
+    const wrapper = ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    const editor = await renderHook(() => useUpdateTask(task.id), { wrapper });
+    const toggle = await renderHook(useToggleTask, { wrapper });
+    const saved = { ...task, calendar_export: false };
+    let finish!: () => void;
+    jest.mocked(tasksApi.update).mockReturnValueOnce(new Promise((resolve, reject) => {
+      finish = () => action === 'failed' ? reject(new Error('offline')) : resolve(saved);
+    }));
+    jest.mocked(tasksApi.replaceReminders).mockResolvedValue([]);
+    jest.mocked(tasksApi.toggle).mockResolvedValue({ ...saved, completed: true, next_occurrence: { ...saved, id: 'next' } });
+    jest.mocked(tasksApi.remove).mockResolvedValue({ receipt: 'saved' });
+    jest.mocked(tasksApi.restore).mockResolvedValue(saved);
+
+    let saving!: Promise<unknown>;
+    await act(async () => {
+      saving = editor.result.current.mutateAsync({ calendar_export: false }, []);
+    });
+    await waitFor(() => expect(tasksApi.update).toHaveBeenCalledWith(task.id, { calendar_export: false }));
+    await editor.unmount();
+    let dependent!: Promise<unknown>;
+    await act(async () => {
+      dependent = action === 'delete'
+        ? result.current.remove.mutateAsync(task)
+        : toggle.result.current.mutateAsync({ task, session: getSessionVersion() });
+    });
+    expect(tasksApi.toggle).not.toHaveBeenCalled();
+    expect(tasksApi.remove).not.toHaveBeenCalled();
+    if (action === 'session') switchAccount(client);
+    await act(async () => {
+      const settled = Promise.allSettled([saving, dependent]);
+      finish();
+      const outcomes = await settled;
+      expect(outcomes[1]?.status).toBe(action === 'failed' || action === 'session' ? 'rejected' : 'fulfilled');
+    });
+    if (action === 'complete') {
+      expect(tasksApi.toggle).toHaveBeenCalledWith(task.id);
+      expect(client.getQueryData(queryKeys.tasks)).toContainEqual({ ...saved, id: 'next' });
+    } else if (action === 'delete') {
+      expect(tasksApi.remove).toHaveBeenCalledWith(task.id);
+      await act(async () => { mockToast.mock.calls[0]![0].onAction(); });
+      await waitFor(() => expect(client.getQueryData(queryKeys.tasks)).toEqual([saved]));
+    } else {
+      expect(tasksApi.toggle).not.toHaveBeenCalled();
+      expect(tasksApi.replaceReminders).not.toHaveBeenCalled();
+      if (action === 'session') expect(client.getQueryData(queryKeys.tasks)).toEqual([otherTask]);
+    }
+  },
+);

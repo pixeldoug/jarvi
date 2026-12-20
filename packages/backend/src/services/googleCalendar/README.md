@@ -53,8 +53,10 @@ Se a resposta se perder, a Jarvi consulta o ID original antes de tentar de
 novo e respeita um cancelamento feito no Google.
 Se o primeiro envio recebe `409`, o estado `conflict` registra
 que aquele ID já existia e permite repetir a consulta se ela falhar.
-Se o primeiro envio ficou sem confirmação e a nova tentativa encontra o
-evento cancelado, a Jarvi preserva a exclusão manual feita no Google.
+Se a primeira resposta se perdeu e a nova tentativa recebe `409`, a Jarvi
+registra `verifying` antes da consulta. Se ela falhar, a próxima rodada
+consulta o mesmo ID na conta original. Um cancelamento ou desaparecimento
+do evento depois desse conflito preserva a exclusão manual feita no Google.
 Restaurar um evento cancelado exige que a tarefa continue aberta, com data
 atual ou futura, mesmo horário e a preferência habilitada.
 

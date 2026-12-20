@@ -4354,6 +4354,60 @@ describe('Google Calendar sync', () => {
       });
     }
 
+    for (const path of ['cleanup', 'reinsertion', 'failed lookup', 'quota', 'completed'] as const) {
+      it(`keeps a manual cancellation after an uncertain INSERT and ${path}`, async t => {
+        const db = getDatabase();
+        const run = () => sync({ scope: 'export' });
+        const id = exportEventId('lost');
+        const setEnabled = (enabled: boolean) => db.run("UPDATE tasks SET calendar_export = ? WHERE id = 'lost'", enabled ? 1 : 0);
+        await addTask('lost', 'Personal', '2026-12-16', '09:00');
+        if (path === 'reinsertion') {
+          assert.equal((await run()).exported, 1);
+          await setEnabled(false);
+          assert.equal((await run()).exportRemoved, 1);
+          calendar.deleted.clear();
+          await setEnabled(true);
+        }
+        const insert = calendar.insertEvent.bind(calendar);
+        t.mock.method(calendar, 'insertEvent', async (event: CalendarEvent & { id: string }) => {
+          await insert(event);
+          throw new Error('response lost');
+        }, { times: 1 });
+        assert.equal((await run()).exportFailures, 1);
+        const [original] = await listLinks(USER);
+        assert.ok(calendar.events.has(id));
+
+        if (path === 'cleanup' || path === 'reinsertion') {
+          calendar.userDeletes(id);
+          if (path === 'cleanup') await setEnabled(false);
+          calendar.onGet = async () => { await setEnabled(path === 'cleanup'); };
+          await run();
+          calendar.onGet = null;
+          await setEnabled(true);
+        } else {
+          calendar.failGet = Object.assign(new Error('failed GET'), { code: path === 'quota' ? 429 : 503 });
+          const retry = await run();
+          if (path === 'quota') {
+            assert.equal(retry.throttleReason, 'quota');
+            await elapseBackoff();
+          } else assert.equal(retry.exportFailures, 1);
+          calendar.failGet = null;
+          calendar.userDeletes(id);
+          if (path === 'completed') await db.run("UPDATE tasks SET completed = TRUE WHERE id = 'lost'");
+        }
+
+        calendar.deleted.clear();
+        calendar.calls = [];
+        await run();
+        await db.run("UPDATE tasks SET completed = FALSE WHERE id = 'lost'");
+        await run();
+        assert.deepEqual(calendar.writes(), []);
+        const [cancelled] = await listLinks(USER);
+        assert.equal(cancelled.id, original.id);
+        assert.ok(cancelled.removed_at);
+      });
+    }
+
     it('keeps an uncertain event when the completed task opts back in during the ownership lookup', async () => {
       const db = getDatabase();
       const eventId = exportEventId('uncertain');

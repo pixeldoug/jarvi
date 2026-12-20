@@ -1,17 +1,16 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, StyleSheet, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { errorMessage } from '@/api/client';
+import { errorMessage, getSessionVersion } from '@/api/client';
 import { draftFromTask, remindersChanged, updateInput, type TaskDraft } from '@/features/tasks/task-draft';
 import { TaskForm } from '@/features/tasks/task-form';
 import { displayTitle } from '@/features/tasks/task-row';
 import {
   useDeleteTask,
-  useReplaceReminders,
   useTaskReminders,
   useTasks,
   useUpdateTask,
@@ -78,8 +77,13 @@ export default function TaskDetailScreen() {
 function TaskEditor({ task, reminders, focus }: { task: Task; reminders: ConfiguredReminder[]; focus: Focus }) {
   const { colors } = useTheme();
   const { t } = useTranslation(['tasks', 'common']);
-  const update = useUpdateTask();
-  const replaceReminders = useReplaceReminders(task.id);
+  const update = useUpdateTask(task.id);
+  const session = getSessionVersion();
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => { open.current = false; };
+  }, []);
   const { remove } = useDeleteTask();
   const toggle = useToggleWithFeedback();
   const [original] = useState<TaskDraft>(() => draftFromTask(task, reminders));
@@ -98,11 +102,10 @@ function TaskEditor({ task, reminders, focus }: { task: Task; reminders: Configu
     }
     setSaving(true);
     try {
-      if (Object.keys(input).length > 0) await update.mutateAsync({ id: task.id, input });
-      if (reminderChange) await replaceReminders.mutateAsync(draft.reminders);
-      leave();
+      await update.mutateAsync(input, reminderChange ? draft.reminders : undefined);
+      if (open.current && session === getSessionVersion()) leave();
     } catch (error) {
-      Alert.alert(t('tasks:detail.saveFailed'), errorMessage(error));
+      if (open.current && session === getSessionVersion()) Alert.alert(t('tasks:detail.saveFailed'), errorMessage(error));
     } finally {
       setSaving(false);
     }
@@ -116,6 +119,7 @@ function TaskEditor({ task, reminders, focus }: { task: Task; reminders: Configu
         style: 'destructive',
         onPress: () => {
           // Failures are reported by the mutation itself: this screen is gone by then.
+          open.current = false;
           remove.mutate(task);
           leave();
         },
