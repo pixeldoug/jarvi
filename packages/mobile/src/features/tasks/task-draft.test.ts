@@ -117,7 +117,7 @@ it('retries only ambiguous fields with current values even after multiple lost r
   const pending = updateInput(original, change);
   const next = updateInput(original, { ...original, calendarExport: false }, pending);
   expect(next).toEqual({
-    title: 'First', dueDate: '', category: null, priority: null, calendar_export: false,
+    title: 'First', dueDate: '', time: '', category: null, priority: null, calendar_export: false,
     recurrence_type: 'none', recurrence_config: null, recurrence_until: null,
   });
   expect(updateInput(original, original, next)).toEqual({ ...next, calendar_export: true });
@@ -141,6 +141,11 @@ describe('reminders', () => {
     const original = draftFromTask({ ...task, due_date: null, time: '08:00' });
     expect(original.time).toBeNull();
     expect(updateInput(original, { ...original, title: 'Outra' })).toEqual({ title: 'Outra' });
+    const withDate = { ...original, dueDate: '2099-02-01' };
+    expect(updateInput(original, withDate)).toEqual({ dueDate: '2099-02-01', time: '' });
+    expect(updateInput(original, { ...withDate, time: '11:00', calendarExport: false })).toEqual({
+      dueDate: '2099-02-01', time: '11:00', calendar_export: false,
+    });
   });
 
   it('detects changes regardless of ids', () => {

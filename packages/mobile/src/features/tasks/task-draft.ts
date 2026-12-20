@@ -130,7 +130,11 @@ export function updateInput(original: TaskDraft, draft: TaskDraft, pending: Upda
   }
   if ('dueDate' in pending || draft.dueDate !== original.dueDate) input.dueDate = draft.dueDate ?? '';
   const time = draft.dueDate ? draft.time : null;
-  if ('time' in pending || time !== original.time) input.time = time ?? '';
+  // A task can have a stored time but no date. When adding its first date,
+  // explicitly clear any hidden time if the form still shows no time.
+  if ('time' in pending || time !== original.time || (!original.dueDate && draft.dueDate)) {
+    input.time = time ?? '';
+  }
   if (draft.calendarExport !== null && ('calendar_export' in pending || draft.calendarExport !== original.calendarExport)) {
     input.calendar_export = draft.calendarExport;
   }

@@ -8,12 +8,12 @@ import { tasksApi } from '@/api/endpoints';
 import type { Task } from '@/types/models';
 import { useTaskEditor } from './use-task-editor';
 import { draftFromTask, updateInput } from './task-draft';
-import { queryKeys, useDeleteTask, useTaskReminders, useToggleTask, useUpdateTask } from './use-tasks';
+import { queryKeys, useDeleteTask, useOpeningTaskSave, useTaskReminders, useTasks, useToggleTask, useUpdateTask } from './use-tasks';
 
 const mockToast = jest.fn();
 jest.mock('@/ui/toast', () => ({ useToast: () => mockToast }));
 jest.mock('@/api/endpoints', () => ({
-  tasksApi: { update: jest.fn(), toggle: jest.fn(), replaceReminders: jest.fn(), remove: jest.fn(), restore: jest.fn(), create: jest.fn(), reminders: jest.fn() },
+  tasksApi: { list: jest.fn(), update: jest.fn(), toggle: jest.fn(), replaceReminders: jest.fn(), remove: jest.fn(), restore: jest.fn(), create: jest.fn(), reminders: jest.fn() },
 }));
 
 const task: Task = {
@@ -299,6 +299,41 @@ it.each(['cancel', 'unmount', 'switch'] as const)('reports a late save failure o
   expect(leave).not.toHaveBeenCalled();
   if (action === 'switch') expect(mockToast).not.toHaveBeenCalled();
   else expect(mockToast).toHaveBeenCalledWith({ message: 'offline' });
+});
+
+it.each(['rejected', 'lost', 'saved'] as const)('reopens only after reconciling a %s save', async (mode) => {
+  const { client } = await setup();
+  const wrapper = ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  const first = await renderHook(() => useTaskEditor(task, []), { wrapper });
+  let finish!: () => void;
+  let reload!: () => void;
+  const remote = { ...task, calendar_export: mode === 'rejected' };
+  jest.mocked(tasksApi.update).mockReturnValueOnce(new Promise((resolve, reject) => {
+    finish = () => mode === 'saved' ? resolve(remote) : reject(new Error(mode));
+  })).mockResolvedValueOnce({ ...task, calendar_export: false, time: '11:00' });
+  jest.mocked(tasksApi.list).mockResolvedValue([{ ...task, calendar_export: false, time: '11:00' }]).mockImplementationOnce(() => new Promise(resolve => {
+    reload = () => resolve([remote]);
+  }));
+  await act(async () => { first.result.current.setDraft(d => ({ ...d, calendarExport: false })); });
+  let saving!: Promise<void>;
+  await act(async () => { saving = first.result.current.save(jest.fn()); });
+  await waitFor(() => expect(tasksApi.update).toHaveBeenCalledTimes(1));
+  await first.unmount();
+  const screen = await renderHook(() => ({ waiting: useOpeningTaskSave(task.id), tasks: useTasks() }), { wrapper });
+  expect(screen.result.current.waiting).toBe(true);
+  expect(screen.result.current.tasks.data).toEqual([task]);
+  await act(async () => { finish(); });
+  await waitFor(() => expect(tasksApi.list).toHaveBeenCalledTimes(1));
+  expect(screen.result.current.waiting).toBe(true);
+  await act(async () => { reload(); await saving; });
+  await waitFor(() => expect(screen.result.current.waiting).toBe(false));
+  expect(screen.result.current.tasks.data).toEqual([remote]);
+  const next = await renderHook(() => useTaskEditor(screen.result.current.tasks.data![0]!, []), { wrapper });
+  expect(next.result.current.draft.calendarExport).toBe(remote.calendar_export);
+  await act(async () => { next.result.current.setDraft(d => ({ ...d, time: '11:00', calendarExport: false })); });
+  await act(async () => { await next.result.current.save(jest.fn()); });
+  expect(tasksApi.update).toHaveBeenLastCalledWith(task.id,
+    mode === 'rejected' ? { time: '11:00', calendar_export: false } : { time: '11:00' });
 });
 
 it.each(['complete', 'delete', 'failed', 'session'] as const)(

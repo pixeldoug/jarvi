@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 
 import { errorMessage, getSessionVersion } from '@/api/client';
@@ -23,16 +24,6 @@ const taskList = { queryKey: queryKeys.tasks, exact: true } as const;
 
 function setTasks(queryClient: QueryClient, update: (tasks: Task[]) => Task[]) {
   queryClient.setQueryData<Task[]>(queryKeys.tasks, (old) => update(old ?? []));
-}
-
-/** Applies an update payload to a cached task (`dueDate` → `due_date`). */
-function applyUpdate(task: Task, input: UpdateTaskInput): Task {
-  const { dueDate, ...rest } = input;
-  return {
-    ...task,
-    ...rest,
-    ...(dueDate !== undefined ? { due_date: dueDate || null } : {}),
-  };
 }
 
 export function useTasks() {
@@ -65,6 +56,27 @@ function isCurrent({ session }: Session) {
 const pendingSaves = new Map<string, Promise<void>>();
 const saveKey = (session: number | null, id: string) => `${session}:${id}`;
 
+/** Only wait for saves from a previous editor. Watching this editor's own
+ * mutation would unmount it and discard the draft on every save. */
+export function useOpeningTaskSave(id: string) {
+  const key = saveKey(getSessionVersion(), id);
+  const [waiting, setWaiting] = useState(() => pendingSaves.has(key));
+  useEffect(() => {
+    if (!waiting) return;
+    let active = true;
+    async function waitForSaves() {
+      while (active && pendingSaves.has(key)) {
+        // The writer reports its own error and awaits list reconciliation.
+        await pendingSaves.get(key)?.catch(() => undefined);
+      }
+      if (active) setWaiting(false);
+    }
+    void waitForSaves();
+    return () => { active = false; };
+  }, [key, waiting]);
+  return waiting;
+}
+
 async function beforeTaskAction(queryClient: QueryClient, action: TaskAction) {
   const key = saveKey(action.session, action.task.id);
   while (pendingSaves.has(key)) await pendingSaves.get(key);
@@ -93,11 +105,12 @@ export function useUpdateTask(taskId: string) {
     },
     onMutate: async (edit) => {
       if (!isCurrent(edit)) return;
-      const { id, input, reminders } = edit;
+      // The editor already shows the draft. Only publish confirmed values
+      // to other screens, even if the save and the next refetch both fail.
       await queryClient.cancelQueries(taskList);
-      if (!isCurrent(edit)) return;
-      setTasks(queryClient, (tasks) => tasks.map((task) => (task.id === id ? applyUpdate(task, input) : task)));
-      if (reminders) queryClient.setQueryData(queryKeys.reminders(id), reminders);
+      if (edit.reminders && isCurrent(edit)) {
+        await queryClient.cancelQueries({ queryKey: queryKeys.reminders(edit.id) });
+      }
     },
     onError: (_error, edit) => {
       if (edit.reminders && isCurrent(edit)) return queryClient.invalidateQueries({ queryKey: queryKeys.reminders(edit.id) });

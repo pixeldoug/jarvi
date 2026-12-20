@@ -11,6 +11,7 @@ import { TaskForm } from '@/features/tasks/task-form';
 import { displayTitle } from '@/features/tasks/task-row';
 import {
   useDeleteTask,
+  useOpeningTaskSave,
   useTaskReminders,
   useTasks,
 } from '@/features/tasks/use-tasks';
@@ -35,6 +36,7 @@ export default function TaskDetailScreen() {
   const focus: Focus = campo === 'date' || campo === 'title' ? campo : undefined;
   const { colors } = useTheme();
   const { t } = useTranslation('tasks');
+  const waitingForSave = useOpeningTaskSave(id);
   const tasks = useTasks();
   const live = tasks.data?.find((t) => t.id === id);
   // Keep showing the task while the modal closes after a delete.
@@ -42,8 +44,9 @@ export default function TaskDetailScreen() {
   if (live && live !== lastSeen) setLastSeen(live);
   const task = live ?? lastSeen;
   const reminders = useTaskReminders(id);
+  const [editing, setEditing] = useState(false);
 
-  if (!task && tasks.isPending) return <LoadingState />;
+  if (waitingForSave || (!task && tasks.isPending)) return <LoadingState />;
 
   if (!task) {
     return (
@@ -56,16 +59,19 @@ export default function TaskDetailScreen() {
 
   if (reminders.isPending) return <LoadingState />;
 
-  // Saving replaces every reminder, so never start editing from a failed load.
-  if (reminders.isError) {
+  // Do not initialize a new draft from a failed reconciliation. Once a
+  // draft is open, background refresh failures must not discard the edits.
+  const failed = tasks.isError ? tasks : reminders.isError ? reminders : null;
+  if ((!editing && failed) || reminders.data === undefined) {
     return (
       <SafeAreaView style={[styles.root, { backgroundColor: colors.surfaceGrouped }]}>
         <ModalHeader title={t('detail.title')} onCancel={() => router.back()} />
-        <ErrorState message={errorMessage(reminders.error)} onRetry={() => void reminders.refetch()} />
+        <ErrorState message={errorMessage(failed?.error)} onRetry={() => void (failed ?? reminders).refetch()} />
       </SafeAreaView>
     );
   }
 
+  if (!editing) setEditing(true);
   return <TaskEditor key={task.id} task={task} reminders={reminders.data} focus={focus} />;
 }
 
