@@ -4313,6 +4313,47 @@ describe('Google Calendar sync', () => {
       });
     }
 
+    for (const path of ['conflict', 'cleanup', 'completed'] as const) {
+      it(`remembers an active first INSERT after a lost response and interrupted ${path} lookup`, async t => {
+        const db = getDatabase();
+        const id = exportEventId('first');
+        const run = () => sync({ scope: 'export' });
+        await addTask('first', 'Private', '2026-12-16', '09:00');
+        const insert = calendar.insertEvent.bind(calendar);
+        t.mock.method(calendar, 'insertEvent', async (event: CalendarEvent & { id: string }) => {
+          await insert(event);
+          throw new Error('response lost');
+        }, { times: 1 });
+        assert.equal((await run()).exportFailures, 1);
+        const [original] = await listLinks(USER);
+        assert.equal(original.fingerprint, null);
+        assert.equal(original.export_state, null);
+
+        if (path === 'cleanup') await db.run("UPDATE tasks SET calendar_export = FALSE WHERE id = 'first'");
+        if (path === 'completed') await db.run("UPDATE tasks SET completed = TRUE WHERE id = 'first'");
+        calendar.onGet = async () => {
+          await db.run("UPDATE tasks SET calendar_export = ? WHERE id = 'first'", path === 'cleanup' ? 1 : 0);
+        };
+        calendar.calls = [];
+        await run();
+        calendar.onGet = null;
+        assert.deepEqual(calendar.calls, path === 'conflict' ? [`insert:${id}`, `get:${id}`] : [`get:${id}`]);
+
+        // A manual deletion can outlive Google's cancellation record.
+        calendar.userDeletes(id);
+        calendar.deleted.clear();
+        calendar.calls = [];
+        await run();
+        await db.run("UPDATE tasks SET completed = FALSE, calendar_export = TRUE WHERE id = 'first'");
+        await run();
+        assert.equal(calendar.events.size, 0);
+        assert.ok(!calendar.calls.includes(`insert:${id}`));
+        const [cancelled] = await listLinks(USER);
+        assert.equal(cancelled.id, original.id);
+        assert.ok(cancelled.removed_at);
+      });
+    }
+
     it('keeps an uncertain event when the completed task opts back in during the ownership lookup', async () => {
       const db = getDatabase();
       const eventId = exportEventId('uncertain');

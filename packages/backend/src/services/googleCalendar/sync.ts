@@ -507,14 +507,14 @@ async function exportTasks(
   // A disabled task spends no further Google requests or write budget.
   const rememberRemoval = (linkId: string) => writeExportLink(connection, 'commit', () =>
     updateLink(userId, linkId, { fingerprint: null, eventDate: null, exportState: 'removed' }));
-  // An active event proves a pending deletion did not stick. Record that
-  // before rechecking the task or quota: a later cancellation belongs to
-  // the Google user. The empty tuple forces an update on the next pass.
+  // An owned, active event confirms an uncertain INSERT or rules out a
+  // pending deletion. Record it before rechecking the task or quota so a
+  // later manual cancellation stays final. The empty tuple forces an update.
   const rememberActive = (linkId: string) => writeExportLink(connection, 'commit', () =>
     updateLink(userId, linkId, { fingerprint: '[]', eventDate: null }));
   const lookupExport = async (link: CalendarLink) => {
     const event = await api.getEvent(link.event_id);
-    if (!event || event.status === 'cancelled' || link.export_state === null ||
+    if (!event || event.status === 'cancelled' || link.fingerprint !== null ||
         event.extendedProperties?.private?.[JARVI_TASK_PROPERTY] !== link.task_id) {
       return { event, link };
     }
@@ -670,8 +670,9 @@ async function exportTasks(
             await writeExportLink(connection, 'request', () => updateLink(userId, linkId, {
               fingerprint: null, eventDate: null, exportState: 'restoring', restoreEtag: event.etag,
             }));
-          } else if (!previous && link?.export_state !== null) {
+          } else if (!previous) {
             // A collision looked up here did not go through lookupExport.
+            // This also confirms a first INSERT whose response was lost.
             await rememberActive(linkId);
           }
           let mayHaveRestored = false;

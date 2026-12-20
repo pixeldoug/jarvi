@@ -14,6 +14,7 @@ import type { RecurrenceType, TaskReminderDraft } from '@jarvi/shared';
 import { useAutoSizeTextarea } from '../../../../hooks/useAutoSizeTextarea';
 import { isComposing } from '../../../../lib/keyboard';
 import { Task, useTasks } from '../../../../contexts/TaskContext';
+import { calendarExportKey } from '../../../../contexts/taskRealtime';
 import { useCategories, type Category } from '../../../../contexts/CategoryContext';
 import { useMergedTaskCategories } from '../../../../hooks/useMergedTaskCategories';
 import { CalendarExportSwitch } from '../CalendarExportSwitch';
@@ -94,7 +95,7 @@ function TaskDetails({
   const { token, user } = useAuth();
   // Serialize only this task's preference, even across panel remounts.
   const client = useQueryClient();
-  const mutationKey = ['calendar-export', user?.id, task?.id];
+  const mutationKey = [...calendarExportKey(user?.id), task?.id];
   const pendingExports = { mutationKey, status: 'pending' as const };
   const choices = useMutationState({
     filters: pendingExports,

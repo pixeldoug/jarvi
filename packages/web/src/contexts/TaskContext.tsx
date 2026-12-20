@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from './AuthContext';
 import {
   applyConfirmedTaskChange, createTaskOrderQueue, insertTaskIfMissing, refreshTaskList, saveTaskEdit, subscribeToTaskRefresh,
-  trackTaskChanges,
+  pendingCalendarWrites, trackTaskChanges,
 } from './taskRealtime';
 import { usePostHog } from 'posthog-js/react';
 import { shouldEmitProductAnalytics } from '../lib/productAnalytics';
@@ -340,7 +340,9 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
   }, [token, queryClient]);
 
   const deleteTask = useCallback(async (taskId: string, _showLoading?: boolean): Promise<DeletedTask | null> => {
-    if (!token || localStorage.getItem('jarvi_token') !== token) return null;
+    if (!token) return null;
+    const pending = pendingCalendarWrites(queryClient, user?.id, [taskId]);
+    if ((pending && !await pending) || localStorage.getItem('jarvi_token') !== token) return null;
 
     const currentTasks = queryClient.getQueryData<Task[]>(['tasks']) ?? [];
     const taskToDelete = currentTasks.find(task => task.id === taskId);
@@ -362,7 +364,7 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
 
     // Keep the single-use receipt in the toast closure, not local storage.
     return { task: taskToDelete, originalIndex, receipt: deleted?.receipt };
-  }, [token, queryClient]);
+  }, [token, user?.id, queryClient]);
 
   const undoDeleteTask = useCallback(async ({ task, originalIndex, receipt }: DeletedTask): Promise<Task | null> => {
     if (!token || user?.id !== task.user_id || localStorage.getItem('jarvi_token') !== token) return null;
@@ -386,6 +388,8 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
 
   const toggleTaskCompletion = useCallback(async (taskId: string): Promise<Task | null> => {
     if (!token) return null;
+    const pending = pendingCalendarWrites(queryClient, user?.id, [taskId]);
+    if ((pending && !await pending) || localStorage.getItem('jarvi_token') !== token) return null;
 
     const currentTasks = queryClient.getQueryData<Task[]>(['tasks']) ?? [];
     const currentTask = currentTasks.find(task => task.id === taskId);
@@ -474,10 +478,14 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
       );
       return null;
     }
-  }, [token, queryClient, posthog, createTask]);
+  }, [token, user?.id, queryClient, posthog, createTask]);
 
   const setTasksCompleted = useCallback(async (taskIds: string[], completed: boolean): Promise<Task[]> => {
     if (!token || taskIds.length === 0) return [];
+    const pending = pendingCalendarWrites(queryClient, user?.id, taskIds);
+    if ((pending && !await pending) || localStorage.getItem('jarvi_token') !== token) {
+      throw new Error('Task completion interrupted');
+    }
 
     const ids = new Set(taskIds);
     const previous = new Map<string, boolean>();
@@ -511,7 +519,7 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
       );
       throw err;
     }
-  }, [token, queryClient]);
+  }, [token, user?.id, queryClient]);
 
   const setTasksOrder = useCallback(async (
     taskIds: string[],

@@ -323,6 +323,63 @@ async function checkCalendar(page, visit) {
   await page.unroute('**/api/tasks/1');
   await page.unroute('**/api/tasks');
 
+  // A recurrence and an undo receipt both copy the persisted preference.
+  // Delay the first response *after* applying the enable on the server.
+  for (const action of ['complete', 'delete']) {
+    const row = { ...tasks[1], time: '09:00', calendar_export: false, recurrence_type: 'daily' };
+    const started = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const writes = [];
+    let snapshot;
+    await page.route('**/api/tasks', route => route.fulfill({ json: [row] }));
+    await page.route('**/api/tasks/1', async route => {
+      row.calendar_export = route.request().postDataJSON().calendar_export;
+      writes.push(row.calendar_export);
+      if (row.calendar_export) {
+        started.resolve();
+        await release.promise;
+      }
+      await route.fulfill({ json: row });
+    });
+    const path = action === 'complete' ? '**/api/tasks/1/toggle' : '**/api/tasks/1?undo=1';
+    await page.route(path, route => {
+      snapshot = { ...row };
+      writes.push(action);
+      return route.fulfill({ json: action === 'complete'
+        ? { ...row, completed: true, next_occurrence: { ...snapshot, id: 'next' } }
+        : { receipt: 'saved' } });
+    });
+    await visit('/tasks');
+    await page.getByText(row.title, { exact: true }).first().click();
+    assert.equal(await toggle.isChecked(), false);
+    const saved = page.waitForResponse(path);
+    try {
+      await toggle.dblclick();
+      await started.promise;
+      if (action === 'complete') {
+        await page.getByRole('checkbox', { name: 'Marcar como concluída', exact: true }).last().click();
+      } else {
+        await page.getByRole('button', { name: 'Excluir tarefa', exact: true }).first().click();
+      }
+    } finally {
+      release.resolve();
+    }
+    await saved;
+    assert.deepEqual(writes, [true, false, action]);
+    assert.equal(snapshot.calendar_export, false);
+    if (action === 'delete') {
+      await page.route('**/api/tasks/1/restore', route => route.fulfill({ json: snapshot }));
+      await page.getByRole('button', { name: 'Desfazer', exact: true }).click();
+      await page.getByText('Tarefa restaurada', { exact: true }).waitFor();
+      await page.getByText(row.title, { exact: true }).first().click();
+      assert.equal(await toggle.isChecked(), false);
+      await page.unroute('**/api/tasks/1/restore');
+    }
+    await page.unroute(path);
+    await page.unroute('**/api/tasks/1');
+    await page.unroute('**/api/tasks');
+  }
+
   taskExportActive = false;
   await visit('/tasks');
   await page.getByText(tasks[1].title, { exact: true }).first().click();
