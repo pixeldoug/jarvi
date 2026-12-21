@@ -23,6 +23,7 @@
 
 import { v4 as uuidv4 } from 'uuid';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
+import { withSqliteTransaction } from '../database/sqliteWrites';
 import { getUserLocale, type Locale } from '../i18n';
 import { formatDate as formatLocaleDate, formatTime as formatLocaleTime } from '../i18n/format';
 import { markdownToTiptapDoc } from '../utils/markdownToTiptapDoc';
@@ -693,17 +694,20 @@ export async function updateNote(noteId: string, patch: NotePatch): Promise<Note
  * Tasks created from it survive, unlinked (`source_note_id = NULL`).
  */
 export async function deleteNote(noteId: string): Promise<void> {
-  // The owner and write-share users may all have tasks from this note.
-  const taskOwners = await many<{ user_id: string }>(
-    'SELECT DISTINCT user_id FROM tasks WHERE source_note_id = $1',
-    [noteId],
-  );
+  // Include tasks restored just before the deletion acquired the note lock.
+  let taskOwners: { user_id: string }[];
 
   if (isPostgreSQL()) {
     const client = await getPool().connect();
     try {
       await client.query('BEGIN');
-      await client.query('UPDATE tasks SET source_note_id = NULL WHERE source_note_id = $1', [noteId]);
+      await client.query('SELECT id FROM notes WHERE id = $1 FOR UPDATE', [noteId]);
+      // A recipient can delete their account at the same time. Lock shared
+      // tasks in the same order as DELETE /users/me before unlinking them.
+      await client.query('SELECT id FROM tasks WHERE source_note_id = $1 ORDER BY id FOR UPDATE', [noteId]);
+      taskOwners = (await client.query(
+        'UPDATE tasks SET source_note_id = NULL WHERE source_note_id = $1 RETURNING user_id', [noteId],
+      )).rows;
       await client.query('DELETE FROM note_transcript_segments WHERE note_id = $1', [noteId]);
       await client.query('DELETE FROM note_step_tasks WHERE note_id = $1', [noteId]);
       await client.query('DELETE FROM note_step_wordings WHERE note_id = $1', [noteId]);
@@ -718,21 +722,25 @@ export async function deleteNote(noteId: string): Promise<void> {
       client.release();
     }
   } else {
-    const db = getDatabase();
-    await db.run('UPDATE tasks SET source_note_id = NULL WHERE source_note_id = ?', [noteId]);
-    await db.run('DELETE FROM note_transcript_segments WHERE note_id = ?', [noteId]);
-    await db.run('DELETE FROM note_step_tasks WHERE note_id = ?', [noteId]);
-    await db.run('DELETE FROM note_step_wordings WHERE note_id = ?', [noteId]);
-    await db.run('DELETE FROM note_pins WHERE note_id = ?', [noteId]);
-    await db.run('DELETE FROM note_shares WHERE note_id = ?', [noteId]);
-    await db.run('DELETE FROM notes WHERE id = ?', [noteId]);
+    taskOwners = await withSqliteTransaction(async db => {
+      const affected = await db.all<{ user_id: string }[]>(
+        'UPDATE tasks SET source_note_id = NULL WHERE source_note_id = ? RETURNING user_id', [noteId],
+      );
+      await db.run('DELETE FROM note_transcript_segments WHERE note_id = ?', [noteId]);
+      await db.run('DELETE FROM note_step_tasks WHERE note_id = ?', [noteId]);
+      await db.run('DELETE FROM note_step_wordings WHERE note_id = ?', [noteId]);
+      await db.run('DELETE FROM note_pins WHERE note_id = ?', [noteId]);
+      await db.run('DELETE FROM note_shares WHERE note_id = ?', [noteId]);
+      await db.run('DELETE FROM notes WHERE id = ?', [noteId]);
+      return affected;
+    });
   }
 
   // Grátis: the note (and its recording) give their slots back.
   await releaseUsage(['note', 'recording'], [noteId]);
 
   // Open task lists drop the link to the note.
-  for (const { user_id: userId } of taskOwners) emitTaskEvent(userId, 'task:changed', 'notes');
+  for (const userId of new Set(taskOwners.map(row => row.user_id))) emitTaskEvent(userId, 'task:changed', 'notes');
 }
 
 // ---------------------------------------------------------------------------

@@ -15,16 +15,19 @@ import {
   CALENDAR_HANDOFF_TTL_MS,
   createCalendarOAuthClient,
   createCalendarState,
-  emailFromIdToken,
+  readCalendarState,
   grantsCalendarEvents,
   isGoogleCalendarConfigured,
   openCalendarHandoff,
   sealCalendarHandoff,
-  verifyCalendarState,
 } from '../services/googleCalendar/oauth';
 import {
   deleteConnection,
-  getConnection,
+  CalendarConnectionChanged,
+  CalendarRecoveryRequired,
+  type CalendarConnection,
+  listConnections,
+  calendarDb,
   getConnectionTokens,
   saveConnection,
   saveSettings,
@@ -57,25 +60,53 @@ const requireConfigured = (req: Request, res: Response): boolean => {
 const revokeGrant = async (refreshToken: string, context: string): Promise<void> => {
   try {
     await createCalendarOAuthClient().revokeToken(refreshToken);
-  } catch (error) {
-    console.error(`[googleCalendarController] revoke (${context}) failed:`, {
-      error: error instanceof Error ? error.message : String(error),
-    });
+  } catch {
+    console.warn(`[googleCalendarController] revoke (${context}) failed`);
   }
 };
 
+// The same Google identity can also be attached to a different Jarvi user.
+// If we cannot rule out a shared Calendar grant, only disconnect locally.
+async function sharedCalendarGrant(connection: CalendarConnection): Promise<boolean> {
+  if (!connection.email && !connection.subject) return true;
+  const row = await calendarDb.one(
+    `SELECT 1 FROM google_calendar_connections
+     WHERE (lower(trim(google_email)) = $1 OR google_subject = $2)
+       AND NOT (user_id = $3 AND connection_id = $4) LIMIT 1`,
+    [connection.email?.trim().toLowerCase() ?? null, connection.subject, connection.userId, connection.id],
+  );
+  return Boolean(row);
+}
+
 async function removeAccountCalendar(userId: string): Promise<void> {
-  // Read the token before deleting it. Once captured, revocation is
-  // independent of the switches, local cleanup and remote channel stop.
-  const tokens = isGoogleCalendarConfigured() ? await getConnectionTokens(userId).catch(error => {
-    console.error('[googleCalendarController] token lookup before deletion failed:', error);
-    return null;
-  }) : null;
-  const revoke = tokens && revokeGrant(tokens.refreshToken, 'account deletion');
-  await saveSettings(userId, { importEvents: false, exportTasks: false }).catch(error => {
-    console.error('[googleCalendarController] disabling sync before deletion failed:', error);
-  });
-  await Promise.all([revoke, purgeCalendarConnection(userId)]);
+  const accounts = await listConnections(userId);
+  const revocations = Promise.allSettled(accounts.map(async account => {
+    if (!isGoogleCalendarConfigured()) return;
+    const tokens = await getConnectionTokens(userId, account.id);
+    if (tokens && !await sharedCalendarGrant(account)) await revokeGrant(tokens.refreshToken, 'account deletion');
+  }));
+  await Promise.allSettled(accounts.map(account =>
+    saveSettings(userId, { importEvents: false, exportTasks: false }, account)));
+  await Promise.all([revocations, purgeCalendarConnection(userId)]);
+}
+
+// No implicit first-account fallback. Old clients may omit the ID only
+// while the choice is unambiguous. A stale tab cannot disconnect a new grant.
+async function requestedConnection(userId: string, input: { connectionId?: unknown; connectedAt?: unknown } = {}) {
+  const { connectionId, connectedAt } = input;
+  if (connectionId !== undefined && (typeof connectionId !== 'string' || !connectionId)) {
+    throw new CalendarConnectionChanged();
+  }
+  const accounts = await listConnections(userId, connectionId);
+  const [account] = accounts;
+  if (accounts.length > 1 || (connectionId !== undefined && !account) ||
+      (connectedAt !== undefined && connectedAt !== account?.connectedAt)) throw new CalendarConnectionChanged();
+  return account;
+}
+
+function changed(req: Request, res: Response, connectionId?: string): void {
+  sendError(res, req, 409, 'GOOGLE_CALENDAR_CONNECTION_CHANGED', 'errors.googleCalendar.connectionChanged',
+    undefined, connectionId ? { connectionId } : undefined);
 }
 
 /**
@@ -105,6 +136,12 @@ export const revokeGoogleCalendarAccess = async (userId: string): Promise<void> 
 // GET /status
 // ---------------------------------------------------------------------------
 
+// The legacy UI displays exactly one connection and sends no target on
+// reconnect. Keep its OAuth request bound to the account in that summary.
+function summaryConnection(accounts: CalendarConnection[]): CalendarConnection | undefined {
+  return accounts.find(account => account.exportTasks) ?? accounts[0];
+}
+
 export const googleCalendarStatus = async (req: Request, res: Response): Promise<void> => {
   try {
     if (!req.user?.id) {
@@ -113,10 +150,17 @@ export const googleCalendarStatus = async (req: Request, res: Response): Promise
     }
 
     const configured = isGoogleCalendarConfigured();
-    const connection = await getConnection(req.user.id);
+    const connections = await listConnections(req.user.id);
+    const connection = summaryConnection(connections);
+    const accounts = connections.map(
+      ({ id, email, connectedAt, importEvents, exportTasks, needsReconnect, lastSyncedAt, lastSyncError }) =>
+        ({ id, email, connectedAt, importEvents, exportTasks, needsReconnect, lastSyncedAt, lastSyncError }),
+    );
     res.json({
       configured,
-      connected: connection !== null,
+      connected: accounts.length > 0,
+      taskExportActive: configured && accounts.some(account => account.exportTasks && !account.needsReconnect),
+      accounts,
       email: connection?.email ?? null,
       importEvents: connection?.importEvents ?? true,
       exportTasks: connection?.exportTasks ?? true,
@@ -134,7 +178,7 @@ export const googleCalendarStatus = async (req: Request, res: Response): Promise
 // GET /connect
 // ---------------------------------------------------------------------------
 
-export const googleCalendarConnect = (req: Request, res: Response): void => {
+export const googleCalendarConnect = async (req: Request, res: Response): Promise<void> => {
   try {
     if (!req.user?.id) {
       sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
@@ -142,8 +186,18 @@ export const googleCalendarConnect = (req: Request, res: Response): void => {
     }
     if (!requireConfigured(req, res)) return;
 
-    res.json({ url: buildCalendarAuthUrl(createCalendarState(req.user.id)) });
+    let account: CalendarConnection | undefined;
+    if (req.query?.connectionId !== undefined) {
+      account = await requestedConnection(req.user.id, req.query);
+    } else if (req.query?.intent !== 'add') {
+      // Another tab may already have repaired the grant. Only an explicit
+      // addition can connect a different identity when an account exists.
+      account = summaryConnection(await listConnections(req.user.id));
+    }
+    const target = account && { id: account.id, connectedAt: account.connectedAt };
+    res.json({ url: buildCalendarAuthUrl(createCalendarState(req.user.id, target)) });
   } catch (error) {
+    if (error instanceof CalendarConnectionChanged) return changed(req, res);
     console.error('[googleCalendarController] connect error:', error);
     sendError(res, req, 500, 'GOOGLE_CALENDAR_CONNECT_FAILED', 'errors.googleCalendar.connectFailed');
   }
@@ -166,14 +220,15 @@ export const googleCalendarCallback = async (req: Request, res: Response): Promi
     return;
   }
 
-  const stateUserId = code && state ? verifyCalendarState(state) : null;
-  if (!code || !stateUserId || !isGoogleCalendarConfigured()) {
+  const intent = code && state ? readCalendarState(state) : null;
+  if (!code || !intent || !isGoogleCalendarConfigured()) {
     res.redirect(frontendAppUrl({ gcal: 'error', reason: 'invalid_state' }));
     return;
   }
 
   try {
-    const { tokens } = await createCalendarOAuthClient().getToken(code);
+    const client = createCalendarOAuthClient();
+    const { tokens } = await client.getToken(code);
     if (!tokens.access_token || !tokens.refresh_token) {
       res.redirect(frontendAppUrl({ gcal: 'error', reason: 'no_refresh_token' }));
       return;
@@ -184,18 +239,25 @@ export const googleCalendarCallback = async (req: Request, res: Response): Promi
       return;
     }
 
+    const identity = tokens.id_token && (await client.verifyIdToken({
+      idToken: tokens.id_token, audience: process.env.GOOGLE_CLIENT_ID_OAUTH?.trim(),
+    })).getPayload();
+    if (!identity || !identity.sub || !identity.email || !identity.email_verified) {
+      res.redirect(frontendAppUrl({ gcal: 'error', reason: 'missing_permission' }));
+      return;
+    }
     const handoff = sealCalendarHandoff({
-      uid: stateUserId,
+      ...intent,
+      sub: identity.sub,
       at: tokens.access_token,
       rt: tokens.refresh_token,
-      em: emailFromIdToken(tokens.id_token),
+      em: identity.email,
       exp: Date.now() + CALENDAR_HANDOFF_TTL_MS,
     });
     res.redirect(frontendAppUrl({ gcal: 'confirm', handoff }));
   } catch (error) {
-    console.error('[googleCalendarController] callback error:', {
-      error: error instanceof Error ? error.message : String(error),
-    });
+    // Verification errors may include the ID token.
+    console.warn('[googleCalendarController] token exchange or verification failed');
     res.redirect(frontendAppUrl({ gcal: 'error', reason: 'token_exchange_failed' }));
   }
 };
@@ -213,37 +275,53 @@ export const googleCalendarComplete = async (req: Request, res: Response): Promi
     if (!requireConfigured(req, res)) return;
 
     const handoff = openCalendarHandoff((req.body ?? {}).handoff);
-    if (!handoff) {
+    if (!handoff?.sub || !handoff.em) {
       sendError(res, req, 400, 'INVALID_HANDOFF', 'errors.googleCalendar.invalidHandoff');
       return;
     }
 
     if (handoff.uid !== req.user.id) {
-      // Someone else's connect link: this person granted calendar access to a
-      // Jarvi account that isn't theirs. The tokens are dropped here (the
-      // handoff is the only copy and it expires in minutes), and the grant is
-      // killed too, unless this person already uses it: a revoke takes every
-      // connection of that Google account with it (see revokeGrant), which
-      // would let anyone with a link disconnect somebody else's Gmail and Calendar.
-      const userId = req.user.id;
-      const inUse =
-        (await getConnection(userId).catch(() => null)) !== null ||
-        (await getGmailTokens(userId).catch(() => null)) !== null;
-      if (!inUse) void revokeGrant(handoff.rt, 'account mismatch');
+      // A revoke could also break the rightful owner's Calendar or Gmail.
+      // Discard this handoff without touching any Google grant.
       sendError(res, req, 403, 'ACCOUNT_MISMATCH', 'errors.googleCalendar.accountMismatch');
       return;
     }
 
     const userId = req.user.id;
     const retirement = channelRetirement(userId);
-    await serializeCalendarChange(userId, () =>
-      saveConnection(userId, { accessToken: handoff.at, refreshToken: handoff.rt }, handoff.em, retirement.capture),
-    );
+    const choice = req.body?.recovery;
+    const recovery = handoff.recoveryVersion && (choice === 'recover' || choice === 'separate')
+      ? { version: handoff.recoveryVersion, choice } : undefined;
+    if (Boolean(handoff.recoveryVersion) !== Boolean(recovery) || (choice !== undefined && !recovery)) {
+      return changed(req, res, handoff.target?.id);
+    }
+    let connectionId: string;
+    try {
+      connectionId = await serializeCalendarChange(userId, () =>
+        saveConnection(userId, { accessToken: handoff.at, refreshToken: handoff.rt }, handoff.em,
+          retirement.capture, handoff.sub, handoff.target, recovery),
+      );
+    } catch (error) {
+      // The redirect discarded the UI selection. Only the authenticated
+      // handoff can identify the original target, even if its grant changed.
+      if (error instanceof CalendarConnectionChanged) return changed(req, res, handoff.target?.id);
+      if (!(error instanceof CalendarRecoveryRequired)) throw error;
+      // No tokens are saved and no sync starts before confirmation. Bind the
+      // decision to this identity, Jarvi user, snapshot and original expiry.
+      res.setHeader('Cache-Control', 'no-store');
+      return sendError(res, req, 409, 'GOOGLE_CALENDAR_RECOVERY_REQUIRED', 'errors.googleCalendar.recoveryRequired',
+        undefined, {
+          email: handoff.em,
+          canConnectSeparately: !handoff.target,
+          expiresAt: handoff.exp,
+          handoff: sealCalendarHandoff({ ...handoff, recoveryVersion: error.version }),
+        });
+    }
     void retirement.stopAfterCommit();
     // First sync in the background: the response doesn't wait for Google.
-    void syncUserCalendar(userId);
+    void syncUserCalendar(userId, { connectionId });
 
-    res.json({ success: true, email: handoff.em });
+    res.json({ success: true, email: handoff.em, connectionId });
   } catch (error) {
     console.error('[googleCalendarController] complete error:', error);
     sendError(res, req, 500, 'GOOGLE_CALENDAR_COMPLETE_FAILED', 'errors.googleCalendar.completeFailed');
@@ -269,33 +347,45 @@ export const googleCalendarSettings = async (req: Request, res: Response): Promi
     }
 
     const userId = req.user.id;
-    const connection = await getConnection(userId);
-    if (!connection) {
+    const expected = await requestedConnection(userId, req.body);
+    if (!expected) {
       sendError(res, req, 400, 'GOOGLE_CALENDAR_NOT_CONNECTED', 'errors.googleCalendar.notConnected');
       return;
     }
 
+    const exportSetting = typeof exportTasks === 'boolean' ? exportTasks : undefined;
+    const applySettings = async () => {
+      // A legacy request without a grant version must not follow a reconnect
+      // while it waits. Refresh the switch values for the same grant only.
+      const current = exportSetting === undefined ? expected : await requestedConnection(userId, req.body);
+      if (current?.id !== expected.id || current.connectedAt !== expected.connectedAt) throw new CalendarConnectionChanged();
+      if (importEvents === false) {
+        await disableCalendarImports(current, exportSetting);
+      } else {
+        await saveSettings(userId, { importEvents: importEvents === true ? true : undefined, exportTasks: exportSetting }, current);
+      }
+      return current;
+    };
+    // Serialize destination changes with one outbound write, never the full sync.
+    const connection = exportSetting === undefined
+      ? await applySettings()
+      : await serializeCalendarChange(userId, applySettings);
+
     const next = {
       importEvents: typeof importEvents === 'boolean' ? importEvents : connection.importEvents,
-      exportTasks: typeof exportTasks === 'boolean' ? exportTasks : connection.exportTasks,
+      exportTasks: exportSetting ?? connection.exportTasks,
     };
-    const exportSetting = typeof exportTasks === 'boolean' ? exportTasks : undefined;
-    if (importEvents === false) {
-      await disableCalendarImports(connection, exportSetting);
-    } else {
-      await saveSettings(userId, { importEvents: importEvents === true ? true : undefined, exportTasks: exportSetting });
-    }
-
     // An import-only retry must not delay newly enabled exports. The
     // account-wide quota guard still applies to both directions.
     if (!connection.importEvents && next.importEvents) {
-      void syncUserCalendar(userId);
+      void syncUserCalendar(userId, { connectionId: connection.id });
     } else if (!connection.exportTasks && next.exportTasks) {
-      void syncUserCalendar(userId, { scope: 'export' });
+      void syncUserCalendar(userId, { scope: 'export', connectionId: connection.id });
     }
 
     res.json({ success: true, ...next });
   } catch (error) {
+    if (error instanceof CalendarConnectionChanged) return changed(req, res);
     console.error('[googleCalendarController] settings error:', error);
     sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
@@ -329,7 +419,27 @@ export const googleCalendarSyncNow = async (req: Request, res: Response): Promis
     }
     if (!requireConfigured(req, res)) return;
 
-    const result = await syncUserCalendar(req.user.id, {
+    const userId = req.user.id;
+    if (auto && req.body?.connectionId === undefined) {
+      const accounts = await listConnections(userId);
+      const results = await Promise.all(accounts.map(account =>
+        syncUserCalendar(userId, { connectionId: account.id, minIntervalMs: AUTO_SYNC_MIN_INTERVAL_MS })));
+      if (results.length <= 1) res.json(results[0] ?? { status: 'not_connected' });
+      else res.json({
+        status: results.every(result => result.status === 'synced') ? 'synced' : 'partial',
+        imported: results.reduce((sum, result) => sum + result.imported, 0),
+        updated: results.reduce((sum, result) => sum + result.updated, 0),
+        removed: results.reduce((sum, result) => sum + result.removed, 0),
+      });
+      return;
+    }
+    const connection = await requestedConnection(userId, req.body);
+    if (!connection) {
+      sendError(res, req, 400, 'GOOGLE_CALENDAR_NOT_CONNECTED', 'errors.googleCalendar.notConnected');
+      return;
+    }
+    const result = await syncUserCalendar(userId, {
+      connectionId: connection.id, expectedGrant: connection.connectedAt,
       minIntervalMs: auto ? AUTO_SYNC_MIN_INTERVAL_MS : MANUAL_SYNC_MIN_INTERVAL_MS,
     });
     if (auto) {
@@ -337,13 +447,14 @@ export const googleCalendarSyncNow = async (req: Request, res: Response): Promis
       return;
     }
 
+    // Even a sync with no imports or writes can outlive the selected
+    // grant. Recheck the original selection before any manual response.
+    if (result.status === 'not_connected') return changed(req, res);
+    await requestedConnection(userId, { connectionId: connection.id, connectedAt: connection.connectedAt });
+
     // Older clients treat any successful response as a completed sync.
     if (result.status === 'continuing' && req.body?.supportsContinuation !== true) {
       sendError(res, req, 409, 'GOOGLE_CALENDAR_SYNC_PENDING', 'errors.googleCalendar.syncPending');
-      return;
-    }
-    if (result.status === 'not_connected') {
-      sendError(res, req, 400, 'GOOGLE_CALENDAR_NOT_CONNECTED', 'errors.googleCalendar.notConnected');
       return;
     }
     if (result.status === 'needs_reconnect') {
@@ -358,6 +469,7 @@ export const googleCalendarSyncNow = async (req: Request, res: Response): Promis
     }
     res.json(result);
   } catch (error) {
+    if (error instanceof CalendarConnectionChanged) return changed(req, res);
     console.error('[googleCalendarController] sync error:', error);
     sendError(res, req, 500, 'GOOGLE_CALENDAR_SYNC_FAILED', 'errors.googleCalendar.syncFailed');
   }
@@ -375,29 +487,32 @@ export const googleCalendarDisconnect = async (req: Request, res: Response): Pro
     }
 
     const userId = req.user.id;
-    const connection = await getConnection(userId);
+    const connection = await requestedConnection(userId, req.body);
     if (!connection) {
       res.json({ success: true, removedTasks: 0 });
       return;
     }
-    const tokens = isGoogleCalendarConfigured() ? await getConnectionTokens(userId).catch(() => null) : null;
     const retirement = channelRetirement(userId);
-    // Atomically fence the worker and remove open mirrors. A newer OAuth
-    // grant supersedes this request, including any remote revocation.
-    const removedTasks = await serializeCalendarChange(userId, () =>
-      deleteConnection(userId, connection.connectedAt, retirement.capture));
-    if (removedTasks === null) {
-      sendError(res, req, 409, 'GOOGLE_CALENDAR_CONNECTION_CHANGED', 'errors.googleCalendar.connectionChanged');
-      return;
-    }
-    await retirement.stopAfterCommit();
-    // With Gmail connected, revoking would disconnect it too.
-    if (tokens && !(await getGmailTokens(userId)) && !(await getConnection(userId))) {
-      void revokeGrant(tokens.refreshToken, 'disconnect');
-    }
+    const removedTasks = await serializeCalendarChange(userId, async () => {
+      const tokens = isGoogleCalendarConfigured() ? await getConnectionTokens(userId, connection.id).catch(() => null) : null;
+      const removed = await deleteConnection(userId, connection.connectedAt, retirement.capture, connection.id);
+      if (removed === null) throw new CalendarConnectionChanged();
+      await retirement.stopAfterCommit();
+      // Gmail uses the same OAuth client. A local disconnect must never
+      // revoke a shared grant. Fence reconnect until revocation finishes.
+      try {
+        if (tokens && !(await getGmailTokens(userId)) && !await sharedCalendarGrant(connection)) {
+          await revokeGrant(tokens.refreshToken, 'disconnect');
+        }
+      } catch {
+        console.warn('[googleCalendarController] skipped revocation after local disconnect');
+      }
+      return removed;
+    });
 
     res.json({ success: true, removedTasks });
   } catch (error) {
+    if (error instanceof CalendarConnectionChanged) return changed(req, res);
     console.error('[googleCalendarController] disconnect error:', error);
     sendError(res, req, 500, 'GOOGLE_CALENDAR_DISCONNECT_FAILED', 'errors.googleCalendar.disconnectFailed');
   }

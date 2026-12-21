@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import type { PoolClient } from 'pg';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
 import { v4 as uuidv4 } from 'uuid';
 import { sendError } from '../i18n/http';
@@ -142,6 +143,26 @@ export const createCategory = async (req: Request, res: Response): Promise<void>
   }
 };
 
+// The category is locked by the caller. Match note and account deletion:
+// lock notes first, then tasks, in ID order even when the UPDATE scans rows
+// in a different order. Each statement updates only the rows it locked.
+async function updateCategoryReferences(
+  client: PoolClient, userId: string, previousName: string, nextName: string | null, now: string,
+): Promise<void> {
+  for (const table of ['notes', 'tasks']) {
+    await client.query(
+      `WITH matching AS (
+         SELECT id FROM ${table}
+         WHERE user_id = $1 AND LOWER(TRIM(category)) = $2
+         ORDER BY id FOR UPDATE
+       )
+       UPDATE ${table} SET category = $3, updated_at = $4
+       WHERE user_id = $1 AND id IN (SELECT id FROM matching)`,
+      [userId, previousName, nextName, now],
+    );
+  }
+}
+
 // Update a category
 export const updateCategory = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -167,7 +188,7 @@ export const updateCategory = async (req: Request, res: Response): Promise<void>
 
         // Check if category exists and belongs to user
         const existingResult = await client.query(
-          'SELECT * FROM categories WHERE id = $1 AND user_id = $2',
+          'SELECT * FROM categories WHERE id = $1 AND user_id = $2 FOR UPDATE',
           [id, userId]
         );
 
@@ -204,23 +225,7 @@ export const updateCategory = async (req: Request, res: Response): Promise<void>
           previousCategoryNameNormalized !== nextCategoryNameNormalized;
 
         if (shouldSyncCategoryReferences) {
-          await client.query(
-            `UPDATE tasks
-             SET category = $1, updated_at = $2
-             WHERE user_id = $3
-               AND category IS NOT NULL
-               AND LOWER(TRIM(category)) = $4`,
-            [nextCategoryName, now, userId, previousCategoryNameNormalized]
-          );
-
-          await client.query(
-            `UPDATE notes
-             SET category = $1, updated_at = $2
-             WHERE user_id = $3
-               AND category IS NOT NULL
-               AND LOWER(TRIM(category)) = $4`,
-            [nextCategoryName, now, userId, previousCategoryNameNormalized]
-          );
+          await updateCategoryReferences(client, userId, previousCategoryNameNormalized, nextCategoryName, now);
 
           const listsResult = await client.query(
             'SELECT id, category_names FROM lists WHERE user_id = $1',
@@ -408,7 +413,7 @@ export const deleteCategory = async (req: Request, res: Response): Promise<void>
 
         // Check if category exists
         const existingResult = await client.query(
-          'SELECT * FROM categories WHERE id = $1 AND user_id = $2',
+          'SELECT * FROM categories WHERE id = $1 AND user_id = $2 FOR UPDATE',
           [id, userId]
         );
 
@@ -423,23 +428,7 @@ export const deleteCategory = async (req: Request, res: Response): Promise<void>
         const categoryNameNormalized = normalizeCategoryName(existingCategory.name);
         const now = new Date().toISOString();
 
-        await client.query(
-          `UPDATE tasks
-           SET category = NULL, updated_at = $1
-           WHERE user_id = $2
-             AND category IS NOT NULL
-             AND LOWER(TRIM(category)) = $3`,
-          [now, userId, categoryNameNormalized]
-        );
-
-        await client.query(
-          `UPDATE notes
-           SET category = NULL, updated_at = $1
-           WHERE user_id = $2
-             AND category IS NOT NULL
-             AND LOWER(TRIM(category)) = $3`,
-          [now, userId, categoryNameNormalized]
-        );
+        await updateCategoryReferences(client, userId, categoryNameNormalized, null, now);
 
         const listsResult = await client.query(
           'SELECT id, category_names FROM lists WHERE user_id = $1',
@@ -590,6 +579,11 @@ export const reorderCategories = async (req: Request, res: Response): Promise<vo
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
+        // Lock in the same order as account deletion, independently of the requested positions.
+        await client.query(
+          'SELECT id FROM categories WHERE user_id = $1 AND id = ANY($2::text[]) ORDER BY id FOR UPDATE',
+          [userId, ids],
+        );
         for (let i = 0; i < ids.length; i++) {
           await client.query(
             'UPDATE categories SET position = $1 WHERE id = $2 AND user_id = $3',

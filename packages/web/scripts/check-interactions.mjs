@@ -167,10 +167,591 @@ async function checkCalendar(page, visit) {
   await page.route('**/api/google-calendar/disconnect', route =>
     route.fulfill({ status: 409, json: { code: 'GOOGLE_CALENDAR_CONNECTION_CHANGED' } }));
   await disconnect.click();
+  await page.getByText(/Desconectar original/).waitFor();
+  await disconnect.click();
   await page.getByText(email, { exact: true }).waitFor();
   assert.equal(await page.getByText('Google Calendar desconectado.').count(), 0);
+  const accounts = calendarAccounts;
+  let listedAccounts = accounts;
+  await page.route('**/api/google-calendar/status', route =>
+    route.fulfill({ json: { configured: true, connected: true, taskExportActive: true, accounts: listedAccounts } }));
+  await visit('/apps?app=google-calendar');
+  const selector = page.getByRole('combobox', { name: 'Conta do Google' });
+  const chooseAccount = async id => {
+    await page.getByRole('combobox', { name: 'Conta do Google', disabled: false }).press('Enter');
+    await page.getByRole('option', { name: new RegExp(id + '@example') }).click();
+  };
+  const addAccount = page.getByRole('button', { name: 'Conectar outra conta' });
+  await addAccount.waitFor();
+  assert.match(await selector.innerText(), /work@example\.test/);
+
+  // Reauthorization moves the initially displayed account to the end.
+  // A retry must still target that account, using the refreshed grant.
+  const renewed = { ...accounts[0], connectedAt: 'v3' };
+  const staleSync = async nextAccounts => {
+    await page.route('**/api/google-calendar/sync', route => {
+      listedAccounts = nextAccounts;
+      return route.fulfill({ status: 409, json: { code: 'GOOGLE_CALENDAR_CONNECTION_CHANGED' } });
+    }, { times: 1 });
+    await sync.click();
+  };
+  const reordered = page.waitForResponse('**/api/google-calendar/status');
+  await staleSync([accounts[1], renewed]);
+  await (await reordered).finished();
+  await selector.click();
+  assert.match(await page.getByRole('option').first().innerText(), /home@example\.test/);
+  await page.getByRole('option', { name: /work@example/ }).click();
+  assert.match(await selector.innerText(), /work@example\.test/);
+  const retry = page.waitForRequest('**/api/google-calendar/sync');
+  await sync.press('Enter');
+  assert.deepEqual((await retry).postDataJSON(), {
+    connectionId: 'work', connectedAt: 'v3', supportsContinuation: true,
+  });
+
+  await page.getByText(/A sincronização continua/).waitFor();
+  await chooseAccount('home');
+  assert.match(await selector.innerText(), /home@example\.test/);
+  const destination = page.getByRole('switch', { name: 'Tarefas na agenda' });
+  assert.equal(await destination.isChecked(), false);
+  const changeDestination = (id, { loseResponse = false } = {}) => {
+    return page.route('**/api/google-calendar/settings', route => {
+      listedAccounts = [accounts[1], renewed].map(account => ({ ...account, exportTasks: account.id === id }));
+      if (loseResponse) return route.abort();
+      return route.fulfill({ json: { success: true } });
+    }, { times: 1 });
+  };
+  await changeDestination('home');
+  const change = page.waitForRequest('**/api/google-calendar/settings');
+  await destination.press('Space');
+  assert.deepEqual((await change).postDataJSON(), { connectionId: 'home', connectedAt: 'v2', exportTasks: true });
+  await page.getByRole('switch', { name: 'Tarefas na agenda', checked: true }).waitFor();
+  // Another tab moved the destination to work before home was disabled.
+  // Neither grant changed, so the PATCH is still accepted.
+  await changeDestination('work');
+  await destination.press('Space');
+  await page.getByRole('switch', { name: 'Tarefas na agenda', checked: false }).waitFor();
+  assert.match(await selector.innerText(), /home@example\.test/);
+  await selector.click();
+  assert.match(await page.getByRole('option', { name: /work@example/ }).innerText(), /recebe tarefas/);
+  await page.getByRole('option', { name: /home@example/ }).click();
+  // The second write is applied but its response and the first reread fail.
+  await changeDestination('home', { loseResponse: true });
+  await page.route('**/api/google-calendar/status', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  await destination.press('Space');
+  await page.getByText('Erro ao verificar a conexão com o Google Calendar').waitFor();
+  assert.equal(await destination.count(), 0);
+  await page.getByRole('button', { name: 'Tentar de novo' }).click();
+  await page.getByRole('switch', { name: 'Tarefas na agenda', checked: true }).waitFor();
+  assert.match(await selector.innerText(), /home@example\.test/);
+  await chooseAccount('work');
+  assert.equal(await destination.isChecked(), false);
+  const manual = page.waitForRequest('**/api/google-calendar/sync');
+  await sync.click();
+  assert.equal((await manual).postDataJSON().connectionId, 'work');
+  await chooseAccount('home');
+  await disconnect.click();
+  await page.getByText(/Desconectar home/).waitFor();
+  const remove = page.waitForRequest('**/api/google-calendar/disconnect');
+  await disconnect.click();
+  assert.deepEqual((await remove).postDataJSON(), { connectionId: 'home', connectedAt: 'v2' });
+  await selector.waitFor();
+
+  // Adopt a replacement only if the selected account disappeared. Keep
+  // that replacement selected even when the previous account comes back.
+  await staleSync([renewed]);
+  await page.getByText(renewed.email, { exact: true }).waitFor();
+  await staleSync([accounts[1], renewed]);
+  await selector.waitFor();
+  assert.match(await selector.innerText(), /work@example\.test/);
+
+  // An OAuth return mounts a new page. The validated target of a stale
+  // handoff is still the second account after a concurrent reconnection.
+  await page.route('**/api/google-calendar/complete', route => route.fulfill({ status: 409, json: {
+    code: 'GOOGLE_CALENDAR_CONNECTION_CHANGED', connectionId: 'work', error: 'Conexão alterada',
+  } }));
+  await visit('/apps?app=google-calendar&gcal=confirm&handoff=stale');
+  await page.getByText('Conexão alterada', { exact: true }).waitFor();
+  assert.match(await selector.innerText(), /work@example\.test/);
+  assert.ok(!page.url().includes('handoff'));
+  const afterOAuth = page.waitForRequest('**/api/google-calendar/sync');
+  await sync.press('Enter');
+  assert.deepEqual((await afterOAuth).postDataJSON(), {
+    connectionId: 'work', connectedAt: 'v3', supportsContinuation: true,
+  });
+  await page.getByText(/A sincronização continua/).waitFor();
+
+  // A failed refetch must not undo a confirmed disconnect, including
+  // removal of the last account.
+  const count = page.getByText('2 contas conectadas', { exact: true });
+  await count.waitFor();
+  await page.route('**/api/google-calendar/status', route => route.fulfill({ status: 503, json: {} }));
+  await page.route('**/api/google-calendar/disconnect', route => route.fulfill({ json: { success: true } }));
+  for (const account of [renewed, accounts[1]]) {
+    await disconnect.click();
+    await page.getByText(`Desconectar ${account.email}?`, { exact: false }).waitFor();
+    const deletion = page.waitForRequest('**/api/google-calendar/disconnect');
+    await disconnect.click();
+    assert.deepEqual((await deletion).postDataJSON(), { connectionId: account.id, connectedAt: account.connectedAt });
+    await page.getByText('Erro ao verificar a conexão com o Google Calendar').waitFor();
+    assert.equal(await selector.count(), 0);
+    assert.equal(await page.getByText(account.email, { exact: true }).count(), 0);
+    if (account.id === 'work') {
+      await page.getByText(accounts[1].email, { exact: true }).waitFor();
+    } else {
+      await page.getByRole('button', { name: 'Conectar com Google' }).waitFor();
+      assert.equal(await sync.count(), 0);
+      assert.equal(await disconnect.count(), 0);
+    }
+
+    const reload = page.waitForResponse('**/api/google-calendar/status');
+    await page.keyboard.press('Escape');
+    assert.equal((await reload).status(), 503);
+    await page.waitForURL('**/apps');
+    assert.equal(await count.count(), 0);
+    const home = page.getByText(`Conectado em ${accounts[1].email}.`, { exact: true });
+    if (account.id === 'work') {
+      // Let only the reopened dialog load its remaining account.
+      await page.route('**/api/google-calendar/status', route => route.fulfill({ json: {
+        configured: true, connected: true, accounts: [accounts[1]], email: accounts[1].email,
+      } }), { times: 1 });
+      await home.click();
+      await disconnect.waitFor();
+    } else {
+      const calendar = page.getByRole('listitem').filter({
+        has: page.getByRole('button', { name: 'Google Calendar', exact: true }),
+      });
+      await calendar.getByRole('button', { name: 'Conectar', exact: true }).waitFor();
+      assert.equal(await home.count(), 0);
+    }
+  }
+
+  // A second tab refreshed the grant during an attempted reconnect.
+  let version = 'stale';
+  await page.route('**/api/google-calendar/status', route => route.fulfill({ json: {
+    configured: true, connected: true, accounts: [{ ...accounts[0], connectedAt: version,
+      needsReconnect: version === 'stale' }],
+  } }));
+  await page.route('**/api/google-calendar/connect?*', route => {
+    assert.equal(new URL(route.request().url()).searchParams.get('connectedAt'), 'stale');
+    version = 'fresh';
+    return route.fulfill({ status: 409, json: { code: 'GOOGLE_CALENDAR_CONNECTION_CHANGED' } });
+  });
+  await visit('/apps?app=google-calendar');
+  await page.route('**/api/google-calendar/connect?*', route =>
+    route.fulfill({ status: 400, json: { error: 'Adicionar conta' } }), { times: 1 });
+  const add = page.waitForRequest('**/api/google-calendar/connect*');
+  await addAccount.click();
+  assert.equal(new URL((await add).url()).search, '?intent=add');
+  await page.getByText('Adicionar conta', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Conectar de novo' }).click();
+  await sync.waitFor();
+  assert.equal(version, 'fresh');
+
+  // An identity-less history requires a decision before a sync can start.
+  const attempts = [];
+  await page.route('**/api/google-calendar/complete', route => {
+    const body = route.request().postDataJSON();
+    attempts.push(body);
+    return body.recovery
+      ? route.fulfill({ json: { success: true, connectionId: 'work' } })
+      : route.fulfill({ status: 409, json: { code: 'GOOGLE_CALENDAR_RECOVERY_REQUIRED',
+          email: accounts[0].email, handoff: 'sealed-decision', canConnectSeparately: true } });
+  });
+  await visit('/apps?app=google-calendar&gcal=confirm&handoff=first');
+  await page.getByText(/Só recupere o histórico se work@example.test/).waitFor();
+  assert.equal(attempts.length, 1);
+  assert.ok(!page.url().includes('handoff'));
+  await page.getByRole('button', { name: 'Sim, recuperar histórico' }).click();
+  await sync.waitFor();
+  assert.deepEqual(attempts, [{ handoff: 'first' }, { handoff: 'sealed-decision', recovery: 'recover' }]);
+
+  // Recovery may fail either before commit or after it. Read status before
+  // allowing a retry, including when that read itself has to be retried.
+  const decisions = [];
+  const recover = page.getByRole('button', { name: 'Sim, recuperar histórico' });
+  const separate = page.getByRole('button', { name: 'Conectar como outra conta' });
+  const currentTime = await page.evaluate(() => Date.now());
+  let deadline = currentTime + 60_000;
+  let failure = 'before';
+  let saved;
+  let reads = 0;
+  await page.route('**/api/google-calendar/status', route => {
+    reads++;
+    if (failure === 'after' && saved && reads === 1) return route.fulfill({ status: 503, json: {} });
+    return route.fulfill({ json: {
+      configured: true, connected: true, accounts: saved ? [renewed, saved] : [renewed],
+    } });
+  });
+  await page.route('**/api/google-calendar/complete', route => {
+    const body = route.request().postDataJSON();
+    if (!body.recovery) return route.fulfill({ status: 409, json: {
+      code: 'GOOGLE_CALENDAR_RECOVERY_REQUIRED', email: accounts[1].email, expiresAt: deadline,
+      handoff: 'sealed-retry', canConnectSeparately: true,
+    } });
+    decisions.push(body);
+    reads = 0;
+    if (failure === 'before') return route.fulfill({ status: 503, json: {} });
+    if (failure === 'terminal') return route.fulfill({ status: 400, json: { error: 'Autorização inválida' } });
+    saved = { ...accounts[1], id: body.recovery === 'recover' ? 'legacy' : 'home' };
+    if (failure === 'after') return route.abort();
+    return route.fulfill({ json: { success: true, connectionId: saved.id } });
+  });
+  const startRecovery = () => visit('/apps?app=google-calendar&gcal=confirm&handoff=challenge');
+  await startRecovery();
+  await recover.click();
+  await page.getByText('Erro ao conectar o Google Calendar', { exact: true }).waitFor();
+  await recover.waitFor({ timeout: 3000 });
+  assert.ok(!page.url().includes('handoff'));
+  assert.ok(reads > 0);
+  failure = null;
+  await recover.click();
+  await sync.waitFor();
+  assert.deepEqual(decisions, Array(2).fill({ handoff: 'sealed-retry', recovery: 'recover' }));
+  assert.match(await selector.innerText(), /home@example\.test/);
+
+  failure = 'after';
+  saved = undefined;
+  await startRecovery();
+  await separate.click();
+  await page.getByText('Erro ao verificar a conexão com o Google Calendar').waitFor();
+  assert.equal(await separate.count(), 0);
+  await page.getByRole('button', { name: 'Tentar de novo' }).click();
+  await sync.waitFor();
+  assert.match(await selector.innerText(), /home@example\.test/);
+  assert.deepEqual(decisions.slice(2), [{ handoff: 'sealed-retry', recovery: 'separate' }]);
+  assert.equal(reads, 2);
+
+  saved = undefined;
+  failure = 'terminal';
+  await startRecovery();
+  await recover.click();
+  await page.getByText('Autorização inválida', { exact: true }).waitFor();
+  assert.equal(await recover.count(), 0);
+  await startRecovery();
+  await recover.waitFor();
+  await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  await sync.waitFor();
+  deadline = currentTime - 1;
+  await startRecovery();
+  await page.getByText('A conexão expirou. Tente conectar de novo.').waitFor();
+  assert.equal(await recover.count(), 0);
+  assert.equal(decisions.length, 4);
+
   await page.unroute('**/api/tasks');
+  let taskExportActive = true;
+  await page.route('**/api/google-calendar/status', route =>
+    route.fulfill({ json: { configured: true, connected: taskExportActive, taskExportActive } }));
+  await visit('/tasks');
+  // Wait for the task list to mount before switching the composer to task mode.
+  await page.getByText(tasks.at(-1).title, { exact: true }).first().waitFor();
+  const toggle = page.getByRole('switch', { name: 'Sincronizar com Google Calendar', exact: true });
+  const bar = page.locator('[data-control-bar]');
+  await bar.locator('button[aria-pressed=false]').click();
+  const title = bar.locator('input[type=text]');
+  await title.fill('Tarefa privada');
+  await bar.getByText('Hoje', { exact: true }).click();
+  await page.getByRole('button', { name: 'Definir Horário' }).click();
+  await page.locator('[data-time-value="10:00"]').click();
+  // Choosing a time leaves the date picker open until the next outside click.
+  await page.mouse.click(5, 5);
+  assert.equal(await toggle.isChecked(), true);
+  await toggle.press('Space');
+  assert.equal(await toggle.isChecked(), false);
+  // The POST persisted before its response failed. Wait for a new list
+  // before allowing another submission of the preserved draft.
+  const reread = Promise.withResolvers();
+  let submissions = 0;
+  const uncertainCreate = async route => {
+    if (route.request().method() === 'POST') {
+      submissions++;
+      return route.fulfill({ status: 500, json: {} });
+    }
+    await reread.promise;
+    return route.fulfill({ json: [{ ...task, id: 'post-lost', title: 'Tarefa privada', calendar_export: false }, ...tasks] });
+  };
+  await page.route('**/api/tasks', uncertainCreate);
+  const reloading = page.waitForRequest(req => req.url().endsWith('/api/tasks') && req.method() === 'GET');
+  try {
+    await title.press('Enter');
+    await reloading;
+    assert.equal(await toggle.isEnabled(), false);
+    await title.press('Enter');
+  } finally {
+    reread.resolve();
+  }
+  await page.getByText('Tarefa privada', { exact: true }).first().waitFor();
+  assert.equal(submissions, 1);
+  await page.unroute('**/api/tasks', uncertainCreate);
+  const unconfirmed = page.getByText('Não foi possível confirmar a criação. Confira a lista antes de tentar de novo.');
+  await unconfirmed.waitFor();
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 360, height: 740 });
+  assert.equal(await unconfirmed.evaluate(label => label.offsetWidth <= label.parentElement.clientWidth), true);
+  await page.setViewportSize(viewport);
+  assert.equal(await title.inputValue(), 'Tarefa privada');
+  assert.equal(await toggle.isChecked(), false);
+  assert.equal(await toggle.isEnabled(), true);
+  assert.equal(await page.getByText('Tarefa criada com sucesso').count(), 0);
+  // If even the reread fails, the user must know the list may be stale.
+  await title.fill('Outra tarefa privada');
+  const offline = route => route.fulfill({ status: 503, json: {} });
+  await page.route('**/api/tasks', offline);
+  await title.press('Enter');
+  await page.getByText('Criação sem confirmação. Atualize a lista antes de tentar de novo.').waitFor();
+  await page.unroute('**/api/tasks', offline);
+  assert.equal(await toggle.isEnabled(), true);
+  assert.equal(await toggle.isChecked(), false);
+  assert.equal(await title.inputValue(), 'Outra tarefa privada');
+
+  const created = page.waitForRequest(req => req.url().endsWith('/api/tasks') && req.method() === 'POST');
+  const finishCreate = Promise.withResolvers();
+  let creations = 0;
+  await page.route('**/api/tasks', async route => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: tasks });
+    creations++;
+    await finishCreate.promise;
+    return route.fulfill({ json: { ...task, id: 'created', calendar_export: false } });
+  });
+  try {
+    await title.press('Enter');
+    const payload = (await created).postDataJSON();
+    assert.equal(payload.calendar_export, false);
+    assert.equal(payload.time, '10:00');
+    assert.equal(await toggle.isEnabled(), false);
+    await title.press('Enter');
+  } finally {
+    finishCreate.resolve();
+  }
+  await toggle.waitFor({ state: 'detached' });
+  assert.equal(creations, 1);
   await page.clock.setFixedTime(new Date(today));
+  await visit('/tasks');
+  await page.getByText(tasks[1].title, { exact: true }).first().click();
+  const edits = [];
+  const releaseEnable = Promise.withResolvers();
+  let savedExport = true;
+  await page.route('**/api/tasks', route => route.fulfill({
+    json: tasks.map(row => row.id === '1' ? { ...row, calendar_export: savedExport } : row),
+  }));
+  await page.route('**/api/tasks/1', async route => {
+    const patch = route.request().postDataJSON();
+    edits.push(patch);
+    if (patch.calendar_export) await releaseEnable.promise;
+    savedExport = patch.calendar_export;
+    await route.fulfill({ json: { ...tasks[1], calendar_export: savedExport } });
+  });
+  const edited = page.waitForResponse('**/api/tasks/1');
+  await toggle.press('Space');
+  await edited;
+  await page.getByRole('switch', { name: 'Sincronizar com Google Calendar', checked: false }).waitFor();
+  assert.deepEqual(edits, [{ calendar_export: false }]);
+
+  // Hold the enable PUT so a concurrent disable would reach the server first.
+  const enabling = page.waitForRequest('**/api/tasks/1');
+  const disabled = page.waitForResponse(response => response.url().endsWith('/api/tasks/1') &&
+    response.request().postDataJSON().calendar_export === false);
+  try {
+    await toggle.dblclick();
+    await enabling;
+    await page.getByRole('switch', { name: 'Sincronizar com Google Calendar', checked: false }).waitFor();
+    assert.deepEqual(edits, [{ calendar_export: false }, { calendar_export: true }]);
+  } finally {
+    releaseEnable.resolve();
+  }
+  await disabled;
+  assert.deepEqual(edits.map(edit => edit.calendar_export), [false, true, false]);
+  assert.equal(savedExport, false);
+  await visit('/tasks');
+  await page.getByText(tasks[1].title, { exact: true }).first().click();
+  assert.equal(await toggle.isChecked(), false);
+  await page.unroute('**/api/tasks/1');
+  await page.unroute('**/api/tasks');
+
+  // An untimed task can become exportable while the opt-out is in flight.
+  // If it fails, even a failed reconciliation must not leave the switch off.
+  for (const rejected of [false, true]) {
+    const row = { ...tasks[1], calendar_export: true };
+    const release = Promise.withResolvers();
+    const writes = [];
+    let failReads = false;
+    await page.route('**/api/tasks', route => route.fulfill(failReads
+      ? { status: 503, json: {} } : { json: [row] }));
+    await page.route('**/api/tasks/1', async route => {
+      const patch = route.request().postDataJSON();
+      writes.push(patch);
+      if ('calendar_export' in patch) {
+        await release.promise;
+        if (rejected) {
+          failReads = true;
+          return route.fulfill({ status: 500, json: {} });
+        }
+      }
+      Object.assign(row, patch);
+      return route.fulfill({ json: row });
+    });
+    await visit('/tasks');
+    await page.getByText(row.title, { exact: true }).first().click();
+    const preference = page.waitForRequest('**/api/tasks/1');
+    const settled = rejected
+      ? page.getByText('Não foi possível atualizar as tarefas. Mostrando a última lista disponível.').waitFor()
+      : page.waitForResponse(res => res.url().endsWith('/api/tasks/1') && res.request().postDataJSON().time === '10:00');
+    try {
+      await toggle.press('Space');
+      await preference;
+      await page.locator('[class*="chipsContainer"]').getByText('Hoje', { exact: true }).first().click();
+      await page.getByRole('button', { name: 'Definir Horário' }).click();
+      await page.locator('[data-time-value="10:00"]').click();
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.deepEqual(writes, [{ calendar_export: false }]);
+    } finally {
+      release.resolve();
+    }
+    await settled;
+    assert.deepEqual(writes, rejected ? [{ calendar_export: false }] : [{ calendar_export: false }, { time: '10:00' }]);
+    assert.equal(await toggle.isChecked(), rejected);
+    assert.equal(row.calendar_export, rejected);
+    await page.unroute('**/api/tasks/1');
+    await page.unroute('**/api/tasks');
+  }
+
+  // A recurrence and an undo receipt both copy the persisted preference.
+  // Delay the first response *after* applying the enable on the server.
+  for (const action of ['complete', 'delete']) {
+    const row = { ...tasks[1], time: '09:00', calendar_export: false, recurrence_type: 'daily' };
+    const started = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const writes = [];
+    let snapshot;
+    await page.route('**/api/tasks', route => route.fulfill({ json: [row] }));
+    await page.route('**/api/tasks/1', async route => {
+      row.calendar_export = route.request().postDataJSON().calendar_export;
+      writes.push(row.calendar_export);
+      if (row.calendar_export) {
+        started.resolve();
+        await release.promise;
+      }
+      await route.fulfill({ json: row });
+    });
+    const path = action === 'complete' ? '**/api/tasks/1/toggle' : '**/api/tasks/1?undo=1';
+    await page.route(path, route => {
+      snapshot = { ...row };
+      writes.push(action);
+      return route.fulfill({ json: action === 'complete'
+        ? { ...row, completed: true, next_occurrence: { ...snapshot, id: 'next' } }
+        : { receipt: 'saved' } });
+    });
+    await visit('/tasks');
+    await page.getByText(row.title, { exact: true }).first().click();
+    assert.equal(await toggle.isChecked(), false);
+    const saved = page.waitForResponse(path);
+    try {
+      await toggle.dblclick();
+      await started.promise;
+      if (action === 'complete') {
+        await page.getByRole('checkbox', { name: 'Marcar como concluída', exact: true }).last().click();
+      } else {
+        await page.getByRole('button', { name: 'Excluir tarefa', exact: true }).first().click();
+      }
+    } finally {
+      release.resolve();
+    }
+    await saved;
+    assert.deepEqual(writes, [true, false, action]);
+    assert.equal(snapshot.calendar_export, false);
+    if (action === 'delete') {
+      await page.route('**/api/tasks/1/restore', route => route.fulfill({ json: snapshot }));
+      await page.getByRole('button', { name: 'Desfazer', exact: true }).click();
+      await page.getByText('Tarefa restaurada', { exact: true }).waitFor();
+      await page.getByText(row.title, { exact: true }).first().click();
+      assert.equal(await toggle.isChecked(), false);
+      await page.unroute('**/api/tasks/1/restore');
+    }
+    await page.unroute(path);
+    await page.unroute('**/api/tasks/1');
+    await page.unroute('**/api/tasks');
+  }
+
+  taskExportActive = false;
+  await visit('/tasks');
+  await page.getByText(tasks[1].title, { exact: true }).first().click();
+  await page.getByText(/Esta preferência vale quando/).waitFor();
+  assert.equal(await toggle.isChecked(), true);
+
+  // Undo must use the original identity even when the active account changed.
+  // The details panel also contains this title. Count only list rows and
+  // wait for the cache update on each side of the restore request.
+  const rowTitle = page.locator('[class*="taskItem_"]').getByText(tasks[1].title, { exact: true });
+  const restored = { ...tasks[1], calendar_export: true };
+  let legacyUndo = false;
+  await page.route('**/api/tasks/1?undo=1', route =>
+    route.fulfill(legacyUndo ? { status: 204 } : { json: { receipt: 'single-use' } }));
+  await page.route('**/api/tasks/1/restore', route => route.fulfill({ json: restored }));
+  const removed = page.waitForRequest('**/api/tasks/1?undo=1');
+  await page.getByRole('button', { name: 'Excluir tarefa', exact: true }).first().click();
+  assert.equal((await removed).method(), 'DELETE');
+  await rowTitle.waitFor({ state: 'detached' });
+  const restore = page.waitForRequest('**/api/tasks/1/restore');
+  await page.getByRole('button', { name: 'Desfazer', exact: true }).click();
+  assert.deepEqual((await restore).postDataJSON(), { receipt: 'single-use' });
+  await page.getByText('Tarefa restaurada', { exact: true }).waitFor();
+  await rowTitle.waitFor();
+  assert.equal(await rowTitle.count(), 1);
+
+  // The HTTP client can emit a global upgrade event before the caller
+  // sees the error. Exercise both the receipt and legacy POST paths.
+  const limit = { error: 'plan_limit_reached', kind: 'task', limit: 15 };
+  for (const { legacy, status, json, active = false } of [
+    { legacy: false, status: 201, json: { ...restored, title: 'Previous session only' } },
+    { legacy: false, status: 403, json: limit },
+    { legacy: true, status: 403, json: limit },
+    { legacy: true, status: 403, json: { code: 'SUBSCRIPTION_REQUIRED' } },
+    { legacy: false, status: 403, json: limit, active: true },
+  ]) {
+    legacyUndo = legacy;
+    await visit('/tasks');
+    await rowTitle.click();
+    await page.getByRole('button', { name: 'Excluir tarefa', exact: true }).first().click();
+    await rowTitle.waitFor({ state: 'detached' });
+    await page.evaluate(() => {
+      window.planEvents = [];
+      for (const name of ['jarvi:plan_required', 'jarvi:subscription_required']) {
+        window.addEventListener(name, () => window.planEvents.push(name));
+      }
+    });
+    const path = legacy ? '/api/tasks' : '/api/tasks/1/restore';
+    const reply = async route => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      if (!active) await page.evaluate(() => localStorage.setItem('jarvi_token', 'another-session'));
+      await route.fulfill({ status, json });
+    };
+    await page.route('**' + path, reply);
+    const response = page.waitForResponse(res => res.url().endsWith(path) && res.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Desfazer', exact: true }).click();
+    await (await response).finished();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.deepEqual(await page.evaluate(() => window.planEvents), active ? ['jarvi:plan_required'] : []);
+    assert.equal(await page.getByText('Previous session only', { exact: true }).count(), 0);
+    assert.equal(await page.getByText('Tarefa restaurada', { exact: true }).count(), 0);
+    if (!active) assert.equal(await page.getByText('Não foi possível desfazer.', { exact: true }).count(), 0);
+    await page.unroute('**' + path, reply);
+  }
+
+  for (const [status, json] of [
+    [200, { configured: false }],
+    [200, { configured: true, connected: true }], // A server that ignores calendar_export.
+    [404, { error: 'Calendar unavailable' }],
+    [503, { error: 'Calendar unavailable' }],
+  ]) {
+    await page.route('**/api/google-calendar/status', route => route.fulfill({ status, json }));
+    await visit('/tasks');
+    const unavailable = page.waitForResponse('**/api/google-calendar/status');
+    await page.getByText(tasks[1].title, { exact: true }).first().click();
+    const response = await unavailable;
+    assert.equal(response.status(), status);
+    assert.deepEqual(await response.json(), json);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await toggle.count(), 0);
+  }
 }
 
 async function confirmComposition(field) {
@@ -353,6 +934,47 @@ async function checkOnboarding(browser) {
   console.log('check:interactions OK onboarding');
 }
 
+const calendarAccounts = [
+  { id: 'work', email: 'work@example.test', connectedAt: 'v1', importEvents: true, exportTasks: true },
+  { id: 'home', email: 'home@example.test', connectedAt: 'v2', importEvents: true, exportTasks: false },
+];
+
+async function checkAccountSelector(browser) {
+  const page = await browser.newPage({ locale: 'pt-BR', reducedMotion: 'reduce' });
+  page.setDefaultTimeout(8000);
+  await page.route('**/*', mockApp);
+  await page.routeWebSocket('**/*', socket => socket.close());
+  await page.addInitScript(() => localStorage.setItem('jarvi_token', 'local-test'));
+  await page.route('**/api/google-calendar/status', route =>
+    route.fulfill({ json: { configured: true, connected: true, taskExportActive: true, accounts: calendarAccounts } }));
+  const selector = page.getByRole('combobox', { name: 'Conta do Google' });
+  const option = page.getByRole('option', { name: /home@example/ });
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 750 });
+    await page.goto(origin + '/apps?app=google-calendar');
+    await selector.press('Enter');
+    await option.waitFor();
+    if (width === 375) await option.focus();
+    await page.keyboard.press('Escape');
+    await option.waitFor({ state: 'hidden' });
+    assert.equal(await selector.getAttribute('aria-expanded'), 'false');
+    assert.ok(await selector.evaluate(el => el === document.activeElement));
+    assert.match(await selector.innerText(), /work@example\.test/);
+    // A pointer can open a list without giving its trigger keyboard focus.
+    await selector.click();
+    await option.waitFor();
+    await selector.blur();
+    await page.keyboard.press('Escape');
+    await option.waitFor({ state: 'hidden' });
+    assert.ok(await selector.evaluate(el => el === document.activeElement));
+    await page.keyboard.press('Escape');
+    await selector.waitFor({ state: 'hidden' });
+    await page.waitForURL('**/apps');
+  }
+  await page.close();
+  console.log('check:interactions OK Calendar selector Escape (dialog and bottom sheet)');
+}
+
 async function checkChatOwnership(browser) {
   const page = await browser.newPage({ locale: 'pt-BR', reducedMotion: 'reduce' });
   page.setDefaultTimeout(8000);
@@ -374,6 +996,7 @@ async function checkChatOwnership(browser) {
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 try {
+  await checkAccountSelector(browser);
   await checkOnboarding(browser);
   await checkChatOwnership(browser);
   await checkGroupedList(browser);

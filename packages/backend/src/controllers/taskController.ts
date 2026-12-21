@@ -12,7 +12,9 @@ import {
 import { RecurrenceType } from '../types/recurrence';
 import { recordTaskCreated } from '../services/taskTelemetry';
 import { sendError } from '../i18n/http';
-import { isProUser, proRequiredBody, releaseUsage } from '../services/planService';
+import { isProUser, planLimitBody, proRequiredBody, releaseUsage } from '../services/planService';
+import { deleteWithUndo, restoreDeletedTask, UndoQuotaExceeded, UndoReceiptTooLarge } from '../services/taskUndo';
+import { calendarDb, CalendarConnectionChanged } from '../services/googleCalendar/store';
 import { requestCalendarExport } from '../services/googleCalendar/sync';
 
 const VALID_RECURRENCE_TYPES: RecurrenceType[] = [
@@ -95,6 +97,7 @@ export const createTask = async (
       priority,
       category,
       important,
+      calendar_export,
       time,
       dueDate,
       recurrence_type,
@@ -109,6 +112,11 @@ export const createTask = async (
 
     if (!userId) {
       sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
+      return;
+    }
+
+    if (calendar_export !== undefined && typeof calendar_export !== 'boolean') {
+      sendError(res, req, 400, 'INVALID_CALENDAR_EXPORT', 'errors.googleCalendar.invalidSettings');
       return;
     }
 
@@ -137,8 +145,8 @@ export const createTask = async (
       try {
         // Inserir diretamente (colunas já existem)
         await client.query(
-          `INSERT INTO tasks (id, user_id, title, description, priority, category, important, time, due_date, recurrence_type, recurrence_config, recurrence_until, created_at, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+          `INSERT INTO tasks (id, user_id, title, description, priority, category, important, time, due_date, recurrence_type, recurrence_config, recurrence_until, created_at, updated_at, calendar_export)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
           [
             taskId,
             userId,
@@ -154,6 +162,7 @@ export const createTask = async (
             sanitizedRecurrenceUntil,
             now,
             now,
+            calendar_export ?? true,
           ]
         );
 
@@ -166,8 +175,8 @@ export const createTask = async (
       // SQLite
       const db = getDatabase();
       await db.run(
-        `INSERT INTO tasks (id, user_id, title, description, priority, category, important, time, due_date, recurrence_type, recurrence_config, recurrence_until, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO tasks (id, user_id, title, description, priority, category, important, time, due_date, recurrence_type, recurrence_config, recurrence_until, created_at, updated_at, calendar_export)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           taskId,
           userId,
@@ -183,6 +192,7 @@ export const createTask = async (
           sanitizedRecurrenceUntil,
           now,
           now,
+          calendar_export ?? true,
         ]
       );
 
@@ -273,6 +283,7 @@ export const updateTask = async (
       priority,
       category,
       important,
+      calendar_export,
       time,
       dueDate,
       recurrence_type,
@@ -287,6 +298,11 @@ export const updateTask = async (
       return;
     }
 
+    if (calendar_export !== undefined && typeof calendar_export !== 'boolean') {
+      sendError(res, req, 400, 'INVALID_CALENDAR_EXPORT', 'errors.googleCalendar.invalidSettings');
+      return;
+    }
+
     // Only write the fields the caller edited. A calendar import may have
     // moved or cancelled this task between the ownership check and the UPDATE.
     const patch = {
@@ -296,6 +312,7 @@ export const updateTask = async (
       priority,
       category,
       important,
+      calendar_export,
       time: time === undefined ? undefined : sanitizeTimeString(time),
       due_date: dueDate === '' ? null : dueDate,
       recurrence_type: recurrence_type === undefined ? undefined : sanitizeRecurrenceType(recurrence_type),
@@ -370,7 +387,7 @@ export const updateTask = async (
       completed !== undefined;
     if (scheduleChanged && updatedTask) {
       if (updatedTask.completed) {
-        await cancelPendingRemindersForTask(id);
+        await cancelPendingRemindersForTask(id, userId);
       } else {
         await rescheduleRemindersForTask(id);
       }
@@ -400,56 +417,66 @@ export const deleteTask = async (
       return;
     }
 
-    let existingTask;
-
-    if (isPostgreSQL()) {
-      // PostgreSQL
-      const pool = getPool();
-      const client = await pool.connect();
-      try {
-        // Check if task exists and belongs to user
-        const existingResult = await client.query(
-          'SELECT * FROM tasks WHERE id = $1 AND user_id = $2',
-          [id, userId]
-        );
-
-        if (existingResult.rows.length === 0) {
-          sendError(res, req, 404, 'TASK_NOT_FOUND', 'errors.tasks.notFound');
-          return;
-        }
-
-        await client.query('DELETE FROM tasks WHERE id = $1 AND user_id = $2', [
-          id,
-          userId,
-        ]);
-      } finally {
-        client.release();
-      }
-    } else {
-      // SQLite
-      const db = getDatabase();
-
-      // Check if task exists and belongs to user
-      existingTask = await db.get(
-        'SELECT * FROM tasks WHERE id = ? AND user_id = ?',
-        [id, userId]
-      );
-
-      if (!existingTask) {
-        sendError(res, req, 404, 'TASK_NOT_FOUND', 'errors.tasks.notFound');
+    // Older clients implement undo with a fresh POST that drops an opt-out.
+    // Guard the DELETE itself so a concurrent opt-out cannot slip past it.
+    const undo = req.query?.undo === '1';
+    const receipt = undo ? await deleteWithUndo(userId, id) : null;
+    const removed = undo ? Boolean(receipt) : await calendarDb.exec(
+      'DELETE FROM tasks WHERE id = $1 AND user_id = $2 AND calendar_export IS NOT FALSE', [id, userId],
+    );
+    if (!removed) {
+      if (!undo && await calendarDb.one(
+        'SELECT 1 FROM tasks WHERE id = $1 AND user_id = $2 AND calendar_export IS FALSE', [id, userId],
+      )) {
+        sendError(res, req, 409, 'TASK_UNDO_REQUIRED', 'errors.tasks.undoRequired');
         return;
       }
-
-      await db.run('DELETE FROM tasks WHERE id = ? AND user_id = ?', [id, userId]);
+      sendError(res, req, 404, 'TASK_NOT_FOUND', 'errors.tasks.notFound');
+      return;
     }
 
-    // Grátis: a task created this month gives its slot back.
-    await releaseUsage(['task'], [id]);
-    // Google Calendar: the task's event goes with it.
-    requestCalendarExport(userId);
-    res.status(204).send();
+    // The undo path already released and recorded any slot in its transaction.
+    if (!undo) await releaseUsage(['task'], [id]);
+    // Undoable deletes wake the original calendar at receipt expiry. Leave
+    // the usual debounce alone so other pending task edits still run on time.
+    if (!receipt) requestCalendarExport(userId);
+    if (receipt) res.setHeader('Cache-Control', 'no-store').status(200).json({ receipt });
+    else res.status(204).send();
   } catch (error) {
+    if (error instanceof UndoReceiptTooLarge) {
+      sendError(res, req, 413, 'UNDO_RECEIPT_TOO_LARGE', 'errors.tasks.undoTooLarge');
+      return;
+    }
     console.error('Error deleting task:', error);
+    sendError(res, req, 500, 'INTERNAL', 'errors.internal');
+  }
+};
+
+export const restoreTask = async (req: Request, res: Response): Promise<void> => {
+  const userId = req.user?.id;
+  if (!userId) {
+    sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
+    return;
+  }
+  try {
+    const receipt = req.body?.receipt;
+    const task = typeof receipt === 'string' && await restoreDeletedTask(userId, req.params.id, receipt);
+    if (!task) {
+      sendError(res, req, 404, 'TASK_NOT_FOUND', 'errors.tasks.notFound');
+      return;
+    }
+    requestCalendarExport(userId);
+    res.status(201).json(task);
+  } catch (error) {
+    if (error instanceof UndoQuotaExceeded) {
+      res.status(403).json(planLimitBody('task', error.check, req.locale));
+      return;
+    }
+    if (error instanceof CalendarConnectionChanged) {
+      sendError(res, req, 409, 'GOOGLE_CALENDAR_CONNECTION_CHANGED', 'errors.googleCalendar.connectionChanged');
+      return;
+    }
+    console.error('Error restoring task:', error);
     sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
@@ -538,7 +565,7 @@ export const toggleTaskCompletion = async (
     }
 
     if (updatedTask?.completed) {
-      await cancelPendingRemindersForTask(id);
+      await cancelPendingRemindersForTask(id, userId);
     } else if (existingTask?.completed && !updatedTask?.completed) {
       await rescheduleRemindersForTask(id);
     }
@@ -667,7 +694,7 @@ export const setTasksCompletion = async (
     for (const task of tasks) {
       if (!changed.has(task.id)) continue;
       if (completed) {
-        await cancelPendingRemindersForTask(task.id);
+        await cancelPendingRemindersForTask(task.id, userId);
         if (task.recurrence_type && task.recurrence_type !== 'none') {
           const nextOccurrence = await generateNextOccurrenceIfRecurring(task.id);
           if (nextOccurrence) nextOccurrences.push(nextOccurrence);

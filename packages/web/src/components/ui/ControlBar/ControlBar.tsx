@@ -10,6 +10,7 @@ import type { ClipboardEvent, CSSProperties, DragEvent, ReactNode } from 'react'
 import { CalendarDots, Hash, Fire, Sparkle, PencilSimple, PaperPlaneTilt, CaretDown, Paperclip, FileText, X, UploadSimple, Bell, Repeat } from '@phosphor-icons/react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useTranslation } from 'react-i18next';
+import type { Task } from '../../../contexts/TaskContext';
 import type { RecurrenceType, TaskReminderDraft } from '@jarvi/shared';
 import { useAutoSizeTextarea } from '../../../hooks/useAutoSizeTextarea';
 import { isComposing } from '../../../lib/keyboard';
@@ -17,6 +18,7 @@ import { getLocalDateKey } from '../../../lib/taskDateGroup';
 import { Button } from '../Button';
 import { Chip } from '../Chip';
 import { TaskDatePicker, PriorityPicker, CategoryPicker, FrequencyPicker, ReminderPicker, getCategoryLabel, type FrequencyValue } from '../../features/tasks';
+import { CalendarExportSwitch } from '../../features/tasks/CalendarExportSwitch';
 import { useCategories, type Category } from '../../../contexts/CategoryContext';
 import { useMergedTaskCategories } from '../../../hooks/useMergedTaskCategories';
 import { useKeyboardOffset } from '../../../hooks/useKeyboardOffset';
@@ -41,6 +43,7 @@ export interface TaskCreationData {
   description: string;
   dueDate?: string;
   time?: string;
+  calendar_export?: boolean;
   category?: string;
   priority?: 'low' | 'medium' | 'high';
   recurrence_type?: RecurrenceType;
@@ -51,7 +54,7 @@ export interface TaskCreationData {
 
 export interface ControlBarProps {
   /** Callback when a task is created */
-  onCreateTask?: (task: TaskCreationData) => Promise<any> | void;
+  onCreateTask?: (task: TaskCreationData) => Promise<Task | undefined>;
   /** Callback to open task details sidebar with a task */
   onOpenTaskDetails?: (task: any) => void;
   /** Callback to open AI chat panel */
@@ -136,6 +139,8 @@ export function ControlBar({
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [dueDate, setDueDate] = useState<Date | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [calendarExport, setCalendarExport] = useState(true);
   const [dueTime, setDueTime] = useState<string>('');
   const [category, setCategory] = useState<string>('');
   const [priority, setPriority] = useState<'low' | 'medium' | 'high' | undefined>(undefined);
@@ -179,6 +184,7 @@ export function ControlBar({
     setDescription('');
     setDueDate(null);
     setDueTime('');
+    setCalendarExport(true);
     setCategory('');
     setPriority(undefined);
     setIsDefaultDate(false);
@@ -319,13 +325,14 @@ export function ControlBar({
   // ── Task creation handlers ────────────────────────────────────────────────────
 
   const handleSubmitTask = async () => {
-    if (!title.trim()) return;
+    if (creating || !onCreateTask || !title.trim()) return;
 
     const taskData: TaskCreationData = {
       title: title.trim(),
       description: description.trim(),
       dueDate: dueDate ? getLocalDateKey(dueDate) : undefined,
       time: dueTime || undefined,
+      calendar_export: calendarExport,
       category: category || undefined,
       priority,
       recurrence_type: frequency.recurrenceType,
@@ -334,12 +341,20 @@ export function ControlBar({
       reminders: reminders.length > 0 ? reminders : undefined,
     };
 
-    const createdTask = await onCreateTask?.(taskData);
+    setCreating(true);
+    let createdTask: Task | undefined;
+    try {
+      createdTask = await onCreateTask(taskData);
+    } finally {
+      setCreating(false);
+    }
+    // TaskContext reconciles uncertain writes and reports the outcome.
+    if (!createdTask) return;
 
     toast.success(t('controlBar.toast.taskCreated'), {
       hasButton: true,
       action:
-        createdTask && onOpenTaskDetails
+        onOpenTaskDetails
           ? { label: t('controlBar.toast.view'), onClick: () => onOpenTaskDetails(createdTask) }
           : undefined,
     });
@@ -350,7 +365,7 @@ export function ControlBar({
 
   const handleTaskKeyDown = (e: React.KeyboardEvent) => {
     if (isComposing(e)) return;
-    if (e.key === 'Escape') handleSwitchToPrompt();
+    if (e.key === 'Escape' && !creating) handleSwitchToPrompt();
     if (e.key === 'Enter' && !e.shiftKey && e.target === titleInputRef.current) {
       e.preventDefault();
       if (title.trim()) handleSubmitTask();
@@ -410,7 +425,7 @@ export function ControlBar({
     }
   };
 
-  const isSubmitDisabled = !title.trim();
+  const isSubmitDisabled = creating || !title.trim();
 
   // ── Toggle group ─────────────────────────────────────────────────────────────
 
@@ -425,6 +440,7 @@ export function ControlBar({
           <ControlBarToggleButton
             active={mode === 'prompt'}
             onClick={mode === 'task' ? handleSwitchToPrompt : undefined}
+            disabled={creating}
             aria-label={t('controlBar.aiMode')}
             aria-pressed={mode === 'prompt'}
             icon={<Sparkle weight={mode === 'prompt' ? 'fill' : 'regular'} size={18} />}
@@ -522,6 +538,9 @@ export function ControlBar({
                   className={styles.taskDescriptionInput}
                   rows={1}
                 />
+                {dueDate && dueTime && (
+                  <CalendarExportSwitch disabled={creating} checked={calendarExport} onChange={setCalendarExport} />
+                )}
               </div>
             </div>
 

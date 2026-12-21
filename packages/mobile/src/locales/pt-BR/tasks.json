@@ -80,6 +80,8 @@
     "createFailed": "Não foi possível criar a tarefa"
   },
   "form": {
+    "calendarExportHint": "Esta preferência vale quando “Tarefas na agenda” está ativa em uma conta conectada.",
+    "calendarExport": "Sincronizar com Google Calendar",
     "titlePlaceholder": "O que precisa ser feito?",
     "titleA11y": "Título da tarefa",
     "notesPlaceholder": "Adicionar notas",

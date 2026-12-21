@@ -56,6 +56,23 @@ describe('api client', () => {
     expect(onUnauthorized).not.toHaveBeenCalled();
   });
 
+  it('ignores a subscription refusal from an earlier session but reports one for the active login', async () => {
+    const onPaywall = jest.fn();
+    const off = appEvents.on('subscription_required', onPaywall);
+    try {
+      setSessionToken('first');
+      globalThis.fetch = jest.fn().mockResolvedValue(jsonResponse(403, { code: 'SUBSCRIPTION_REQUIRED' }));
+      const pending = api.post('/api/tasks/one/restore', { receipt: 'test' });
+      setSessionToken('second');
+      await expect(pending).rejects.toMatchObject({ status: 403 });
+      expect(onPaywall).not.toHaveBeenCalled();
+      await expect(api.post('/api/tasks')).rejects.toMatchObject({ status: 403 });
+      expect(onPaywall).toHaveBeenCalledTimes(1);
+    } finally {
+      off();
+    }
+  });
+
   it('turns network failures into a readable error', async () => {
     globalThis.fetch = jest.fn().mockRejectedValue(new TypeError('Network request failed'));
     await expect(api.get('/api/tasks')).rejects.toMatchObject({ status: 0, message: expect.stringContaining('conexão') });

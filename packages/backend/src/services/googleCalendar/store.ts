@@ -3,11 +3,12 @@
  * rest), the event <-> task links, and the few task reads/writes the sync
  * needs. Queries are written with `$n` placeholders and run on both drivers.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { PoolClient } from 'pg';
-import { open, type Database } from 'sqlite';
+import type { Database } from 'sqlite';
+import { serializeSqliteWrite, withSqliteTransaction } from '../../database/sqliteWrites';
 import { getDatabase, getPool, isPostgreSQL } from '../../database';
 import { decryptCalendarToken, encryptCalendarToken, GOOGLE_REQUEST_TIMEOUT_MS } from './oauth';
 import { GOOGLE_CALENDAR_TASK_SOURCE, type ImportedTaskFields } from './mapping';
@@ -28,16 +29,6 @@ interface CalendarTransaction {
   tasksChanged: boolean;
 }
 const transaction = new AsyncLocalStorage<CalendarTransaction>();
-// Channel registration, webhook delivery and sync status also write to
-// SQLite. Queue them with the transactions so they cannot contend for the
-// file lock while the transaction is waiting for a sqlite3 worker thread.
-let sqliteQueue: Promise<void> = Promise.resolve();
-function serializeSqliteWrite<T>(work: () => Promise<T>): Promise<T> {
-  const pending = sqliteQueue.then(work);
-  sqliteQueue = pending.then(() => undefined, () => undefined);
-  return pending;
-}
-
 type TaskNotification = 'atomic' | 'afterCommit';
 
 export async function calendarTransaction<T>(
@@ -54,7 +45,7 @@ export async function calendarTransaction<T>(
 // Account deletion can overlap a Calendar purge after its deadline. Both
 // transactions must lock the connection before touching tasks or links.
 export async function lockCalendarConnection(pg: PoolClient, userId: string): Promise<void> {
-  const sql = 'SELECT user_id FROM google_calendar_connections WHERE user_id = $1 FOR UPDATE';
+  const sql = 'SELECT user_id FROM google_calendar_connections WHERE user_id = $1 ORDER BY connection_id FOR UPDATE';
   const locked = await pg.query(sql, [userId]);
   if (!locked.rowCount) {
     // Serialize against a first-time grant when there is no connection to lock.
@@ -95,22 +86,9 @@ async function runTransaction<T>(
     }
   }
 
-  // SQLite only has one writer. Use a dedicated handle so other requests
-  // cannot accidentally commit/roll back with this transaction.
-  return serializeSqliteWrite(async () => {
-    const sqlite = await open(getDatabase().config);
+  return withSqliteTransaction(sqlite => {
     tx.sqlite = sqlite;
-    try {
-      await sqlite.exec('BEGIN IMMEDIATE');
-      const result = await transaction.run(tx, work);
-      await sqlite.exec('COMMIT');
-      return result;
-    } catch (error) {
-      await sqlite.exec('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      await sqlite.close();
-    }
+    return transaction.run(tx, work);
   });
 }
 
@@ -188,9 +166,9 @@ const nowIso = (): string => new Date().toISOString();
 // ---------------------------------------------------------------------------
 
 interface ConnectionRow {
+  connection_id: string;
+  google_subject: string | null;
   user_id: string;
-  access_token: string;
-  refresh_token: string;
   google_email: string | null;
   import_events: boolean | number | null;
   export_tasks: boolean | number | null;
@@ -204,6 +182,8 @@ interface ConnectionRow {
 }
 
 export interface CalendarConnection {
+  id: string;
+  subject: string | null;
   userId: string;
   email: string | null;
   /** Google events show up as tasks. */
@@ -227,6 +207,8 @@ export interface CalendarTokens {
 
 const toConnection = (row: ConnectionRow): CalendarConnection => ({
   userId: row.user_id,
+  id: row.connection_id,
+  subject: row.google_subject,
   email: row.google_email,
   importEvents: row.import_events == null ? true : Boolean(row.import_events),
   exportTasks: row.export_tasks == null ? true : Boolean(row.export_tasks),
@@ -239,92 +221,166 @@ const toConnection = (row: ConnectionRow): CalendarConnection => ({
   quotaAttempts: row.attempts ?? 0,
 });
 
-export async function getConnection(userId: string): Promise<CalendarConnection | null> {
-  const row = await one<ConnectionRow>(
-    // Read all deadlines together. A debounce or continuation (attempts = 0)
-    // does not prevent the user from manually refreshing the calendar.
-    `SELECT c.*, q.retry_at, q.attempts, i.due_at AS import_retry_at FROM google_calendar_connections c
-     LEFT JOIN google_calendar_quota q ON q.user_id = c.user_id AND q.connected_at = c.connected_at
-     LEFT JOIN google_calendar_imports i ON i.user_id = c.user_id AND i.connected_at = c.connected_at AND i.attempts > 0
-     WHERE c.user_id = $1`, [userId],
+export async function listConnections(userId: string, id?: string): Promise<CalendarConnection[]> {
+  const rows = await many<ConnectionRow>(
+    `SELECT c.user_id, c.connection_id, c.google_email, c.google_subject, c.import_events, c.export_tasks,
+       c.connected_at, c.needs_reconnect, c.last_synced_at, c.last_sync_error, q.retry_at, q.attempts, i.due_at AS import_retry_at FROM google_calendar_connections c
+     LEFT JOIN google_calendar_quota q ON q.user_id = c.user_id AND q.connection_id = c.connection_id AND q.connected_at = c.connected_at
+     LEFT JOIN google_calendar_imports i ON i.user_id = c.user_id AND i.connection_id = c.connection_id
+       AND i.connected_at = c.connected_at AND i.attempts > 0
+     WHERE c.user_id = $1 ${id === undefined ? '' : 'AND c.connection_id = $2'}
+     ORDER BY c.connected_at, c.connection_id`, id === undefined ? [userId] : [userId, id],
   );
-  return row ? toConnection(row) : null;
+  return rows.map(toConnection);
 }
 
-/** Read tokens and their grant version together. A delayed OAuth refresh
- * must never overwrite another connection's credentials. */
-export async function getCalendarGrant(userId: string): Promise<(CalendarTokens & { connectedAt: string }) | null> {
-  const row = await one<Pick<ConnectionRow, 'access_token' | 'refresh_token' | 'connected_at'>>(
-    'SELECT access_token, refresh_token, connected_at FROM google_calendar_connections WHERE user_id = $1',
-    [userId],
+// Unaddressed legacy requests are safe only with exactly one connection.
+export async function getConnection(userId: string, id?: string): Promise<CalendarConnection | null> {
+  const matches = await listConnections(userId, id);
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function tokenContext(userId: string, id: string): string {
+  return id === 'legacy' ? userId : JSON.stringify([userId, id]);
+}
+
+export async function getCalendarGrant(userId: string, id?: string): Promise<(CalendarTokens & { connectedAt: string }) | null> {
+  const rows = await many<{
+    connection_id: string; connected_at: string; access_token: string; refresh_token: string;
+  }>(
+    `SELECT connection_id, access_token, refresh_token, connected_at FROM google_calendar_connections
+     WHERE user_id = $1 ${id === undefined ? '' : 'AND connection_id = $2'}`,
+    id === undefined ? [userId] : [userId, id],
   );
-  if (!row) return null;
-  const accessToken = decryptCalendarToken(row.access_token, userId);
-  const refreshToken = decryptCalendarToken(row.refresh_token, userId);
+  if (rows.length !== 1) return null;
+  const [row] = rows;
+  const context = tokenContext(userId, row.connection_id);
+  const accessToken = decryptCalendarToken(row.access_token, context);
+  const refreshToken = decryptCalendarToken(row.refresh_token, context);
   if (!accessToken || !refreshToken) return null;
   return { accessToken, refreshToken, connectedAt: row.connected_at };
 }
 
-export async function getConnectionTokens(userId: string): Promise<CalendarTokens | null> {
-  const grant = await getCalendarGrant(userId);
+export async function getConnectionTokens(userId: string, id?: string): Promise<CalendarTokens | null> {
+  const grant = await getCalendarGrant(userId, id);
   return grant && { accessToken: grant.accessToken, refreshToken: grant.refreshToken };
 }
 
-/** Creates the connection, or replaces the tokens of an existing one (its two switches are kept). */
+// Recover a detached namespace without keeping tokens or the email after disconnect.
+const accountKey = (userId: string, subject: string | null, email: string | null) =>
+  createHash('sha256').update(JSON.stringify([userId, subject, subject ? null : email?.trim().toLowerCase()])).digest('hex');
+
+export class CalendarConnectionChanged extends Error {}
+
+// Only a signed-in user can decide which verified Google identity owns an
+// unidentified legacy connection. A version is valid for one state only.
+export class CalendarRecoveryRequired extends Error {
+  constructor(readonly version: string) {
+    super('Calendar recovery requires confirmation');
+  }
+}
+
+interface CalendarRecovery {
+  version: string;
+  choice: 'recover' | 'separate';
+}
+
+/** Reauthorize the same Google identity or append a new primary calendar. */
 export async function saveConnection(
   userId: string,
   tokens: CalendarTokens,
   email: string | null,
-  capture?: (connectedAt: string) => Promise<void>,
-): Promise<number> {
+  capture?: (connectedAt: string, id: string) => Promise<void>,
+  subject: string | null = null,
+  target?: { id: string; connectedAt: string },
+  recovery?: CalendarRecovery,
+): Promise<string> {
   return calendarTransaction(userId, async () => {
-    const previous = await getConnection(userId);
-    if (previous) await capture?.(previous.connectedAt);
-    // Even reauthorizations within a single millisecond get distinct versions.
-    const previousMs = Date.parse(previous?.connectedAt ?? '') || 0;
-    const now = new Date(Math.max(Date.now(), previousMs + 1)).toISOString();
-    let removed = 0;
-    if (previous?.email && email && previous.email !== email) {
-      removed = await deleteOpenImportedTasks(userId);
-      await deleteLinks(userId);
+    const accounts = await listConnections(userId);
+    const normalized = email?.trim().toLowerCase();
+    let previous = accounts.find(c => subject && c.subject === subject)
+      ?? accounts.find(c => !c.subject && normalized && c.email?.trim().toLowerCase() === normalized);
+    type History = { connection_id: string; connected_at: string };
+    let history = !previous && normalized ? await one<History>(
+      `SELECT connection_id, connected_at FROM google_calendar_history WHERE user_id = $1 AND account_key IN ($2, $3)`,
+      [userId, accountKey(userId, subject, email), accountKey(userId, null, email)],
+    ) : null;
+    if (previous || history) {
+      // A known identity must never be repurposed for a different connection.
+      if (recovery) throw new CalendarConnectionChanged();
+    } else {
+      const legacy = accounts.find(c => c.id === 'legacy' && !c.subject && !c.email?.trim());
+      if (target && (!legacy || target.id !== legacy.id || target.connectedAt !== legacy.connectedAt)) {
+        throw new CalendarConnectionChanged();
+      }
+      const detached = legacy ? null : await one<History>(
+        `SELECT connection_id, connected_at FROM google_calendar_history
+         WHERE user_id = $1 AND account_key = 'unidentified' AND connection_id = 'legacy'`, [userId],
+      );
+      const version = legacy ? 'active:' + legacy.connectedAt : detached ? 'detached:' + detached.connected_at : null;
+      if (version && !recovery) throw new CalendarRecoveryRequired(version);
+      if (recovery) {
+        if (!subject || !normalized || version !== recovery.version) throw new CalendarConnectionChanged();
+        if (recovery.choice === 'recover') {
+          previous = legacy;
+          history = detached;
+        }
+      }
     }
+    if (target && (previous?.id !== target.id || previous.connectedAt !== target.connectedAt)) {
+      throw new CalendarConnectionChanged();
+    }
+    if (previous) await capture?.(previous.connectedAt, previous.id);
+    const id = previous?.id ?? history?.connection_id ?? randomUUID();
+    if (!previous && accounts.some(c => c.id === id)) throw new CalendarConnectionChanged();
+    const context = tokenContext(userId, id);
+    const previousMs = Date.parse(previous?.connectedAt ?? history?.connected_at ?? '') || 0;
+    const now = new Date(Math.max(Date.now(), previousMs + 1)).toISOString();
     await exec(
       `INSERT INTO google_calendar_connections
-         (user_id, access_token, refresh_token, google_email, import_events, export_tasks,
-          needs_reconnect, last_synced_at, last_sync_error, connected_at, updated_at)
-       VALUES ($1, $2, $3, $4, TRUE, TRUE, FALSE, NULL, NULL, $5, $6)
-       ON CONFLICT (user_id) DO UPDATE SET
-         access_token = excluded.access_token,
-         refresh_token = excluded.refresh_token,
-         google_email = excluded.google_email,
-         needs_reconnect = FALSE,
-         last_synced_at = NULL,
-         last_sync_error = NULL,
-         connected_at = excluded.connected_at,
-         updated_at = excluded.updated_at`,
-      [userId, encryptCalendarToken(tokens.accessToken, userId), encryptCalendarToken(tokens.refreshToken, userId), email, now, now],
+         (user_id, connection_id, google_subject, access_token, refresh_token, google_email, export_tasks, connected_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       ON CONFLICT (user_id, connection_id) DO UPDATE SET
+         google_subject = excluded.google_subject, access_token = excluded.access_token,
+         refresh_token = excluded.refresh_token, google_email = excluded.google_email,
+         needs_reconnect = FALSE, last_synced_at = NULL, last_sync_error = NULL,
+         connected_at = excluded.connected_at, updated_at = excluded.updated_at`,
+      [userId, id, subject, encryptCalendarToken(tokens.accessToken, context),
+        encryptCalendarToken(tokens.refreshToken, context), email, accounts.length === 0, now, now],
     );
-    await clearImportState(userId);
-    await exec('DELETE FROM google_calendar_quota WHERE user_id = $1', [userId]);
-    return removed;
+    await clearImportState(userId, id);
+    await exec('DELETE FROM google_calendar_quota WHERE user_id = $1 AND connection_id = $2', [userId, id]);
+    await exec('DELETE FROM google_calendar_history WHERE user_id = $1 AND connection_id = $2', [userId, id]);
+    return id;
   }, 'afterCommit');
 }
 
-/** Google rotated the access token (and sometimes the refresh token). */
-export async function saveRefreshedTokens(userId: string, connectedAt: string, tokens: CalendarTokens): Promise<void> {
+export async function saveRefreshedTokens(
+  userId: string, connectedAt: string, tokens: CalendarTokens, connectionId?: string,
+): Promise<void> {
+  const id = connectionId ?? (await getConnection(userId))?.id;
+  if (!id) return;
+  const context = tokenContext(userId, id);
   await exec(
-    `UPDATE google_calendar_connections
-     SET access_token = $1, refresh_token = $2, updated_at = $3
-     WHERE user_id = $4 AND connected_at = $5`,
-    [encryptCalendarToken(tokens.accessToken, userId), encryptCalendarToken(tokens.refreshToken, userId), nowIso(), userId, connectedAt],
+    `UPDATE google_calendar_connections SET access_token = $1, refresh_token = $2, updated_at = $3
+     WHERE user_id = $4 AND connected_at = $5 AND connection_id = $6`,
+    [encryptCalendarToken(tokens.accessToken, context), encryptCalendarToken(tokens.refreshToken, context),
+      nowIso(), userId, connectedAt, id],
   );
 }
 
-/** Writes only the switches given, so two tabs changing different ones don't undo each other. */
 export async function saveSettings(
   userId: string,
   settings: { importEvents?: boolean; exportTasks?: boolean },
+  expected?: CalendarConnection,
 ): Promise<void> {
+  if (!transaction.getStore()) return calendarTransaction(userId, () => saveSettings(userId, settings, expected));
+  const current = await getConnection(userId, expected?.id);
+  if (!current || (expected && current.connectedAt !== expected.connectedAt)) throw new CalendarConnectionChanged();
+  if (settings.exportTasks) {
+    await exec(`UPDATE google_calendar_connections SET export_tasks = FALSE
+      WHERE user_id = $1 AND connection_id <> $2 AND COALESCE(export_tasks, TRUE) = TRUE`, [userId, current.id]);
+  }
   const columns: string[] = [];
   const values: unknown[] = [];
   if (typeof settings.importEvents === 'boolean') {
@@ -336,11 +392,11 @@ export async function saveSettings(
     columns.push(`export_tasks = $${values.length}`);
   }
   if (columns.length === 0) return;
-  values.push(nowIso(), userId);
+  values.push(nowIso(), userId, current.id);
   await exec(
     `UPDATE google_calendar_connections
-     SET ${columns.join(', ')}, updated_at = $${values.length - 1}
-     WHERE user_id = $${values.length}`,
+     SET ${columns.join(', ')}, updated_at = $${values.length - 2}
+     WHERE user_id = $${values.length - 1} AND connection_id = $${values.length}`,
     values,
   );
 }
@@ -360,16 +416,16 @@ export async function markSynced(
   const now = at.toISOString();
   if (!fullRun) {
     await exec(
-      'UPDATE google_calendar_connections SET last_sync_error = $1, updated_at = $2 WHERE user_id = $3 AND connected_at = $4 AND COALESCE(needs_reconnect, FALSE) = FALSE',
-      [error, now, userId, connectedAt],
+      'UPDATE google_calendar_connections SET last_sync_error = $1, updated_at = $2 WHERE user_id = $3 AND connected_at = $4 AND connection_id = $5 AND COALESCE(needs_reconnect, FALSE) = FALSE',
+      [error, now, userId, connectedAt, connection.id],
     );
     return;
   }
   await exec(
     `UPDATE google_calendar_connections
      SET last_synced_at = $1, last_sync_error = $2, updated_at = $3
-     WHERE user_id = $4 AND connected_at = $5 AND COALESCE(needs_reconnect, FALSE) = FALSE`,
-    [now, error, now, userId, connectedAt],
+     WHERE user_id = $4 AND connected_at = $5 AND connection_id = $6 AND COALESCE(needs_reconnect, FALSE) = FALSE`,
+    [now, error, now, userId, connectedAt, connection.id],
   );
 }
 
@@ -382,14 +438,14 @@ export function retryDeadline(attempts: number): number {
 export async function recordQuotaLimit(connection: CalendarConnection): Promise<number | undefined> {
   const { userId, connectedAt } = connection;
   return calendarTransaction(userId, async () => {
-    const current = await getConnection(userId);
+    const current = await getConnection(userId, connection.id);
     if (current?.connectedAt !== connectedAt) return;
     const deadline = Math.max(current.quotaRetryAt, retryDeadline(current.quotaAttempts));
     await exec(
-      `INSERT INTO google_calendar_quota (user_id, connected_at, retry_at, attempts)
-       VALUES ($1, $2, $3, $4) ON CONFLICT (user_id) DO UPDATE SET
+      `INSERT INTO google_calendar_quota (user_id, connected_at, retry_at, attempts, connection_id)
+       VALUES ($1, $2, $3, $4, $5) ON CONFLICT (user_id, connection_id) DO UPDATE SET
          connected_at = excluded.connected_at, retry_at = excluded.retry_at, attempts = excluded.attempts`,
-      [userId, connectedAt, deadline, current.quotaAttempts + 1],
+      [userId, connectedAt, deadline, current.quotaAttempts + 1, connection.id],
     );
     return deadline;
   });
@@ -399,8 +455,8 @@ export async function clearExpiredQuota(connection: CalendarConnection): Promise
   if (!connection.quotaAttempts) return;
   // A concurrent failure can extend the deadline while this run is finishing.
   await exec(
-    'DELETE FROM google_calendar_quota WHERE user_id = $1 AND connected_at = $2 AND retry_at = $3 AND retry_at <= $4',
-    [connection.userId, connection.connectedAt, connection.quotaRetryAt, Date.now()],
+    'DELETE FROM google_calendar_quota WHERE user_id = $1 AND connected_at = $2 AND retry_at = $3 AND retry_at <= $4 AND connection_id = $5',
+    [connection.userId, connection.connectedAt, connection.quotaRetryAt, Date.now(), connection.id],
   );
 }
 
@@ -410,47 +466,55 @@ export async function markNeedsReconnect(connection: CalendarConnection): Promis
     const matched = await exec(
       `UPDATE google_calendar_connections
        SET needs_reconnect = TRUE, last_sync_error = $1, updated_at = $2
-       WHERE user_id = $3 AND connected_at = $4`,
-      ['reauth_required', nowIso(), userId, connectedAt],
+       WHERE user_id = $3 AND connected_at = $4 AND connection_id = $5`,
+      ['reauth_required', nowIso(), userId, connectedAt, connection.id],
     );
-    if (matched) await clearImportState(userId);
+    if (matched) await clearImportState(userId, connection.id);
     return Boolean(matched);
   });
 }
 
-// SQLite may be running without FK enforcement. Explicitly remove both rows.
-export async function clearImportState(userId: string): Promise<void> {
-  await exec('DELETE FROM google_calendar_channels WHERE user_id = $1', [userId]);
-  await exec('DELETE FROM google_calendar_import_pages WHERE user_id = $1', [userId]);
-  await exec('DELETE FROM google_calendar_imports WHERE user_id = $1', [userId]);
+// SQLite may be running without FK enforcement.
+export async function clearImportState(userId: string, id: string): Promise<void> {
+  for (const table of ['channels', 'import_pages', 'imports']) {
+    await exec(`DELETE FROM google_calendar_${table} WHERE user_id = $1 AND connection_id = $2`, [userId, id]);
+  }
 }
 
 export async function deleteConnection(
-  userId: string, expectedGrant?: string, capture?: (connectedAt: string) => Promise<void>,
+  userId: string, expectedGrant?: string, capture?: (connectedAt: string, id: string) => Promise<void>, id?: string,
 ): Promise<number | null> {
   return calendarTransaction(userId, async () => {
-    const current = await getConnection(userId);
-    if (!current) return 0;
+    const current = await getConnection(userId, id);
+    if (!current) return expectedGrant ? null : 0;
     if (expectedGrant && current.connectedAt !== expectedGrant) return null;
-    await capture?.(current.connectedAt);
-    await clearImportState(userId);
-    const removed = await removeOpenImportedTasksKeepingHistory(userId);
-    await deleteLinks(userId, 'export');
-    await exec('DELETE FROM google_calendar_quota WHERE user_id = $1', [userId]);
-    await exec('DELETE FROM google_calendar_connections WHERE user_id = $1', [userId]);
+    await capture?.(current.connectedAt, current.id);
+    await clearImportState(userId, current.id);
+    const removed = await removeOpenImportedTasksKeepingHistory(userId, current.id);
+    // Never hand an existing export to a different account, even after disconnect.
+    const key = current.email?.trim() || current.subject
+      ? accountKey(userId, current.subject, current.email)
+      : current.id === 'legacy' ? 'unidentified' : null;
+    if (key) {
+      await exec(`INSERT INTO google_calendar_history (user_id, account_key, connection_id, connected_at)
+        VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, account_key) DO UPDATE SET
+          connection_id = excluded.connection_id, connected_at = excluded.connected_at`,
+        [userId, key, current.id, current.connectedAt]);
+    }
+    await exec('DELETE FROM google_calendar_quota WHERE user_id = $1 AND connection_id = $2', [userId, current.id]);
+    await exec('DELETE FROM google_calendar_connections WHERE user_id = $1 AND connection_id = $2', [userId, current.id]);
     return removed;
   }, 'afterCommit');
 }
 
-/** Users the scheduler syncs: connected, and Google still accepts their tokens. */
-export async function listSyncableUserIds(): Promise<string[]> {
-  const rows = await many<{ user_id: string }>(
-    `SELECT user_id FROM google_calendar_connections
-     WHERE needs_reconnect IS NULL OR needs_reconnect = FALSE
-     ORDER BY last_synced_at`,
-    [],
+export interface CalendarJob { userId: string; connectionId: string }
+
+export async function listSyncableConnections(): Promise<CalendarJob[]> {
+  const rows = await many<{ user_id: string; connection_id: string }>(
+    `SELECT user_id, connection_id FROM google_calendar_connections
+     WHERE needs_reconnect IS NULL OR needs_reconnect = FALSE ORDER BY last_synced_at`, [],
   );
-  return rows.map((row) => row.user_id);
+  return rows.map(row => ({ userId: row.user_id, connectionId: row.connection_id }));
 }
 
 // ---------------------------------------------------------------------------
@@ -460,21 +524,24 @@ export async function listSyncableUserIds(): Promise<string[]> {
 export type LinkDirection = 'import' | 'export';
 
 export interface CalendarLink {
+  connection_id: string;
   id: string;
   user_id: string;
   task_id: string;
   event_id: string;
   direction: LinkDirection;
   fingerprint: string | null;
+  export_state: 'deleting' | 'removed' | 'reinserting' | 'conflict' | 'verifying' | 'restoring' | null;
+  restore_etag: string | null;
   event_date: string | null;
   removed_at: string | null;
 }
 
-export async function listLinks(userId: string): Promise<CalendarLink[]> {
+export async function listLinks(userId: string, id?: string): Promise<CalendarLink[]> {
   return many<CalendarLink>(
-    `SELECT id, user_id, task_id, event_id, direction, fingerprint, event_date, removed_at
-     FROM google_calendar_links WHERE user_id = $1`,
-    [userId],
+    `SELECT id, user_id, connection_id, task_id, event_id, direction, fingerprint, export_state, restore_etag, event_date, removed_at
+     FROM google_calendar_links WHERE user_id = $1 ${id === undefined ? '' : 'AND connection_id = $2'}`,
+    id === undefined ? [userId] : [userId, id],
   );
 }
 
@@ -484,21 +551,23 @@ export async function listLinks(userId: string): Promise<CalendarLink[]> {
  * must not create anything.
  */
 export async function claimLink(link: {
+  connectionId: string;
   userId: string;
   taskId: string;
   eventId: string;
   direction: LinkDirection;
-  fingerprint: string;
+  fingerprint: string | null;
   eventDate: string | null;
+  exportState?: CalendarLink['export_state'];
 }): Promise<string | null> {
   const id = randomUUID();
   const now = nowIso();
   const inserted = await exec(
     `INSERT INTO google_calendar_links
-       (id, user_id, task_id, event_id, direction, fingerprint, event_date, removed_at, created_at, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, $8, $9)
-     ON CONFLICT (user_id, event_id) DO NOTHING`,
-    [id, link.userId, link.taskId, link.eventId, link.direction, link.fingerprint, link.eventDate, now, now],
+       (id, user_id, task_id, event_id, direction, fingerprint, event_date, removed_at, created_at, updated_at, connection_id, export_state)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, $8, $9, $10, $11)
+     ON CONFLICT DO NOTHING`,
+    [id, link.userId, link.taskId, link.eventId, link.direction, link.fingerprint, link.eventDate, now, now, link.connectionId, link.exportState ?? null],
   );
   return inserted > 0 ? id : null;
 }
@@ -506,11 +575,15 @@ export async function claimLink(link: {
 export async function updateLink(
   userId: string,
   id: string,
-  values: { fingerprint: string; eventDate: string | null },
+  values: {
+    fingerprint: string | null; eventDate: string | null;
+    exportState?: CalendarLink['export_state']; restoreEtag?: string | null;
+  },
 ): Promise<void> {
   await exec(
-    'UPDATE google_calendar_links SET fingerprint = $1, event_date = $2, updated_at = $3 WHERE id = $4 AND user_id = $5',
-    [values.fingerprint, values.eventDate, nowIso(), id, userId],
+    `UPDATE google_calendar_links SET fingerprint = $1, event_date = $2, updated_at = $3, export_state = $4, restore_etag = $5
+     WHERE id = $6 AND user_id = $7`,
+    [values.fingerprint, values.eventDate, nowIso(), values.exportState ?? null, values.restoreEtag ?? null, id, userId],
   );
 }
 
@@ -518,8 +591,29 @@ export async function updateLink(
 export async function tombstoneLink(userId: string, id: string): Promise<void> {
   const now = nowIso();
   await exec(
-    'UPDATE google_calendar_links SET removed_at = $1, updated_at = $2 WHERE id = $3 AND user_id = $4',
+    'UPDATE google_calendar_links SET removed_at = $1, updated_at = $2, export_state = NULL, restore_etag = NULL WHERE id = $3 AND user_id = $4',
     [now, now, id, userId],
+  );
+}
+
+// Maximum grace for an admitted undo waiting behind a Calendar write.
+// Its receipt and link must survive the same wait, even across restarts.
+export const RECEIPT_CLEANUP_GRACE_MS = 10 * 60_000;
+
+// Both cleanup queries pass the storage cutoff as their third parameter.
+const noPendingUndo = `NOT EXISTS (SELECT 1 FROM task_undo_receipts r
+  WHERE r.user_id = google_calendar_links.user_id AND r.task_id = google_calendar_links.task_id
+    AND r.expires_at > $3)`;
+
+export async function pruneDeletedExports(userId: string, connectionId: string): Promise<void> {
+  await exec(
+    `DELETE FROM google_calendar_links
+     WHERE user_id = $1 AND connection_id = $2 AND direction = 'export'
+       AND (removed_at IS NOT NULL OR export_state = 'removed')
+       AND NOT EXISTS (SELECT 1 FROM tasks t
+         WHERE t.user_id = google_calendar_links.user_id AND t.id = google_calendar_links.task_id)
+       AND ${noPendingUndo}`,
+    [userId, connectionId, Date.now() - RECEIPT_CLEANUP_GRACE_MS],
   );
 }
 
@@ -527,25 +621,22 @@ export async function deleteLink(userId: string, id: string): Promise<void> {
   await exec('DELETE FROM google_calendar_links WHERE id = $1 AND user_id = $2', [id, userId]);
 }
 
-export async function deleteLinks(userId: string, direction?: LinkDirection): Promise<void> {
-  if (direction) {
-    await exec('DELETE FROM google_calendar_links WHERE user_id = $1 AND direction = $2', [userId, direction]);
-    return;
-  }
-  await exec('DELETE FROM google_calendar_links WHERE user_id = $1', [userId]);
+export async function deleteLinks(userId: string, id: string, direction?: LinkDirection): Promise<void> {
+  await exec(`DELETE FROM google_calendar_links WHERE user_id = $1 AND connection_id = $2
+    ${direction ? 'AND direction = $3' : ''}`, direction ? [userId, id, direction] : [userId, id]);
 }
 
 /**
  * Import links whose task is already gone were left by the user deleting that
  * task in Jarvi: mark them, so the event never comes back as a task.
  */
-export async function tombstoneImportLinksWithoutTask(userId: string): Promise<void> {
+export async function tombstoneImportLinksWithoutTask(userId: string, id: string): Promise<void> {
   const now = nowIso();
   await exec(
     `UPDATE google_calendar_links SET removed_at = $1, updated_at = $2
      WHERE user_id = $3 AND direction = 'import' AND removed_at IS NULL
-       AND task_id NOT IN (SELECT id FROM tasks WHERE user_id = $4)`,
-    [now, now, userId, userId],
+       AND task_id NOT IN (SELECT id FROM tasks WHERE user_id = $4) AND connection_id = $5`,
+    [now, now, userId, userId, id],
   );
 }
 
@@ -554,28 +645,29 @@ export async function tombstoneImportLinksWithoutTask(userId: string): Promise<v
  * mirrors), so those events come back if the import is turned on again. The
  * links of completed tasks and of tasks the user deleted stay.
  */
-export async function deleteImportLinksWithoutTask(userId: string): Promise<void> {
+export async function deleteImportLinksWithoutTask(userId: string, id: string): Promise<void> {
   await exec(
     `DELETE FROM google_calendar_links
      WHERE user_id = $1 AND direction = 'import' AND removed_at IS NULL
-       AND task_id NOT IN (SELECT id FROM tasks WHERE user_id = $2)`,
-    [userId, userId],
+       AND task_id NOT IN (SELECT id FROM tasks WHERE user_id = $2) AND connection_id = $3`,
+    [userId, userId, id],
   );
 }
 
 /** Import links of days long gone: nothing can recreate those events' tasks any more. */
-export async function deleteImportLinksBefore(userId: string, date: string): Promise<void> {
+export async function deleteImportLinksBefore(userId: string, id: string, date: string): Promise<void> {
   // Retention is part of the listing. Only deletion of still-active links
   // by legacy cleanup should invalidate the cursor.
   await exec(
     `UPDATE google_calendar_links SET removed_at = $1
-     WHERE user_id = $2 AND direction = 'import' AND event_date < $3 AND removed_at IS NULL`,
-    [nowIso(), userId, date],
+     WHERE user_id = $2 AND direction = 'import' AND event_date < $3 AND removed_at IS NULL AND connection_id = $4`,
+    [nowIso(), userId, date, id],
   );
   await exec(
     `DELETE FROM google_calendar_links
-     WHERE user_id = $1 AND direction = 'import' AND event_date < $2`,
-    [userId, date],
+     WHERE user_id = $1 AND connection_id = $2 AND direction = 'import'
+       AND ${noPendingUndo} AND event_date < $4`,
+    [userId, id, Date.now() - RECEIPT_CLEANUP_GRACE_MS, date],
   );
 }
 
@@ -604,21 +696,23 @@ export interface SyncTaskRow {
 const TASK_COLUMNS = 'id, title, due_date, time, completed, source';
 
 /** The tasks behind the user's links (an imported task may have lost its time since). */
-export async function listLinkedTasks(userId: string): Promise<SyncTaskRow[]> {
+export async function listLinkedTasks(userId: string, id: string): Promise<SyncTaskRow[]> {
   return many<SyncTaskRow>(
     `SELECT ${TASK_COLUMNS} FROM tasks
      WHERE user_id = $1
-       AND id IN (SELECT task_id FROM google_calendar_links WHERE user_id = $2)`,
-    [userId, userId],
+       AND id IN (SELECT task_id FROM google_calendar_links WHERE user_id = $2 AND connection_id = $3)`,
+    [userId, userId, id],
   );
 }
 
 /** Tasks with a day and a time: the ones that can sit on a calendar. */
-export async function listTimedTasks(userId: string): Promise<SyncTaskRow[]> {
+export async function listTimedTasks(userId: string, id: string): Promise<SyncTaskRow[]> {
   return many<SyncTaskRow>(
     `SELECT ${TASK_COLUMNS} FROM tasks
-     WHERE user_id = $1 AND due_date IS NOT NULL AND time IS NOT NULL AND time <> ''`,
-    [userId],
+     WHERE user_id = $1 AND due_date IS NOT NULL AND time IS NOT NULL AND time <> '' AND calendar_export = TRUE
+       AND NOT EXISTS (SELECT 1 FROM google_calendar_links l WHERE l.user_id = tasks.user_id
+         AND l.task_id = tasks.id AND (l.direction = 'import' OR l.connection_id <> $2))`,
+    [userId, id],
   );
 }
 
@@ -664,7 +758,7 @@ export async function deleteOpenTask(userId: string, taskId: string): Promise<bo
  * user turned the import off or disconnected). Completed ones stay as history.
  * Returns how many were removed.
  */
-export async function deleteOpenImportedTasks(userId: string): Promise<number> {
+export async function deleteOpenImportedTasks(userId: string, id: string): Promise<number> {
   return writeTasks(
     userId,
     `DELETE FROM tasks
@@ -672,9 +766,9 @@ export async function deleteOpenImportedTasks(userId: string): Promise<number> {
        AND (completed IS NULL OR completed = FALSE)
        AND id IN (
          SELECT task_id FROM google_calendar_links
-         WHERE user_id = $2 AND direction = 'import' AND removed_at IS NULL
+         WHERE user_id = $2 AND direction = 'import' AND removed_at IS NULL AND connection_id = $3
        )`,
-    [userId, userId],
+    [userId, userId, id],
   );
 }
 
@@ -683,9 +777,9 @@ export async function deleteOpenImportedTasks(userId: string): Promise<number> {
  * deleted keep their links, so turning the import on again (or connecting the
  * calendar again) brings back neither a duplicate nor a deleted task.
  */
-export async function removeOpenImportedTasksKeepingHistory(userId: string): Promise<number> {
-  await tombstoneImportLinksWithoutTask(userId);
-  const removed = await deleteOpenImportedTasks(userId);
-  await deleteImportLinksWithoutTask(userId);
+export async function removeOpenImportedTasksKeepingHistory(userId: string, id: string): Promise<number> {
+  await tombstoneImportLinksWithoutTask(userId, id);
+  const removed = await deleteOpenImportedTasks(userId, id);
+  await deleteImportLinksWithoutTask(userId, id);
   return removed;
 }

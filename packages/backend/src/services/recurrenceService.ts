@@ -22,6 +22,7 @@
 import cron from 'node-cron';
 import { v4 as uuidv4 } from 'uuid';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
+import { withSqliteTransaction } from '../database/sqliteWrites';
 import { sanitizeTimeString } from '../utils/taskTime';
 import {
   RecurrenceConfig,
@@ -39,6 +40,7 @@ export interface RecurrenceTaskRow {
   priority: string | null;
   category: string | null;
   important: boolean | number | null;
+  calendar_export?: boolean | number;
   time: string | null;
   /**
    * Opaque calendar date. SQLite returns `YYYY-MM-DD` (or ISO) strings;
@@ -121,11 +123,6 @@ const parseConfig = (raw: string | RecurrenceConfig | null): RecurrenceConfig | 
   } catch {
     return null;
   }
-};
-
-const serializeConfig = (raw: string | RecurrenceConfig | null): string | null => {
-  if (raw == null) return null;
-  return typeof raw === 'string' ? raw : JSON.stringify(raw);
 };
 
 const isUntilReached = (config: RecurrenceConfig | null, candidateDueDate: string): boolean => {
@@ -288,105 +285,67 @@ export function computeNextOccurrence(task: RecurrenceTaskRow): NextOccurrence |
 // Persistence
 // ---------------------------------------------------------------------------
 
-const toBool = (value: boolean | number | null | undefined): boolean => Boolean(value);
-
 /**
- * Creates the next occurrence row for `task` (cloning title/description/
- * category/priority/importance) and marks `task` as having generated it via
- * `recurrence_next_task_id`. No-op (returns null) if there's no next
- * occurrence to generate, or if `task` already generated one.
+ * The sweep and the completion handler can both hold an old snapshot. Lock
+ * the current row before computing the next date, then copy preferences from
+ * that row and mark it advanced in the same transaction.
  */
 export async function generateNextOccurrenceForTask(
   task: RecurrenceTaskRow,
 ): Promise<RecurrenceTaskRow | null> {
   if (task.recurrence_next_task_id) return null;
 
-  const next = computeNextOccurrence(task);
-  if (!next) return null;
+  const postgres = isPostgreSQL();
+  const advance = async (
+    query: (sql: string, params: unknown[]) => Promise<RecurrenceTaskRow | undefined>,
+  ): Promise<RecurrenceTaskRow | null> => {
+    const current = await query(
+      `SELECT * FROM tasks WHERE id = $1 AND user_id = $2
+         AND recurrence_next_task_id IS NULL${postgres ? ' FOR UPDATE' : ''}`,
+      [task.id, task.user_id],
+    );
+    if (!current) return null;
+    const next = computeNextOccurrence(current);
+    if (!next) return null;
 
-  const newTaskId = uuidv4();
-  const now = new Date().toISOString();
-  const seriesRootId = task.recurrence_parent_id || task.id;
-  const recurrenceConfigValue = serializeConfig(task.recurrence_config);
-  const recurrenceUntilValue = toDateOnlyString(task.recurrence_until);
+    const now = new Date().toISOString();
+    const created = await query(
+      `INSERT INTO tasks (
+         id, user_id, source, title, description, completed, priority, category, important,
+         time, due_date, recurrence_type, recurrence_config, recurrence_until,
+         recurrence_parent_id, created_at, updated_at, calendar_export
+       )
+       SELECT $1, user_id, source, title, description, FALSE, priority, category, COALESCE(important, FALSE),
+              $2, $3, recurrence_type, recurrence_config, recurrence_until,
+              COALESCE(recurrence_parent_id, id), $4, $5, calendar_export
+       FROM tasks WHERE id = $6 AND user_id = $7 RETURNING *`,
+      [uuidv4(), next.time, next.dueDate, now, now, current.id, current.user_id],
+    );
+    if (!created) return null;
+    await query(
+      'UPDATE tasks SET recurrence_next_task_id = $1, updated_at = $2 WHERE id = $3 AND user_id = $4',
+      [created.id, now, current.id, current.user_id],
+    );
+    return created;
+  };
 
-  if (isPostgreSQL()) {
-    const pool = getPool();
-    const client = await pool.connect();
-    try {
-      await client.query(
-        `INSERT INTO tasks (
-           id, user_id, source, title, description, completed, priority, category, important,
-           time, due_date, recurrence_type, recurrence_config, recurrence_until,
-           recurrence_parent_id, created_at, updated_at
-         )
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
-        [
-          newTaskId,
-          task.user_id,
-          task.source,
-          task.title,
-          task.description,
-          false,
-          task.priority,
-          task.category,
-          toBool(task.important),
-          next.time,
-          next.dueDate,
-          task.recurrence_type,
-          recurrenceConfigValue,
-          recurrenceUntilValue,
-          seriesRootId,
-          now,
-          now,
-        ],
-      );
-      await client.query(
-        'UPDATE tasks SET recurrence_next_task_id = $1, updated_at = $2 WHERE id = $3',
-        [newTaskId, now, task.id],
-      );
-      const result = await client.query('SELECT * FROM tasks WHERE id = $1', [newTaskId]);
-      return result.rows[0] as RecurrenceTaskRow;
-    } finally {
-      client.release();
-    }
+  if (!postgres) {
+    return withSqliteTransaction(db => advance((sql, params) =>
+      db.get<RecurrenceTaskRow>(sql.replace(/\$\d+/g, '?'), params)));
   }
 
-  const db = getDatabase();
-  await db.run(
-    `INSERT INTO tasks (
-       id, user_id, source, title, description, completed, priority, category, important,
-       time, due_date, recurrence_type, recurrence_config, recurrence_until,
-       recurrence_parent_id, created_at, updated_at
-     )
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    [
-      newTaskId,
-      task.user_id,
-      task.source,
-      task.title,
-      task.description,
-      false,
-      task.priority,
-      task.category,
-      toBool(task.important),
-      next.time,
-      next.dueDate,
-      task.recurrence_type,
-      recurrenceConfigValue,
-      recurrenceUntilValue,
-      seriesRootId,
-      now,
-      now,
-    ],
-  );
-  await db.run('UPDATE tasks SET recurrence_next_task_id = ?, updated_at = ? WHERE id = ?', [
-    newTaskId,
-    now,
-    task.id,
-  ]);
-  const created = await db.get('SELECT * FROM tasks WHERE id = ?', [newTaskId]);
-  return created as RecurrenceTaskRow;
+  const client = await getPool().connect();
+  try {
+    await client.query('BEGIN');
+    const created = await advance(async (sql, params) => (await client.query(sql, params)).rows[0]);
+    await client.query('COMMIT');
+    return created;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 /**

@@ -165,6 +165,8 @@ const errors = {
   },
 
   tasks: {
+    undoRequired: 'Update Jarvi to delete this task without losing its Google Calendar preference.',
+    undoTooLarge: 'This task is too large to undo deletion. It was kept.',
     titleRequired: 'Title is required.',
     notFound: 'Task not found.',
     completedMustBeBoolean: 'completed must be true or false.',
@@ -262,7 +264,8 @@ const errors = {
     accountMismatch: 'This Google Calendar connection was started from a different account.',
     completeFailed: "We couldn't finish connecting Google Calendar.",
     disconnectFailed: "We couldn't disconnect Google Calendar.",
-    connectionChanged: "The Google Calendar account changed. Check the connection before disconnecting.",
+    recoveryRequired: 'Confirm whether this is the Google account you used before.',
+    connectionChanged: 'Check the selected Google Calendar account and try again.',
     syncPending: "Sync is continuing in the background.",
     notConnected: "Google Calendar isn't connected.",
     needsReconnect: 'Google no longer accepts this connection. Connect Google Calendar again.',

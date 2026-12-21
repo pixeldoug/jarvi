@@ -24,9 +24,9 @@ interface Channel {
   resource_id: string | null;
 }
 
-const channels = (userId: string) => db.many<Channel>(
-  'SELECT channel_id, resource_id FROM google_calendar_channels WHERE user_id = $1',
-  [userId],
+const channels = (userId: string, id: string) => db.many<Channel>(
+  'SELECT channel_id, resource_id FROM google_calendar_channels WHERE user_id = $1 AND connection_id = $2',
+  [userId, id],
 );
 
 // Revoking our local mapping is sufficient to reject late deliveries. Google
@@ -49,9 +49,9 @@ export function channelRetirement(userId: string) {
   let old: Channel[] = [];
   let api: CalendarApi | null = null;
   return {
-    async capture(connectedAt: string) {
-      old = await channels(userId);
-      if (old.length) api = await getCalendarApi(userId, connectedAt).catch(() => null);
+    async capture(connectedAt: string, id: string) {
+      old = await channels(userId, id);
+      if (old.length) api = await getCalendarApi(userId, connectedAt, id).catch(() => null);
     },
     async stopAfterCommit() {
       const client = api;
@@ -64,15 +64,15 @@ export async function ensureWatch(api: CalendarApi, lease: ImportLease): Promise
   const address = notificationAddress();
   const now = Date.now();
   if (!address || Number(lease.watch_due) > now) return;
-  const old = await channels(lease.user_id);
+  const old = await channels(lease.user_id, lease.connection_id);
   await checkImport(lease, 'request');
   const id = randomUUID();
   const token = randomBytes(32).toString('hex');
   // Reserve first. Google's initial sync message can race the watch response.
   const reserved = await db.exec(
-    `INSERT INTO google_calendar_channels (channel_id, user_id, token_hash, expires_at)
-     SELECT $1, user_id, $2, $3 FROM google_calendar_imports WHERE user_id = $4 AND lease_id = $5`,
-    [id, digest(token), now + 60_000, lease.user_id, lease.lease_id],
+    `INSERT INTO google_calendar_channels (channel_id, user_id, connection_id, token_hash, expires_at)
+     SELECT $1, user_id, connection_id, $2, $3 FROM google_calendar_imports WHERE user_id = $4 AND lease_id = $5 AND connection_id = $6`,
+    [id, digest(token), now + 60_000, lease.user_id, lease.lease_id, lease.connection_id],
   );
   if (!reserved) return;
   let watch;
@@ -83,8 +83,8 @@ export async function ensureWatch(api: CalendarApi, lease: ImportLease): Promise
     if (isAuthRevoked(error)) throw error;
     // Keep the old watch and polling alive. Do not leak Google request data.
     await db.exec(
-      'UPDATE google_calendar_imports SET watch_due = $1 WHERE user_id = $2 AND lease_id = $3',
-      [now + 5 * 60_000, lease.user_id, lease.lease_id],
+      'UPDATE google_calendar_imports SET watch_due = $1 WHERE user_id = $2 AND lease_id = $3 AND connection_id = $4',
+      [now + 5 * 60_000, lease.user_id, lease.lease_id, lease.connection_id],
     );
     if (isRateLimited(error)) throw error;
     console.warn('[googleCalendar] watch failed, falling back to polling', googleErrorStatus(error));
@@ -96,8 +96,8 @@ export async function ensureWatch(api: CalendarApi, lease: ImportLease): Promise
     active = await calendarTransaction(lease.user_id, () => db.exec(
       `UPDATE google_calendar_channels SET resource_id = $1, expires_at = $2
        WHERE channel_id = $3 AND EXISTS (
-         SELECT 1 FROM google_calendar_imports WHERE user_id = $4 AND lease_id = $5)`,
-      [resourceId, expiresAt, id, lease.user_id, lease.lease_id],
+         SELECT 1 FROM google_calendar_imports WHERE user_id = $4 AND lease_id = $5 AND connection_id = $6)`,
+      [resourceId, expiresAt, id, lease.user_id, lease.lease_id, lease.connection_id],
     ));
   } catch (error) {
     await stop(api, { channel_id: id, resource_id: resourceId });
@@ -110,8 +110,8 @@ export async function ensureWatch(api: CalendarApi, lease: ImportLease): Promise
   // Spread renewals even when a whole deployment registered at once.
   const margin = Math.floor(Math.min(24 * 60 * 60_000, (expiresAt - now) / 5) * (0.5 + Math.random() / 2));
   await db.exec(
-    'UPDATE google_calendar_imports SET watch_due = $1 WHERE user_id = $2 AND lease_id = $3',
-    [expiresAt - margin, lease.user_id, lease.lease_id],
+    'UPDATE google_calendar_imports SET watch_due = $1 WHERE user_id = $2 AND lease_id = $3 AND connection_id = $4',
+    [expiresAt - margin, lease.user_id, lease.lease_id, lease.connection_id],
   );
   for (const previous of old) {
     await db.exec('DELETE FROM google_calendar_channels WHERE channel_id = $1', [previous.channel_id]);
@@ -138,8 +138,8 @@ export async function receiveCalendarNotification(req: Request, res: Response): 
   try {
     // The import following registration covers the initial sync message.
     const hash = digest(token);
-    const channel = state !== 'sync' && await db.one<{ user_id: string }>(
-      `SELECT user_id FROM google_calendar_channels
+    const channel = state !== 'sync' && await db.one<{ user_id: string; connection_id: string }>(
+      `SELECT user_id, connection_id FROM google_calendar_channels
        WHERE channel_id = $1 AND token_hash = $2 AND resource_id = $3 AND expires_at > $4`,
       [id, hash, resource, Date.now()],
     );
@@ -162,8 +162,8 @@ export async function receiveCalendarNotification(req: Request, res: Response): 
         if (!accepted) return;
         const queued = await db.exec(
           `UPDATE google_calendar_imports SET revision = revision + 1, due_at = COALESCE(due_at, $1)
-           WHERE user_id = $2`,
-          [Date.now() + 1000, channel.user_id],
+           WHERE user_id = $2 AND connection_id = $3`,
+          [Date.now() + 1000, channel.user_id, channel.connection_id],
         );
         if (!queued) throw new Error('Missing calendar import queue');
       });

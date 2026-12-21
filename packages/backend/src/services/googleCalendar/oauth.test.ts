@@ -6,7 +6,6 @@ import {
   buildCalendarAuthUrl,
   createCalendarState,
   decryptCalendarToken,
-  emailFromIdToken,
   encryptCalendarToken,
   grantsCalendarEvents,
   isGoogleCalendarConfigured,
@@ -37,7 +36,7 @@ describe('Google Calendar OAuth', () => {
     const url = new URL(buildCalendarAuthUrl('the-state'));
     assert.equal(url.hostname, 'accounts.google.com');
     assert.equal(url.searchParams.get('access_type'), 'offline');
-    assert.equal(url.searchParams.get('prompt'), 'consent');
+    assert.equal(url.searchParams.get('prompt'), 'select_account consent');
     assert.equal(url.searchParams.get('state'), 'the-state');
     assert.equal(url.searchParams.get('redirect_uri'), process.env.GOOGLE_CALENDAR_REDIRECT_URI);
     assert.deepEqual(url.searchParams.get('scope')?.split(' '), [
@@ -103,15 +102,6 @@ describe('Google Calendar OAuth', () => {
     assert.equal(decryptCalendarToken(stored, 'user-2'), null);
     assert.equal(decryptCalendarToken(stored, ''), null);
     assert.equal(decryptCalendarToken(stored, 'user-1'), '1//refresh-token');
-  });
-
-  it('reads the account e-mail from an id token', () => {
-    const idToken = (claims: object) =>
-      `h.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.s`;
-    assert.equal(emailFromIdToken(idToken({ email: 'ana@example.com' })), 'ana@example.com');
-    assert.equal(emailFromIdToken(idToken({ sub: '1' })), null);
-    assert.equal(emailFromIdToken('nope'), null);
-    assert.equal(emailFromIdToken(undefined), null);
   });
 
   it('notices when the calendar permission was not granted', () => {

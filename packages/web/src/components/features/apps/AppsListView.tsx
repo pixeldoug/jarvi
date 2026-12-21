@@ -123,6 +123,9 @@ export function AppsListView({ connections, isLoading, onOpenApp: openApp }: App
     if (app.id === 'whatsapp' && connections.whatsappLinked && connections.whatsappPhone) {
       return t('list.connectedTo', { phone: formatWhatsAppPhone(connections.whatsappPhone) });
     }
+    if (app.id === 'google-calendar' && connections.googleCalendarCount > 1) {
+      return t('googleCalendar.accountCount', { count: connections.googleCalendarCount });
+    }
     if (app.id === 'google-calendar' && connections.googleCalendarLinked && connections.googleCalendarEmail) {
       return t('list.connectedTo', { phone: connections.googleCalendarEmail });
     }

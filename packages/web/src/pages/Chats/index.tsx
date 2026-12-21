@@ -133,8 +133,7 @@ export function Chats() {
           label: t('common:actions.undo'),
           onClick: async () => {
             try {
-              // The restored task is a new one, with its own id
-              const restoredTask = await undoDeleteTask(deletedTask.id);
+              const restoredTask = await undoDeleteTask(deletedTask);
               if (restoredTask) {
                 toast.success(t('page.taskRestored'), {
                   hasButton: true,
