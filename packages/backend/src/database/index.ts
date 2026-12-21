@@ -515,6 +515,79 @@ const createTables = async (): Promise<void> => {
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );`,
 
+    // Mail OAuth is independent of sign-in, legacy Gmail and Calendar.
+    `CREATE TABLE IF NOT EXISTS mail_connections (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      provider TEXT NOT NULL,
+      account_key TEXT NOT NULL,
+      sealed TEXT NOT NULL,
+      UNIQUE (user_id, provider, account_key)
+    );`,
+    // Serialize refreshes on all replicas without keeping a transaction
+    // open during provider I/O. Only transient ownership metadata lives here.
+    `CREATE TABLE IF NOT EXISTS mail_refresh_locks (
+      connection_id TEXT PRIMARY KEY REFERENCES mail_connections(id) ON DELETE CASCADE,
+      owner TEXT NOT NULL,
+      expires_at BIGINT NOT NULL
+    );`,
+    // New consent is bound to one immutable mail connection. Refresh-token
+    // rotation leaves its ID unchanged, reauthorization replaces it.
+    `CREATE TABLE IF NOT EXISTS mail_gmail_watches (
+      connection_id TEXT PRIMARY KEY REFERENCES mail_connections(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      generation TEXT UNIQUE NOT NULL,
+      mailbox TEXT UNIQUE NOT NULL,
+      policy TEXT NOT NULL,
+      checkpoint TEXT NOT NULL,
+      hint TEXT NOT NULL,
+      due_at BIGINT NOT NULL,
+      retry_at BIGINT NOT NULL DEFAULT 0,
+      failures INTEGER NOT NULL DEFAULT 0,
+      paused TEXT,
+      lease TEXT,
+      lease_until BIGINT NOT NULL DEFAULT 0
+    );`,
+    `CREATE INDEX IF NOT EXISTS idx_mail_watch_due ON mail_gmail_watches (policy, paused, due_at);`,
+    `CREATE TABLE IF NOT EXISTS mail_gmail_usage (
+      bucket TEXT NOT NULL,
+      boundary BIGINT NOT NULL,
+      spent INTEGER NOT NULL,
+      PRIMARY KEY (bucket, boundary)
+    );`,
+    ...(isPostgres ? [`
+      CREATE OR REPLACE FUNCTION retire_gmail_watch() RETURNS trigger AS $$
+      BEGIN
+        DELETE FROM mail_gmail_watches WHERE connection_id = OLD.id;
+        DELETE FROM mail_refresh_locks WHERE connection_id = OLD.id;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+      DROP TRIGGER IF EXISTS retire_gmail_watch ON mail_connections;
+      CREATE TRIGGER retire_gmail_watch BEFORE UPDATE OF id ON mail_connections
+        FOR EACH ROW WHEN (NEW.id <> OLD.id) EXECUTE FUNCTION retire_gmail_watch();
+    `] : [`
+      CREATE TRIGGER IF NOT EXISTS retire_mail_refresh BEFORE UPDATE OF id ON mail_connections
+        WHEN NEW.id <> OLD.id BEGIN DELETE FROM mail_refresh_locks WHERE connection_id = OLD.id; END;
+      CREATE TRIGGER IF NOT EXISTS remove_mail_refresh AFTER DELETE ON mail_connections
+        BEGIN DELETE FROM mail_refresh_locks WHERE connection_id = OLD.id; END;
+      CREATE TRIGGER IF NOT EXISTS retire_gmail_watch BEFORE UPDATE OF id ON mail_connections
+        WHEN NEW.id <> OLD.id BEGIN DELETE FROM mail_gmail_watches WHERE connection_id = OLD.id; END;
+      CREATE TRIGGER IF NOT EXISTS remove_gmail_watch AFTER DELETE ON mail_connections
+        BEGIN DELETE FROM mail_gmail_watches WHERE connection_id = OLD.id; END;
+    `]),
+    `CREATE TABLE IF NOT EXISTS mail_oauth (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      provider TEXT NOT NULL,
+      state_hash TEXT NOT NULL UNIQUE,
+      challenge TEXT NOT NULL,
+      handoff_hash TEXT UNIQUE,
+      sealed_code TEXT,
+      expires_at BIGINT NOT NULL,
+      PRIMARY KEY (user_id, provider)
+    );`,
+    `CREATE INDEX IF NOT EXISTS idx_mail_oauth_expiry ON mail_oauth (expires_at);`,
+
     // Indexes powering the agent's active-task fetch and `search_tasks` tool.
     `CREATE INDEX IF NOT EXISTS idx_tasks_user_completed_due ON tasks (user_id, completed, due_date);`,
     `CREATE INDEX IF NOT EXISTS idx_tasks_user_category ON tasks (user_id, category);`,

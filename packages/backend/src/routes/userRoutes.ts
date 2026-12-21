@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
+import { open as openSqlite } from 'sqlite';
 import { v4 as uuidv4 } from 'uuid';
 import { authenticateToken } from '../middleware/auth';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
@@ -1514,6 +1515,10 @@ router.delete('/me', authenticateToken, async (req: Request, res: Response) => {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
+        // Task confirmation locks this row before inserting. Deletion must
+        // take the same lock before sweeping tasks, or a late confirmation
+        // can leave a task after the account is gone.
+        await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId]);
         await lockCalendarConnection(client, userId);
 
         // Delete subtasks first (FK child of tasks)
@@ -1594,46 +1599,59 @@ router.delete('/me', authenticateToken, async (req: Request, res: Response) => {
         client.release();
       }
     } else {
-      const db = getDatabase();
-
-      await db.run('DELETE FROM task_subtasks WHERE task_id IN (SELECT id FROM tasks WHERE user_id = ?)', [userId]);
-      await db.run('DELETE FROM pending_tasks WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM tasks WHERE user_id = ?', [userId]);
-      await db.run(
-        'DELETE FROM note_transcript_segments WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR user_id = ?',
-        [userId, userId]
-      );
-      await db.run(
-        'DELETE FROM note_step_tasks WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR user_id = ?',
-        [userId, userId]
-      );
-      await db.run(
-        'DELETE FROM note_step_wordings WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR user_id = ?',
-        [userId, userId]
-      );
-      await db.run(
-        'DELETE FROM note_pins WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR user_id = ?',
-        [userId, userId]
-      );
-      await db.run(
-        'DELETE FROM note_shares WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR shared_with_user_id = ?',
-        [userId, userId]
-      );
-      await db.run('DELETE FROM notes WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM chat_messages WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM chat_conversations WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM plan_usage_items WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM task_description_versions WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM categories WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM lists WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM user_memory_profiles WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM gmail_processed_emails WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM google_calendar_links WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM google_calendar_connections WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM daily_summary_deliveries WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM weekly_planning_deliveries WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM agent_month_usage WHERE user_id = ?', [userId]);
-      await db.run('DELETE FROM users WHERE id = ?', [userId]);
+      const db = await openSqlite(getDatabase().config);
+      // Keep the task sweep and connection removal atomic against the mail
+      // service's private SQLite handles.
+      try {
+        await db.exec('BEGIN IMMEDIATE');
+        await db.run('DELETE FROM task_subtasks WHERE task_id IN (SELECT id FROM tasks WHERE user_id = ?)', [userId]);
+        await db.run('DELETE FROM pending_tasks WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM tasks WHERE user_id = ?', [userId]);
+        await db.run(
+          'DELETE FROM note_transcript_segments WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR user_id = ?',
+          [userId, userId]
+        );
+        await db.run(
+          'DELETE FROM note_step_tasks WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR user_id = ?',
+          [userId, userId]
+        );
+        await db.run(
+          'DELETE FROM note_step_wordings WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR user_id = ?',
+          [userId, userId]
+        );
+        await db.run(
+          'DELETE FROM note_pins WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR user_id = ?',
+          [userId, userId]
+        );
+        await db.run(
+          'DELETE FROM note_shares WHERE note_id IN (SELECT id FROM notes WHERE user_id = ?) OR shared_with_user_id = ?',
+          [userId, userId]
+        );
+        await db.run('DELETE FROM notes WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM chat_messages WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM chat_conversations WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM plan_usage_items WHERE user_id = ?', [userId]);
+        // SQLite does not always enforce ON DELETE CASCADE.
+        await db.run('DELETE FROM mail_oauth WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM mail_connections WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM task_description_versions WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM categories WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM lists WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM user_memory_profiles WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM gmail_processed_emails WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM google_calendar_links WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM google_calendar_connections WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM daily_summary_deliveries WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM weekly_planning_deliveries WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM agent_month_usage WHERE user_id = ?', [userId]);
+        await db.run('DELETE FROM users WHERE id = ?', [userId]);
+        await db.exec('COMMIT');
+      } catch (error) {
+        await db.exec('ROLLBACK').catch(() => {});
+        throw error;
+      } finally {
+        await db.close();
+      }
     }
 
     console.log(`🗑️ Account deleted for user ${userId}`);

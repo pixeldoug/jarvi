@@ -133,7 +133,7 @@ const TOOL_TEXT_EN: Partial<Record<ToolName, ToolTextOverlay>> = {
   },
   scan_gmail: {
     description:
-      "Reads the user's recent Gmail emails and creates task suggestions for emails that need action. Use it when the user asks to check Gmail, check their email, see if there's anything in their inbox, or any variation of that.",
+      "Only use when explicitly asked to check the legacy Gmail connection. For new Gmail or Outlook connections, direct the user to select the account in Apps and check subjects there. Never use this tool for Outlook.",
   },
   search_web: {
     description:

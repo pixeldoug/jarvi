@@ -1,9 +1,7 @@
 import { Router } from 'express';
+import { sendError } from '../i18n/http';
 import { authenticateToken } from '../middleware/auth';
 import {
-  gmailConnect,
-  gmailCallback,
-  gmailComplete,
   gmailDisconnect,
   gmailStatus,
   gmailSyncNow,
@@ -12,14 +10,12 @@ import {
 
 const router = Router();
 
-// GET /api/gmail/connect — returns Google OAuth URL (requires auth)
-router.get('/connect', authenticateToken, gmailConnect);
-
-// GET /api/gmail/callback — Google redirects here after consent (no auth; forwards to the web app)
-router.get('/callback', gmailCallback);
-
-// POST /api/gmail/complete — web app finishes the link with the user's JWT
-router.post('/complete', authenticateToken, gmailComplete);
+// Keep management of existing grants. No new broad grants or
+// revocation of the OAuth project shared with Calendar.
+router.all(['/connect', '/callback', '/complete'], (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  sendError(res, req, 410, 'GMAIL_AUTH_RETIRED', 'errors.mailLegacy');
+});
 
 // DELETE /api/gmail/disconnect — removes stored tokens
 router.delete('/disconnect', authenticateToken, gmailDisconnect);

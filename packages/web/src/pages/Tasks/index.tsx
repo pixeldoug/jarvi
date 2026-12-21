@@ -446,8 +446,15 @@ export function Tasks() {
     error: pendingTasksError,
     confirm: confirmPendingTask,
     reject: rejectPendingTask,
+    analyze: analyzePendingTask,
     update: updatePendingTask,
   } = usePendingTasks();
+
+  useEffect(() => {
+    if (!selectedPendingTask) return;
+    const latest = pendingTasks.find(task => task.id === selectedPendingTask.id);
+    if (latest !== selectedPendingTask) setSelectedPendingTask(latest ?? null);
+  }, [pendingTasks, selectedPendingTask]);
 
   // DnD sensors
   const sensors = useSensors(
@@ -964,6 +971,16 @@ export function Tasks() {
       toast.error(t('page.toast.pendingRejectFailed'));
     }
   }, [rejectPendingTask, t]);
+
+  const handleAnalyzePendingTask = useCallback(async (pendingTaskId: string) => {
+    if (!analyzePendingTask) return;
+    try {
+      await analyzePendingTask(pendingTaskId);
+    } catch (error) {
+      console.error('Failed to analyze pending mail:', error);
+      toast.error(t('page.toast.pendingAnalysisFailed'));
+    }
+  }, [analyzePendingTask, t]);
 
   const handleUpdatePendingTask = useCallback(async (
     pendingTaskId: string,
@@ -2385,6 +2402,7 @@ export function Tasks() {
                         task={pendingTask}
                         onConfirm={handleConfirmPendingTask}
                         onReject={handleRejectPendingTask}
+                        onAnalyze={analyzePendingTask ? handleAnalyzePendingTask : undefined}
                         onUpdate={handleUpdatePendingTask}
                         onClick={handlePendingTaskClick}
                         isActive={selectedPendingTask?.id === pendingTask.id}

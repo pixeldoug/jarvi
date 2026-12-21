@@ -1,15 +1,15 @@
 /**
  * Task-creation telemetry — emits one `task_created` PostHog event whenever a
- * live task row is inserted (web form, agent chat, WhatsApp, confirmed Gmail
+ * live task row is inserted (web form, agent chat, WhatsApp, confirmed email
  * pending, MCP, or a note's next steps). Recurrence copies are NOT tracked:
  * those are system-generated, not a user creating a task.
  *
  * Account ID stays the same across channels and email changes.
  */
 
-import { captureServer } from './posthogService';
+import { shouldEmitExternalIntegrations } from '../config/environment';
 
-export type TaskCreatedSource = 'web' | 'agent_web' | 'whatsapp' | 'gmail' | 'mcp' | 'notes' | 'watch';
+export type TaskCreatedSource = 'web' | 'agent_web' | 'whatsapp' | 'gmail' | 'outlook' | 'mcp' | 'notes' | 'watch';
 
 export interface TaskCreatedTelemetryInput {
   userId: string;
@@ -24,6 +24,8 @@ export interface TaskCreatedTelemetryInput {
 }
 
 export function recordTaskCreated(input: TaskCreatedTelemetryInput): void {
+  if (!shouldEmitExternalIntegrations()) return;
+  const { captureServer } = require('./posthogService') as typeof import('./posthogService');
   captureServer(input.userId, 'task_created', {
     source: input.source,
     task_id: input.taskId,

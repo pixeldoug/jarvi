@@ -44,6 +44,13 @@ export const errorHandler = (
   next: NextFunction
 ): void => {
   const statusCode = error.statusCode || 500;
+  // Malformed mail requests can fail before the router (e.g. JSON parser).
+  // Even in development, suppress the URL, body, stack and provider details.
+  if (/^\/api\/(?:mail|gmail)\//i.test(req.originalUrl)) {
+    res.set('Cache-Control', 'no-store');
+    res.status(statusCode).json(localizedError(req, 'MAIL_FAILED', 'errors.mailFailed'));
+    return;
+  }
 
   // Log error in development
   if (isDevelopment()) {

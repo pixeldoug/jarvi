@@ -47,58 +47,6 @@ export const createOAuth2Client = (): OAuth2Client => {
   return new google.auth.OAuth2(clientId, clientSecret, redirectUri);
 };
 
-export const generateAuthUrl = (): string => {
-  const oauth2Client = createOAuth2Client();
-  return oauth2Client.generateAuthUrl({
-    access_type: 'offline',
-    prompt: 'consent',
-    scope: [
-      'https://www.googleapis.com/auth/gmail.readonly',
-      'https://www.googleapis.com/auth/userinfo.email',
-    ],
-  });
-};
-
-// ---------------------------------------------------------------------------
-// Token persistence
-// ---------------------------------------------------------------------------
-
-export const saveGmailTokens = async (
-  userId: string,
-  tokens: GmailTokens,
-): Promise<void> => {
-  const now = new Date().toISOString();
-
-  if (isPostgreSQL()) {
-    const pool = getPool();
-    const client = await pool.connect();
-    try {
-      await client.query(
-        `UPDATE users
-         SET google_access_token = $1,
-             google_refresh_token = $2,
-             gmail_connected_at = $3,
-             updated_at = $4
-         WHERE id = $5`,
-        [tokens.access_token, tokens.refresh_token, now, now, userId],
-      );
-    } finally {
-      client.release();
-    }
-  } else {
-    const db = getDatabase();
-    await db.run(
-      `UPDATE users
-       SET google_access_token = ?,
-           google_refresh_token = ?,
-           gmail_connected_at = ?,
-           updated_at = ?
-       WHERE id = ?`,
-      [tokens.access_token, tokens.refresh_token, now, now, userId],
-    );
-  }
-};
-
 export const clearGmailTokens = async (userId: string): Promise<void> => {
   const now = new Date().toISOString();
 
@@ -197,13 +145,18 @@ const getAuthenticatedClient = async (userId: string): Promise<OAuth2Client> => 
     refresh_token: tokens.refresh_token,
   });
 
-  // Persist refreshed tokens automatically
-  oauth2Client.on('tokens', async (newTokens) => {
-    if (newTokens.access_token) {
-      await saveGmailTokens(userId, {
-        access_token: newTokens.access_token,
-        refresh_token: newTokens.refresh_token ?? tokens.refresh_token,
-      });
+  // This client only services previously linked accounts. A refresh must
+  // never re-create a disconnected grant or overwrite a different one.
+  oauth2Client.on('tokens', async (next) => {
+    if (!next.access_token) return;
+    const params = [next.access_token, next.refresh_token ?? tokens.refresh_token, userId, tokens.refresh_token];
+    const sql = 'UPDATE users SET google_access_token = $1, google_refresh_token = $2 ' +
+      'WHERE id = $3 AND google_refresh_token = $4';
+    try {
+      if (isPostgreSQL()) await getPool().query(sql, params);
+      else await getDatabase().run(sql.replace(/\$\d+/g, '?'), params);
+    } catch {
+      console.warn('[gmailService] Legacy refresh failed');
     }
   });
 
@@ -434,7 +387,7 @@ export const fetchRecentEmails = async (
         snippet,
       });
     } catch (err) {
-      console.error(`[gmailService] Failed to fetch email ${msg.id}:`, err);
+      console.warn('[gmailService] Could not fetch a message');
     }
   }
 

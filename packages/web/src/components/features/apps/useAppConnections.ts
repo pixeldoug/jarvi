@@ -7,8 +7,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../../contexts/AuthContext';
 import { API_URL, parseApiPayload } from './AppConnectPages';
+import { mailApi, type MailProvider } from './mailApi';
 
 export interface AppConnections {
+  mail: Record<MailProvider, { configured: boolean; linked: boolean }>;
   whatsappLinked: boolean;
   whatsappPhone: string;
   aiLinked: boolean;
@@ -24,6 +26,10 @@ export function useAppConnections() {
     whatsappLinked: Boolean(user?.whatsappVerified),
     whatsappPhone: user?.whatsappPhone || '',
     aiLinked: false,
+    mail: {
+      gmail: { configured: false, linked: false },
+      outlook: { configured: false, linked: false },
+    },
     googleCalendarConfigured: false,
     googleCalendarLinked: false,
     googleCalendarEmail: '',
@@ -78,7 +84,17 @@ export function useAppConnections() {
       }
     };
 
-    await Promise.all([loadWhatsapp(), loadAi(), loadGoogleCalendar()]);
+    const loadMail = async (provider: MailProvider) => {
+      try {
+        const { configured, accounts } = await mailApi(provider, token).status();
+        const linked = accounts.length > 0;
+        setConnections(prev => ({ ...prev, mail: { ...prev.mail, [provider]: { configured, linked } } }));
+      } catch {
+        // A missing API must leave just this provider unavailable.
+      }
+    };
+
+    await Promise.all([loadWhatsapp(), loadAi(), loadGoogleCalendar(), loadMail('gmail'), loadMail('outlook')]);
     setIsLoading(false);
   }, [token]);
 

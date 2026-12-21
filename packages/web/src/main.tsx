@@ -31,6 +31,11 @@ if (posthogKey) {
     persistence: 'localStorage+cookie',
     cross_subdomain_cookie: true,
     before_send: dropInAppBrowserExceptions,
+    session_recording: {
+      // A mail preview or OAuth return must never appear in network replay.
+      maskCapturedNetworkRequestFn: request =>
+        /\/api\/(?:mail|gmail)\/|[?&]handoff=/i.test(request.name) ? null : request,
+    },
   });
   posthog.register({ platform: 'app' });
   // i18n starts before PostHog; later changes register it on their own.

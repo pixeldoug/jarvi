@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { io, Socket } from 'socket.io-client';
 import { useAuth } from '../contexts/AuthContext';
@@ -25,6 +25,7 @@ export interface PendingTask {
   expires_at: string | null;
   created_at: string;
   updated_at: string;
+  mail?: { canAnalyze: boolean; simulated?: boolean; accountId?: string; ticket?: string; analysisTicket?: string };
 }
 
 interface UsePendingTasksResult {
@@ -34,6 +35,7 @@ interface UsePendingTasksResult {
   refresh: () => Promise<void>;
   confirm: (id: string) => Promise<void>;
   reject: (id: string) => Promise<void>;
+  analyze?: (id: string) => Promise<void>;
   update: (
     id: string,
     updates: Partial<{
@@ -47,20 +49,38 @@ interface UsePendingTasksResult {
   ) => Promise<void>;
 }
 
-const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
+const API_BASE_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:3001').replace(/\/api\/?$/, '');
+type MailReview = { accountId: string; id: string; title: string; ticket: string; analysisTicket?: string; dueDate?: string | null };
+
+function asPending(review: MailReview, userId: string): PendingTask {
+  const now = new Date().toISOString();
+  return {
+    id: 'mail:' + review.id, user_id: userId, source: 'gmail', raw_content: null,
+    transcription: null, original_whatsapp_content: null, media_attachments: null,
+    suggested_title: review.title, suggested_description: null, suggested_priority: null,
+    suggested_due_date: review.dueDate ?? null, suggested_time: null, suggested_category: null,
+    status: 'awaiting_confirmation', whatsapp_message_sid: null, whatsapp_phone: null,
+    expires_at: null, created_at: now, updated_at: now,
+    mail: { accountId: review.accountId, ticket: review.ticket,
+      analysisTicket: review.analysisTicket, canAnalyze: Boolean(review.analysisTicket) },
+  };
+}
 
 export const usePendingTasks = (): UsePendingTasksResult => {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   // Re-renders the host when the language changes, so `error` follows it
   const { t } = useTranslation('taskDetails');
   const [pendingTasks, setPendingTasks] = useState<PendingTask[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
+  const requestNumber = useRef(0);
   const error = loadFailed ? t('pending.errors.load') : null;
 
   const refresh = useCallback(async () => {
+    const current = ++requestNumber.current;
     if (!token) {
       setPendingTasks([]);
+      setIsLoading(false);
       return;
     }
 
@@ -68,30 +88,51 @@ export const usePendingTasks = (): UsePendingTasksResult => {
       setIsLoading(true);
       setLoadFailed(false);
 
-      const response = await fetch(`${API_BASE_URL}/api/pending-tasks`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-      });
-
-      if (!response.ok) {
-        throw new Error('Falha ao buscar tarefas pendentes');
+      const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+      const [ordinary, gmail] = await Promise.all([
+        fetch(`${API_BASE_URL}/api/pending-tasks`, { headers, cache: 'no-store' }),
+        fetch(`${API_BASE_URL}/api/mail/gmail/suggestions`, { headers, cache: 'no-store' }),
+      ]);
+      if (!ordinary.ok || !gmail.ok) throw new Error('Pending suggestions unavailable');
+      const [tasks, mail] = await Promise.all([
+        ordinary.json() as Promise<PendingTask[]>,
+        gmail.json() as Promise<{ suggestions: MailReview[] }>,
+      ]);
+      if (current === requestNumber.current) {
+        setPendingTasks([...mail.suggestions.map(item => asPending(item, user?.id ?? '')), ...tasks]);
       }
-
-      const data = (await response.json()) as PendingTask[];
-      setPendingTasks(data);
     } catch (fetchError) {
       console.error('Error loading pending tasks:', fetchError);
-      setLoadFailed(true);
+      if (current === requestNumber.current) setLoadFailed(true);
     } finally {
-      setIsLoading(false);
+      if (current === requestNumber.current) setIsLoading(false);
     }
+  }, [token, user?.id]);
+
+  const act = useCallback(async (path: string, body?: object) => {
+    if (!token) throw new Error('No session');
+    const response = await fetch(`${API_BASE_URL}/api${path}`, {
+      method: 'POST', cache: 'no-store',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: body && JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error('Mail suggestion changed');
+    return response;
   }, [token]);
 
   const confirm = useCallback(
     async (id: string) => {
       if (!token) return;
+      const selected = pendingTasks.find(task => task.id === id);
+      if (selected?.mail?.accountId && selected.mail.ticket) {
+        await act(`/mail/gmail/accounts/${encodeURIComponent(selected.mail.accountId)}/tasks`, {
+          confirmed: true, ticket: selected.mail.ticket, title: selected.suggested_title,
+          ...(selected.suggested_due_date ? { dueDate: selected.suggested_due_date } : {}),
+        });
+        setPendingTasks(prev => prev.filter(task => task.id !== id));
+        toast.success(i18n.t('taskDetails:pending.toast.confirmed'));
+        return;
+      }
 
       const response = await fetch(`${API_BASE_URL}/api/pending-tasks/${id}/confirm`, {
         method: 'POST',
@@ -108,12 +149,21 @@ export const usePendingTasks = (): UsePendingTasksResult => {
       setPendingTasks((prev) => prev.filter((task) => task.id !== id));
       toast.success(i18n.t('taskDetails:pending.toast.confirmed'));
     },
-    [token]
+    [token, pendingTasks, act]
   );
 
   const reject = useCallback(
     async (id: string) => {
       if (!token) return;
+      const selected = pendingTasks.find(task => task.id === id);
+      if (selected?.mail?.accountId && selected.mail.ticket) {
+        await act(`/mail/gmail/accounts/${encodeURIComponent(selected.mail.accountId)}/watch/reject`, {
+          ticket: selected.mail.ticket,
+        });
+        setPendingTasks(prev => prev.filter(task => task.id !== id));
+        toast.success(i18n.t('taskDetails:pending.toast.rejected'));
+        return;
+      }
 
       const response = await fetch(`${API_BASE_URL}/api/pending-tasks/${id}/reject`, {
         method: 'POST',
@@ -130,8 +180,20 @@ export const usePendingTasks = (): UsePendingTasksResult => {
       setPendingTasks((prev) => prev.filter((task) => task.id !== id));
       toast.success(i18n.t('taskDetails:pending.toast.rejected'));
     },
-    [token]
+    [token, pendingTasks, act]
   );
+
+  const analyze = useCallback(async (id: string) => {
+    const selected = pendingTasks.find(task => task.id === id);
+    const mail = selected?.mail;
+    if (!mail?.accountId || !mail.analysisTicket || !user?.id) throw new Error('Analysis unavailable');
+    // Consent is obtained in the task card for this exact message. The server
+    // requires a matching short-lived analysis ticket as well.
+    await act(`/mail/gmail/accounts/${encodeURIComponent(mail.accountId)}/analyze`, {
+      shareWithOpenAI: true, ticket: mail.analysisTicket,
+    });
+    await refresh();
+  }, [pendingTasks, user?.id, act, refresh]);
 
   const update = useCallback(
     async (
@@ -170,6 +232,14 @@ export const usePendingTasks = (): UsePendingTasksResult => {
     void refresh();
   }, [refresh]);
 
+  // Tickets are deliberately short-lived. Refresh them while Tasks is open,
+  // including after missed socket messages or a browser sleep/wake cycle.
+  useEffect(() => {
+    if (!token) return;
+    const timer = window.setInterval(() => { void refresh(); }, 4 * 60_000);
+    return () => window.clearInterval(timer);
+  }, [token, refresh]);
+
   useEffect(() => {
     if (!token) return;
 
@@ -187,6 +257,7 @@ export const usePendingTasks = (): UsePendingTasksResult => {
     socket.on('pending-task:updated', (payload: { id: string; status: string }) => {
       setPendingTasks((prev) => prev.filter((task) => task.id !== payload.id));
     });
+    socket.on('mail:suggestions-changed', () => { void refresh(); });
 
     socket.on('connect_error', (socketError) => {
       console.error('Pending tasks socket error:', socketError);
@@ -195,7 +266,7 @@ export const usePendingTasks = (): UsePendingTasksResult => {
     return () => {
       socket.disconnect();
     };
-  }, [token]);
+  }, [token, refresh]);
 
   return {
     pendingTasks,
@@ -204,6 +275,7 @@ export const usePendingTasks = (): UsePendingTasksResult => {
     refresh,
     confirm,
     reject,
+    analyze,
     update,
   };
 };

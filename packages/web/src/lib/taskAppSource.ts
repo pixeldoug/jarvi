@@ -27,6 +27,9 @@ export function getTaskAppSource(task: Task): TaskAppSource | null {
     // The note was deleted: no link left to show.
     return task.source_note_id ? { name: i18n.t('taskDetails:source.note'), Icon: NoteIcon, noteId: task.source_note_id } : null;
   }
+  if (task.source === 'outlook') {
+    return { name: i18n.t('apps:catalog.outlook-mail.name'), icon: '/icons/apps/outlook.svg' };
+  }
   if (task.source === 'gmail') {
     return { name: 'Gmail', icon: gmailIcon };
   }

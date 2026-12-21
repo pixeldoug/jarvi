@@ -25,6 +25,7 @@ const PRIORITY_COLOR: Record<string, string> = {
 
 const getAppSource = (source: string) => {
   if (source === 'gmail') return { name: 'Gmail', icon: gmailIcon };
+  if (source === 'outlook') return { name: 'Outlook Mail', icon: '/icons/apps/outlook.svg' };
   if (source === 'whatsapp') return { name: 'WhatsApp', icon: whatsappIcon };
   return null;
 };

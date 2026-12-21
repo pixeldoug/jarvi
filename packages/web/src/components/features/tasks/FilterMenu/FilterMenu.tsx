@@ -111,6 +111,7 @@ const PRIORITY_OPTIONS: StaticFilterOption[] = [
 const APP_OPTIONS: StaticFilterOption[] = [
   { value: 'whatsapp', label: 'WhatsApp', icon: <img src={whatsappIcon} alt="" /> },
   { value: 'gmail', label: 'Gmail', icon: <img src={gmailIcon} alt="" /> },
+  { value: 'outlook', label: 'Outlook', icon: <img src="/icons/apps/outlook.svg" alt="" /> },
   { value: 'google-calendar', label: 'Google Calendar', icon: <img src={googleCalendarIcon} alt="" /> },
 ];
 
