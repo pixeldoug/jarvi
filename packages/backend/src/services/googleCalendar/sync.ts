@@ -550,7 +550,8 @@ async function exportTasks(
   // and deadline in one snapshot, including after a wait for another worker.
   const exportState = async (taskId: string) => {
     const row = await calendarDb.one<(SyncTaskRow | { id: null }) & { undo_until: number | string | null }>(
-      `SELECT t.id, t.title, t.due_date, t.time, t.completed, t.source, r.expires_at AS undo_until
+      `SELECT t.id, t.title, t.due_date, t.time, t.completed, t.source,
+              COALESCE(r.restore_until, r.expires_at) AS undo_until
        FROM google_calendar_connections c
        LEFT JOIN tasks t ON t.user_id = c.user_id AND t.id = $1 AND t.calendar_export = TRUE
          AND t.due_date IS NOT NULL AND t.time IS NOT NULL AND t.time <> ''
@@ -809,6 +810,14 @@ async function exportTasks(
           // Undo or a second deletion may have committed during the lookup.
           const latest = await exportState(link.task_id);
           if (latest.task || latest.canUndo) return;
+          // Compete atomically with admission of an in-flight undo. A request
+          // arriving just before expiry may still be waiting for its first DB
+          // write. Once cleanup wins, it cannot subsequently restore this task.
+          if (latest.hasReceipt && !await calendarDb.exec(
+            `UPDATE task_undo_receipts SET digest = ''
+             WHERE user_id = $1 AND task_id = $2 AND COALESCE(restore_until, expires_at) <= $3`,
+            [userId, link.task_id, Date.now()],
+          )) return;
           mayHaveDeleted = true;
           outcome = await api.deleteEvent(link.event_id);
         } catch (error) {
@@ -1172,7 +1181,7 @@ export function createUndoExpiryWorker() {
          FROM task_undo_receipts r
          JOIN google_calendar_links l ON l.user_id = r.user_id AND l.task_id = r.task_id AND l.direction = 'export'
          JOIN google_calendar_connections c ON c.user_id = l.user_id AND c.connection_id = l.connection_id
-         WHERE r.expires_at > $1 AND r.expires_at <= $2
+         WHERE COALESCE(r.restore_until, r.expires_at) > $1 AND COALESCE(r.restore_until, r.expires_at) <= $2
            AND l.removed_at IS NULL AND COALESCE(l.export_state, '') <> 'removed'
            AND COALESCE(c.export_tasks, TRUE) = TRUE AND COALESCE(c.needs_reconnect, FALSE) = FALSE`,
         [checkedThrough, now],

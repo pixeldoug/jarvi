@@ -203,6 +203,7 @@ const createTables = async (): Promise<void> => {
       task_id TEXT NOT NULL,
       digest TEXT NOT NULL,
       expires_at BIGINT NOT NULL,
+      restore_until BIGINT,
       PRIMARY KEY (user_id, task_id)
     );`,
     `CREATE INDEX IF NOT EXISTS idx_task_undo_expiry ON task_undo_receipts (expires_at);`,

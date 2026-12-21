@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -10,6 +11,7 @@ import express from 'express';
 import { JSON_BODY_LIMIT } from '../config/requestLimits';
 import { getDatabase, initializeDatabase } from '../database';
 import { FREE_LIMITS, getUsage, recordFreeUsage, recordUsage, releaseUsage } from './planService';
+import { getReminderCallMessage, processDueReminders } from './reminderService';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'jarvi-undo-'));
 const user = { id: 'test', email: 'undo@example.test', name: 'Test' };
@@ -63,7 +65,8 @@ describe('task undo through the authenticated router', () => {
   });
 
   beforeEach(async () => {
-    await getDatabase().exec('DELETE FROM tasks; DELETE FROM plan_usage_items; DELETE FROM task_undo_receipts');
+    await getDatabase().exec(`DELETE FROM task_reminders; DELETE FROM task_description_versions;
+      DELETE FROM task_subtasks; DELETE FROM tasks; DELETE FROM plan_usage_items; DELETE FROM task_undo_receipts`);
     await getDatabase().run("INSERT OR IGNORE INTO users (id, email, name, password, subscription_status) VALUES (?, ?, ?, '-', 'none')",
       user.id, user.email, user.name);
     process.env.JARVI_FORCE_PLAN = 'free';
@@ -282,7 +285,7 @@ describe('task undo through the authenticated router', () => {
     });
     const { data: { receipt } } = await request('gone');
     await db.run("INSERT INTO users (id, email, name, password) VALUES ('other', 'other@example.test', 'Other', '-')");
-    await db.run("INSERT INTO task_undo_receipts VALUES ('other', 'other-task', 'keep', ?)", Date.now() + 30_000);
+    await db.run("INSERT INTO task_undo_receipts (user_id, task_id, digest, expires_at) VALUES ('other', 'other-task', 'keep', ?)", Date.now() + 30_000);
     const row = await db.get("SELECT * FROM task_undo_receipts WHERE task_id = 'gone'");
     assert.ok(row);
     // The first validation passed. Finish account deletion before consuming
@@ -306,6 +309,126 @@ describe('task undo through the authenticated router', () => {
     assert.deepEqual(await listLinks(user.id), []);
     assert.ok(await db.get("SELECT 1 FROM task_undo_receipts WHERE user_id = 'other'"));
     assert.equal((await getUsage(user.id)).task, 0);
+  });
+
+  it('consumes a receipt from before child snapshots and restore reservations once', async () => {
+    const receipt = JSON.stringify({
+      nonce: 'legacy', task: { title: 'Original', calendar_export: false }, link: null, chargedPeriod: null,
+    });
+    await getDatabase().run(
+      `INSERT INTO task_undo_receipts (user_id, task_id, digest, expires_at) VALUES (?, 'legacy', ?, ?)`,
+      user.id, createHash('sha256').update(receipt).digest('hex'), Date.now() + 30_000,
+    );
+    assert.equal((await request('legacy', receipt)).status, 201);
+    assert.equal((await request('legacy', receipt)).status, 404);
+    assert.deepEqual(await getDatabase().get("SELECT title, calendar_export FROM tasks WHERE id = 'legacy'"),
+      { title: 'Original', calendar_export: 0 });
+  });
+
+  it('restores children atomically and keeps only eligible reminder schedules with new IDs', async () => {
+    const db = getDatabase();
+    await add('family');
+    await db.exec(`
+      INSERT INTO task_subtasks VALUES ('sub','family','test','Check',1,'2025-01-01','2025-02-01');
+      INSERT INTO task_description_versions VALUES ('v1','family','test','Previous','manual','2025-01-01');
+    `);
+    const rows = (table: string) => db.all(`SELECT * FROM ${table} WHERE task_id = 'family'`);
+    const subtasks = await rows('task_subtasks');
+    const versions = await rows('task_description_versions');
+    const future = '2099-01-01T12:15:00.000Z';
+    const past = '2001-01-01T00:00:00.000Z';
+    const config = JSON.stringify({ offset: { amount: 15, unit: 'minutes', direction: 'before' } });
+    for (const status of ['pending', 'scheduled', 'cancelled', 'sent', 'failed', 'due', 'recurring']) {
+      const recurring = status === 'recurring';
+      await db.run(`INSERT INTO task_reminders
+        (id, task_id, user_id, channel, schedule_type, config, timezone, trigger_at, status)
+        VALUES (?, 'family', 'test', 'whatsapp', ?, ?, 'America/Sao_Paulo', ?, ?)`,
+        'old-' + status, recurring ? 'recurring' : 'relative',
+        recurring ? JSON.stringify({ frequency: 'daily', time: '10:00' }) : config,
+        recurring || status === 'due' ? past : status === 'pending' ? null : future,
+        recurring || status === 'due' ? 'scheduled' : status);
+    }
+    const { data: { receipt } } = await request('family');
+    assert.ok(receipt);
+    const empty = async () => {
+      assert.equal(await db.get("SELECT id FROM tasks WHERE id = 'family'"), undefined);
+      for (const table of ['task_subtasks', 'task_description_versions', 'task_reminders']) {
+        assert.deepEqual(await rows(table), []);
+      }
+    };
+    await empty();
+    await db.exec(`CREATE TRIGGER fail_child BEFORE INSERT ON task_reminders
+      BEGIN SELECT RAISE(ABORT, 'failed reminder restore'); END`);
+    try {
+      assert.equal((await request('family', receipt)).status, 500);
+      await empty();
+    } finally {
+      await db.exec('DROP TRIGGER fail_child');
+    }
+    assert.equal((await request('family', receipt)).status, 201);
+    assert.deepEqual(await rows('task_subtasks'), subtasks);
+    assert.deepEqual(await rows('task_description_versions'), versions);
+    const reminders = await rows('task_reminders');
+    assert.equal(reminders.length, 3);
+    assert.ok(reminders.every(r => !r.id.startsWith('old-') && r.timezone === 'America/Sao_Paulo'));
+    assert.ok(reminders.some(r => r.status === 'pending' && r.trigger_at === null && r.config === config));
+    assert.ok(reminders.some(r => r.status === 'scheduled' && r.trigger_at === future && r.config === config));
+    assert.ok(reminders.some(r => r.schedule_type === 'recurring' && Date.parse(r.trigger_at) > Date.now()));
+    assert.equal((await request('family', receipt)).status, 404);
+  });
+
+  it('does not let an older call read the restored title across a delete and undo', async t => {
+    const db = getDatabase();
+    await add('voice');
+    await db.run(`INSERT INTO task_reminders
+      (id, task_id, user_id, channel, schedule_type, config, trigger_at, status)
+      VALUES ('old-call','voice','test','call','absolute',?,'2099-01-01T12:00:00.000Z','scheduled')`,
+      JSON.stringify({ scheduledAt: '2099-01-01T09:00' }));
+    const get = db.get.bind(db);
+    let switched = false;
+    t.mock.method(db, 'get', async (sql: string, ...args: unknown[]) => {
+      const result = await get(sql, ...args);
+      if (!switched && sql.includes('FROM task_reminders')) {
+        switched = true;
+        const { data: { receipt } } = await request('voice');
+        assert.equal((await request('voice', receipt)).status, 201);
+        await db.run("UPDATE tasks SET title = 'Replacement' WHERE id = 'voice'");
+      }
+      return result;
+    });
+    const voice = await getReminderCallMessage('old-call');
+    assert.ok(switched);
+    assert.doesNotMatch(voice?.message ?? '', /Replacement/);
+    assert.equal(await getReminderCallMessage('old-call'), null);
+    const fresh = await db.get("SELECT id FROM task_reminders WHERE task_id = 'voice'");
+    assert.notEqual(fresh.id, 'old-call');
+    assert.match((await getReminderCallMessage(fresh.id))!.message, /Replacement/);
+  });
+
+  it('does not cancel a newly created reminder after seeing the deleted task missing', async t => {
+    const db = getDatabase();
+    await add('race');
+    const insert = (id: string, time: string) => db.run(`INSERT INTO task_reminders
+      (id, task_id, user_id, channel, schedule_type, config, trigger_at, status)
+      VALUES (?, 'race', 'test', 'whatsapp', 'absolute', ?, ?, 'scheduled')`,
+      id, JSON.stringify({ scheduledAt: time }), time);
+    await insert('selected', new Date(Date.now() - 1_000).toISOString());
+    const get = db.get.bind(db);
+    let deleted = false;
+    t.mock.method(db, 'get', async (sql: string, ...args: unknown[]) => {
+      if (deleted || !sql.includes('FROM tasks WHERE id = ?')) return get(sql, ...args);
+      deleted = true;
+      const { data: { receipt } } = await request('race');
+      const missing = await get(sql, ...args);
+      assert.equal(missing, undefined);
+      assert.equal((await request('race', receipt)).status, 201);
+      await insert('replacement', '2099-01-01T12:00:00.000Z');
+      return missing;
+    });
+    assert.deepEqual(await processDueReminders(), { processed: 1, sent: 0, failed: 0 });
+    assert.ok(deleted);
+    assert.deepEqual(await db.all("SELECT id, status FROM task_reminders WHERE task_id = 'race'"),
+      [{ id: 'replacement', status: 'scheduled' }]);
   });
 
   it('can retry the original receipt after a backend process exits before commit', async () => {

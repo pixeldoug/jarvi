@@ -40,47 +40,6 @@ async function mockApp(route) {
   return route.abort();
 }
 
-const calendarAccounts = [
-  { id: 'work', email: 'work@example.test', connectedAt: 'v1', importEvents: true, exportTasks: true },
-  { id: 'home', email: 'home@example.test', connectedAt: 'v2', importEvents: true, exportTasks: false },
-];
-
-async function checkAccountSelector(browser) {
-  const page = await browser.newPage({ locale: 'pt-BR', reducedMotion: 'reduce' });
-  page.setDefaultTimeout(8000);
-  await page.route('**/*', mockApp);
-  await page.routeWebSocket('**/*', socket => socket.close());
-  await page.addInitScript(() => localStorage.setItem('jarvi_token', 'local-test'));
-  await page.route('**/api/google-calendar/status', route =>
-    route.fulfill({ json: { configured: true, connected: true, taskExportActive: true, accounts: calendarAccounts } }));
-  const selector = page.getByRole('combobox', { name: 'Conta do Google' });
-  const option = page.getByRole('option', { name: /home@example/ });
-  for (const width of [1280, 375]) {
-    await page.setViewportSize({ width, height: 750 });
-    await page.goto(origin + '/apps?app=google-calendar');
-    await selector.press('Enter');
-    await option.waitFor();
-    if (width === 375) await option.focus();
-    await page.keyboard.press('Escape');
-    await option.waitFor({ state: 'hidden' });
-    assert.equal(await selector.getAttribute('aria-expanded'), 'false');
-    assert.ok(await selector.evaluate(el => el === document.activeElement));
-    assert.match(await selector.innerText(), /work@example\.test/);
-    // A pointer can open a list without giving its trigger keyboard focus.
-    await selector.click();
-    await option.waitFor();
-    await selector.blur();
-    await page.keyboard.press('Escape');
-    await option.waitFor({ state: 'hidden' });
-    assert.ok(await selector.evaluate(el => el === document.activeElement));
-    await page.keyboard.press('Escape');
-    await selector.waitFor({ state: 'hidden' });
-    await page.waitForURL('**/apps');
-  }
-  await page.close();
-  console.log('check:interactions OK Calendar selector Escape (dialog and bottom sheet)');
-}
-
 // Exercise the nested weekend and undated columns with a known weekday.
 async function checkCalendar(page, visit) {
   await page.clock.setFixedTime(new Date('2026-12-16T12:00:00Z'));
@@ -411,6 +370,8 @@ async function checkCalendar(page, visit) {
   await page.route('**/api/google-calendar/status', route =>
     route.fulfill({ json: { configured: true, connected: taskExportActive, taskExportActive } }));
   await visit('/tasks');
+  // Wait for the task list to mount before switching the composer to task mode.
+  await page.getByText(tasks.at(-1).title, { exact: true }).first().waitFor();
   const toggle = page.getByRole('switch', { name: 'Sincronizar com Google Calendar', exact: true });
   const bar = page.locator('[data-control-bar]');
   await bar.locator('button[aria-pressed=false]').click();
@@ -900,6 +861,47 @@ async function checkOnboarding(browser) {
   console.log('check:interactions OK onboarding');
 }
 
+const calendarAccounts = [
+  { id: 'work', email: 'work@example.test', connectedAt: 'v1', importEvents: true, exportTasks: true },
+  { id: 'home', email: 'home@example.test', connectedAt: 'v2', importEvents: true, exportTasks: false },
+];
+
+async function checkAccountSelector(browser) {
+  const page = await browser.newPage({ locale: 'pt-BR', reducedMotion: 'reduce' });
+  page.setDefaultTimeout(8000);
+  await page.route('**/*', mockApp);
+  await page.routeWebSocket('**/*', socket => socket.close());
+  await page.addInitScript(() => localStorage.setItem('jarvi_token', 'local-test'));
+  await page.route('**/api/google-calendar/status', route =>
+    route.fulfill({ json: { configured: true, connected: true, taskExportActive: true, accounts: calendarAccounts } }));
+  const selector = page.getByRole('combobox', { name: 'Conta do Google' });
+  const option = page.getByRole('option', { name: /home@example/ });
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 750 });
+    await page.goto(origin + '/apps?app=google-calendar');
+    await selector.press('Enter');
+    await option.waitFor();
+    if (width === 375) await option.focus();
+    await page.keyboard.press('Escape');
+    await option.waitFor({ state: 'hidden' });
+    assert.equal(await selector.getAttribute('aria-expanded'), 'false');
+    assert.ok(await selector.evaluate(el => el === document.activeElement));
+    assert.match(await selector.innerText(), /work@example\.test/);
+    // A pointer can open a list without giving its trigger keyboard focus.
+    await selector.click();
+    await option.waitFor();
+    await selector.blur();
+    await page.keyboard.press('Escape');
+    await option.waitFor({ state: 'hidden' });
+    assert.ok(await selector.evaluate(el => el === document.activeElement));
+    await page.keyboard.press('Escape');
+    await selector.waitFor({ state: 'hidden' });
+    await page.waitForURL('**/apps');
+  }
+  await page.close();
+  console.log('check:interactions OK Calendar selector Escape (dialog and bottom sheet)');
+}
+
 async function checkChatOwnership(browser) {
   const page = await browser.newPage({ locale: 'pt-BR', reducedMotion: 'reduce' });
   page.setDefaultTimeout(8000);
@@ -921,9 +923,9 @@ async function checkChatOwnership(browser) {
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 try {
+  await checkAccountSelector(browser);
   await checkOnboarding(browser);
   await checkChatOwnership(browser);
-  await checkAccountSelector(browser);
   for (const fallback of [false, true]) {
     const page = await browser.newPage({ locale: 'pt-BR', timezoneId: 'UTC', reducedMotion: 'reduce' });
     page.setDefaultTimeout(10000);

@@ -13,6 +13,8 @@ it('atomically upgrades legacy calendar data, including partial imports and disc
       INSERT INTO users VALUES ('ana'), ('bia');
       CREATE TABLE tasks (id TEXT PRIMARY KEY);
       INSERT INTO tasks VALUES ('task');
+      CREATE TABLE task_undo_receipts (user_id TEXT, task_id TEXT, digest TEXT, expires_at BIGINT);
+      INSERT INTO task_undo_receipts VALUES ('ana','old-task','old-digest',1234);
       CREATE TABLE google_calendar_connections (
         user_id TEXT PRIMARY KEY, google_email TEXT, access_token TEXT, refresh_token TEXT,
         connected_at TEXT, updated_at TEXT, import_events BOOLEAN, export_tasks BOOLEAN
@@ -49,6 +51,9 @@ it('atomically upgrades legacy calendar data, including partial imports and disc
     await db.exec("DELETE FROM google_calendar_links WHERE id = 'conflict'");
     await migrateCalendars(db, false);
     await migrateCalendars(db, false);
+    assert.deepEqual(await db.get('SELECT digest, expires_at, restore_until FROM task_undo_receipts'), {
+      digest: 'old-digest', expires_at: 1234, restore_until: null,
+    });
     assert.deepEqual(await db.all('PRAGMA foreign_key_check'), []);
     assert.deepEqual(await db.get(`SELECT connection_id, access_token, refresh_token, export_tasks, sync_token,
       revision, full_run, continuation, token_hash, q.attempts AS quota_attempts FROM google_calendar_connections

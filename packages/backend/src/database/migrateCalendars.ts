@@ -140,6 +140,16 @@ export async function migrateCalendars(database: Pool | Database, postgres: bool
     if (!(await columns('tasks')).includes('calendar_export')) {
       await exec('ALTER TABLE tasks ADD COLUMN calendar_export BOOLEAN NOT NULL DEFAULT TRUE');
     }
+    const receipts = await columns('task_undo_receipts');
+    if (receipts.length) {
+      if (!receipts.includes('restore_until')) {
+        await exec('ALTER TABLE task_undo_receipts ADD COLUMN restore_until BIGINT');
+      }
+      // The expiry worker polls the effective deadline. Pruning still uses
+      // the original expiry index, independently of restore attempts.
+      await exec(`CREATE INDEX IF NOT EXISTS idx_task_undo_cleanup
+        ON task_undo_receipts ((COALESCE(restore_until, expires_at)))`);
+    }
     const existing = await columns('google_calendar_connections');
     const legacy = existing.length > 0 && !existing.includes('connection_id');
     const old = new Map<string, string[]>();

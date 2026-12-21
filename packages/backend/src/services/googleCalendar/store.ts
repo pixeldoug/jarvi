@@ -596,8 +596,8 @@ export async function tombstoneLink(userId: string, id: string): Promise<void> {
   );
 }
 
-// Storage only. An undo received in time can wait behind a Calendar write.
-// The receipt and any Google deletion discovered later must survive that wait.
+// Maximum grace for an admitted undo waiting behind a Calendar write.
+// Its receipt and link must survive the same wait, even across restarts.
 export const RECEIPT_CLEANUP_GRACE_MS = 10 * 60_000;
 
 // Both cleanup queries pass the storage cutoff as their third parameter.
