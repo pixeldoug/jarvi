@@ -1,3 +1,4 @@
+import type { ComponentType, Dispatch, SetStateAction } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
@@ -9,12 +10,20 @@ import { mailApi, MailError, type MailProvider, type MailAccount, type MailStatu
 import { SuggestionRow } from './MailSuggestionRow';
 import styles from './AppConnectPages.module.css';
 
-export function MailConnectPage({ provider }: { provider: MailProvider }) {
+export interface ArrivalProps {
+  provider: MailProvider;
+  id: string;
+  busy: boolean;
+  setSuggestions: Dispatch<SetStateAction<Suggestion[] | undefined>>;
+}
+type PageProps = { provider: MailProvider; Arrivals?: ComponentType<ArrivalProps> };
+
+export function MailConnectPage({ provider, Arrivals }: PageProps) {
   const { token, user } = useAuth();
-  return token ? <MailPanel key={provider + user?.id} provider={provider} token={token} /> : null;
+  return token ? <MailPanel key={provider + user?.id} provider={provider} token={token} Arrivals={Arrivals} /> : null;
 }
 
-function MailPanel({ provider, token }: { provider: MailProvider; token: string }) {
+function MailPanel({ provider, token, Arrivals }: PageProps & { token: string }) {
   const { t } = useTranslation(['apps', 'common']);
   const client = useQueryClient();
   const name = appName(provider === 'gmail' ? 'gmail' : 'outlook-mail');
@@ -22,6 +31,8 @@ function MailPanel({ provider, token }: { provider: MailProvider; token: string 
   const [status, setStatus] = useState<MailStatus>();
   const [selected, setSelected] = useState<MailAccount>();
   const [suggestions, setSuggestions] = useState<Suggestion[]>();
+  const [watch, setWatch] = useState<{ enabled: boolean; paused?: string | null; expiresAt?: number | null }>();
+  const [watchBusy, setWatchBusy] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
@@ -52,6 +63,20 @@ function MailPanel({ provider, token }: { provider: MailProvider; token: string 
     return () => { active = false; };
   }, [api, t]);
 
+  useEffect(() => {
+    if (provider !== 'gmail' || Arrivals || !selected?.available) return;
+    let active = true;
+    setWatchBusy(true);
+    void api.watchStatus(selected.id).then(result => {
+      if (active) setWatch(result);
+    }).catch(() => {
+      if (active) setError(t('mail.failed'));
+    }).finally(() => {
+      if (active) setWatchBusy(false);
+    });
+    return () => { active = false; };
+  }, [api, provider, Arrivals, selected?.id, selected?.available, t]);
+
   const clear = () => {
     setNotice('');
     setError('');
@@ -61,6 +86,7 @@ function MailPanel({ provider, token }: { provider: MailProvider; token: string 
     setSelected(account);
     setRemoving(false);
     setSuggestions(undefined);
+    setWatch(undefined);
     heading.current?.focus();
   };
 
@@ -107,7 +133,7 @@ function MailPanel({ provider, token }: { provider: MailProvider; token: string 
             <ListCardGroup>
               {status.accounts.map(a => (
                 <ListCard as="li" key={a.id} icon={icon} title={label(a)}
-                  description={a.legacy ? t('mail.legacyShort') : a.bodyAccess ? t('mail.bodyAllowed') : a.available ? t('mail.manual') : t('mail.unavailable')}
+                  description={a.legacy ? t('mail.legacyShort') : a.bodyAccess ? t('mail.bodyAllowed') : a.available ? t('mail.metadataAllowed') : t('mail.unavailable')}
                   action={<Button variant="secondary" size="small" disabled={busy}
                     aria-description={label(a)} onClick={() => show(a)}>
                     {t('list.manage')}
@@ -137,20 +163,55 @@ function MailPanel({ provider, token }: { provider: MailProvider; token: string 
                   {t('common:actions.cancel')}
                 </Button>
                 <Button variant="destructive" loading={busy} onClick={() => run(async () => {
-                  await api.disconnect(selected);
+                  const result = await api.disconnect(selected);
                   setStatus(current => current && {
                     ...current, accounts: current.accounts.filter(a => a.id !== selected.id),
                   });
                   show();
-                  setNotice(t('mail.disconnected'));
+                  setNotice(result.remoteStopped === false ? t('mail.remoteStopFailed') : t('mail.disconnected'));
                 })}>{t('common:actions.disconnect')}</Button>
               </div>
             </>
           ) : (
             <>
               <p className={styles.note}>{selected.legacy ? t('mail.legacyInfo') : selected.available ? t('mail.review') : t('mail.unavailable')}</p>
+              {provider === 'gmail' && !Arrivals && selected.available && (
+                <div className={styles.formSection}>
+                  <p className={styles.note}>{t('mail.watchConsent')}</p>
+                  {watchBusy ? <p role="status" className={styles.note}>{t('common:status.loading')}</p> :
+                    watch?.enabled ? <>
+                      <p className={styles.note}>{watch.paused === 'gap' ? t('mail.watchGap') :
+                        watch.paused === 'revoked' ? t('mail.watchRevoked') :
+                        watch.paused === 'configuration' ? t('mail.watchConfiguration') :
+                        watch.paused === 'capacity' ? t('mail.watchCapacity') :
+                        watch.paused ? t('mail.watchFailed') : t('mail.watchActive')}</p>
+                      <div className={styles.actionsRow}>
+                        {status?.watchAvailable && ['gap', 'failed', 'capacity'].includes(watch.paused ?? '') &&
+                          <Button variant="secondary" disabled={busy} onClick={() => run(async () => {
+                            await api.recoverWatch(selected.id, watch.paused === 'gap' || watch.paused === 'capacity');
+                            setWatch(await api.watchStatus(selected.id));
+                            setNotice(t('mail.watchRecovering'));
+                          })}>{watch.paused === 'gap' || watch.paused === 'capacity' ? t('mail.watchRestartGap') : t('mail.watchRetry')}</Button>}
+                        <Button variant="secondary" disabled={busy} onClick={() => run(async () => {
+                          const stopped = await api.disableWatch(selected.id);
+                          setWatch({ enabled: false });
+                          setNotice(stopped?.remoteStopped === false ? t('mail.remoteStopFailed') : t('mail.watchStopped'));
+                        })}>{t('mail.watchStop')}</Button>
+                      </div>
+                    </> : status?.watchAvailable ?
+                      <Button disabled={busy} onClick={() => run(async () => {
+                        await api.enableWatch(selected.id);
+                        setWatch(await api.watchStatus(selected.id));
+                        setNotice(t('mail.watchStarting'));
+                      })}>{t('mail.watchStart')}</Button> :
+                      <p className={styles.note}>{t('mail.watchUnavailable')}</p>}
+                </div>
+              )}
+              {Arrivals && selected.available && (
+                <Arrivals key={selected.id} provider={provider} id={selected.id} busy={busy} setSuggestions={setSuggestions} />
+              )}
               <div className={styles.actionsRow}>
-                {selected.available && <Button disabled={busy} onClick={() => run(async () => {
+                {!Arrivals && selected.available && <Button disabled={busy} onClick={() => run(async () => {
                   setSuggestions(undefined);
                   setSuggestions((await api.preview(selected.id)).suggestions);
                 })}>{t('mail.preview')}</Button>}

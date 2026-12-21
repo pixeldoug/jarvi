@@ -3,6 +3,7 @@ import { X, Check } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
 import { PendingTask } from '../../../../hooks/usePendingTasks';
 import { useFormat } from '../../../../i18n';
+import { Button } from '../../../ui/Button';
 import { getCategoryLabel } from '../CategoryPicker/categoryLabels';
 import styles from './PendingTaskCard.module.css';
 import whatsappIcon from '../../../../assets/icons/whatsapp.svg';
@@ -12,6 +13,7 @@ interface PendingTaskCardProps {
   task: PendingTask;
   onConfirm: (id: string) => Promise<void>;
   onReject: (id: string) => Promise<void>;
+  onAnalyze?: (id: string) => Promise<void>;
   onUpdate?: (id: string, updates: Record<string, unknown>) => Promise<void>;
   onClick?: (task: PendingTask) => void;
   isActive?: boolean;
@@ -19,6 +21,7 @@ interface PendingTaskCardProps {
 
 const getAppSource = (source: string): { name: string; icon: string } | null => {
   if (source === 'gmail') return { name: 'Gmail', icon: gmailIcon };
+  if (source === 'outlook') return { name: 'Outlook Mail', icon: '/icons/apps/outlook.svg' };
   if (source === 'whatsapp') return { name: 'WhatsApp', icon: whatsappIcon };
   return null;
 };
@@ -27,12 +30,14 @@ export const PendingTaskCard: React.FC<PendingTaskCardProps> = ({
   task,
   onConfirm,
   onReject,
+  onAnalyze,
   onClick,
   isActive = false,
 }) => {
-  const { t } = useTranslation('taskDetails');
+  const { t } = useTranslation(['taskDetails', 'apps']);
   const { formatDate } = useFormat();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [asking, setAsking] = useState(false);
 
   // pt "3 nov" / en "Nov 3"; empty when there is no (valid) date
   const dateLabel = task.suggested_due_date ? formatDate(task.suggested_due_date, 'dayMonthLower') : '';
@@ -56,9 +61,20 @@ export const PendingTaskCard: React.FC<PendingTaskCardProps> = ({
     }
   };
 
+  const handleAnalyze = async () => {
+    if (!onAnalyze) return;
+    setIsSubmitting(true);
+    try {
+      await onAnalyze(task.id);
+      setAsking(false);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   return (
     <article
-      className={`${styles.card} ${isActive ? styles.cardActive : ''}`}
+      className={`${styles.card} ${isActive ? styles.cardActive : ''} ${task.mail ? styles.mailCard : ''}`}
       onClick={() => onClick?.(task)}
       style={{ cursor: onClick ? 'pointer' : undefined }}
     >
@@ -89,7 +105,14 @@ export const PendingTaskCard: React.FC<PendingTaskCardProps> = ({
       </div>
 
       {/* Action buttons — stopPropagation so card onClick isn't triggered */}
-      <div className={styles.actions} onClick={(e) => e.stopPropagation()}>
+      {task.mail ? <div className={styles.mailActions} onClick={(e) => e.stopPropagation()}>
+        <Button variant="secondary" size="small" disabled={isSubmitting} onClick={handleReject}>
+          {t('pending.mailReject')}
+        </Button>
+        <Button size="small" disabled={isSubmitting} onClick={handleConfirm}>
+          {t('pending.mailAccept')}
+        </Button>
+      </div> : <div className={styles.actions} onClick={(e) => e.stopPropagation()}>
         <button
           className={styles.actionBtn}
           onClick={handleReject}
@@ -111,7 +134,22 @@ export const PendingTaskCard: React.FC<PendingTaskCardProps> = ({
         >
           <Check size={20} weight="regular" />
         </button>
-      </div>
+      </div>}
+      {task.mail?.canAnalyze && onAnalyze && <div className={styles.mailReview} onClick={e => e.stopPropagation()}>
+        {asking ? <>
+          <p>{task.mail.simulated ? t('pending.mailConsent') : t('apps:mail.aiConsent')}</p>
+          <div className={styles.mailActions}>
+            <Button variant="secondary" size="small" disabled={isSubmitting} onClick={() => setAsking(false)}>
+              {t('pending.mailCancel')}
+            </Button>
+            <Button size="small" disabled={isSubmitting} onClick={handleAnalyze}>
+              {task.mail.simulated ? t('pending.mailApproveAnalysis') : t('apps:mail.share')}
+            </Button>
+          </div>
+        </> : <Button variant="ghost" size="small" disabled={isSubmitting} onClick={() => setAsking(true)}>
+          {t('pending.mailAnalyze')}
+        </Button>}
+      </div>}
     </article>
   );
 };

@@ -134,6 +134,7 @@
       "recurrenceCreated": "Concluído! Próxima recorrência criada.",
       "pendingConfirmFailed": "Não foi possível confirmar a tarefa pendente.",
       "pendingRejectFailed": "Não foi possível rejeitar a tarefa pendente.",
+      "pendingAnalysisFailed": "Não foi possível analisar esta mensagem.",
       "pendingUpdated": "Sugestão de tarefa atualizada.",
       "pendingUpdateFailed": "Não foi possível atualizar a sugestão de tarefa."
     },

@@ -134,6 +134,7 @@
       "recurrenceCreated": "Done! The next one is scheduled.",
       "pendingConfirmFailed": "Couldn't confirm the suggested task.",
       "pendingRejectFailed": "Couldn't dismiss the suggested task.",
+      "pendingAnalysisFailed": "Couldn't analyze this message.",
       "pendingUpdated": "Suggestion updated.",
       "pendingUpdateFailed": "Couldn't update the suggestion."
     },

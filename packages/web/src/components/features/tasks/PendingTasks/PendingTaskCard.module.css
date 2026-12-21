@@ -16,6 +16,12 @@
   background: var(--semantic-surface-accent-subtle);
 }
 
+.mailCard { flex-wrap: wrap; }
+.mailCard .row { flex-basis: 100%; }
+.mailActions { display: flex; gap: var(--sizes-2); flex-wrap: wrap; margin-left: auto; }
+.mailReview { flex-basis: 100%; min-width: 0; }
+.mailReview p { margin: 0 0 var(--sizes-2); color: var(--semantic-content-secondary); }
+
 /* Inner row — flex: 1 so it shrinks and truncation propagates */
 .row {
   display: flex;

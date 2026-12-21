@@ -11,28 +11,7 @@ const { disconnect } = require('../src/services/mail/store');
 const { preview, analyze, createMailTask } = require('../src/services/mail/tasks');
 const { dueDate } = require('../src/services/mail/analysis');
 
-const messages = {
-  gmail: [
-    ['Contrato do projeto Lótus', 'Por favor, revise o contrato até amanhã. Prepare também a ata da reunião.', [
-      ['Revisar o contrato do projeto Lótus', 'Review the Lotus contract', '2032-03-18'],
-      ['Preparar a ata da reunião', 'Prepare meeting minutes', null],
-    ]],
-    ['Apresentação de março', 'Atualize os slides até 22 de março de 2032.', [
-      ['Atualizar os slides', 'Update the slides', '2032-03-22'],
-    ]],
-    ['Boletim da equipe', 'A apresentação foi aprovada. Apenas para ciência.', []],
-  ],
-  outlook: [
-    ['Orçamento da feira', 'Confirme o orçamento até amanhã. Solicite também o mapa do evento.', [
-      ['Confirmar o orçamento da feira', 'Confirm the fair budget', '2032-03-18'],
-      ['Solicitar o mapa do evento', 'Request the event map', null],
-    ]],
-    ['Entrega da maquete', 'Entregue a maquete até 24 de março de 2032.', [
-      ['Entregar a maquete', 'Deliver the model', '2032-03-24'],
-    ]],
-    ['Reserva confirmada', 'A sala já está reservada. Nenhuma ação necessária.', []],
-  ],
-};
+const messages = require('./mail-fixtures.cjs');
 const received = '2032-03-18T01:20:00Z'; // March 17 in São Paulo
 const context = new AsyncLocalStorage();
 
@@ -107,7 +86,7 @@ const confirmation = z.strictObject({
   dueDate: dueDate.optional(), confirmed: z.literal(true),
 });
 
-module.exports = function simulation(db) {
+module.exports = function simulation(db, taskWrite, automatic = false) {
   assert.equal(process.env.NODE_ENV, 'test');
   assert.equal(process.env.DATABASE_URL, 'sqlite::memory:');
   global.fetch = dispatch;
@@ -124,11 +103,20 @@ module.exports = function simulation(db) {
     process.env[prefix + '_REDIRECT_URI'] = 'http://localhost:3001/api/mail/' + provider + '/callback';
   }
 
+  // Serialize timers, stream snapshots, resets and user writes on one SQLite handle.
+  let tail = Promise.resolve();
+  function serial(work) {
+    const next = tail.then(work);
+    tail = next.catch(() => {});
+    return next;
+  }
+  const arrivals = automatic ? require('./mail-arrivals.cjs')(serial) : null;
   const pending = new Map();
   const fail = code => ({ code, data: { error: 'simulation' } });
   const ok = (data = { success: true }) => ({ code: 200, data });
 
   async function handle(user, path, input, locale) {
+    if (taskWrite && path.startsWith('/api/tasks/')) return taskWrite(db, user, path, input);
     if (path === '/api/instance/reset') {
       if (!z.strictObject({ confirmed: z.literal(true) }).safeParse(input).success) return fail(400);
       await db.exec('BEGIN');
@@ -141,10 +129,42 @@ module.exports = function simulation(db) {
         await db.exec('ROLLBACK');
         throw error;
       }
+      arrivals?.invalidate(user.id);
       for (const name of ['gmail', 'outlook']) pending.delete(user.id + name);
       return ok();
     }
-    const match = /^\/api\/mail\/(gmail|outlook)\/(connect|decision|accounts\/([a-f0-9-]{36})\/(preview|analyze|tasks|disconnect))$/.exec(path);
+    const review = automatic && /^\/api\/pending-tasks\/([a-f0-9-]{36})\/(confirm|reject|analyze)$/.exec(path);
+    if (review) {
+      const [, taskId, action] = review;
+      const item = await arrivals.find(user.id, taskId);
+      if (!item) return fail(404);
+      const { feed } = item;
+      const config = mailConfig(feed.provider);
+      if (action === 'reject') {
+        if (!z.strictObject({ rejected: z.literal(true) }).safeParse(input).success) return fail(400);
+        arrivals.remove(item);
+        return ok();
+      }
+      if (action === 'confirm') {
+        if (!z.strictObject({ confirmed: z.literal(true) }).safeParse(input).success) return fail(400);
+        const saved = await createMailTask(config, user.id, feed.id, item.ticket, item.title, item.dueDate ?? null);
+        if (!saved) return fail(409);
+        arrivals.remove(item);
+        return ok(saved);
+      }
+      if (!z.strictObject({ consent: z.literal(true), simulateAI: z.literal(true) }).safeParse(input).success) return fail(400);
+      if (!item.analysisTicket) return fail(403);
+      const session = { user: user.id, email: user.name.toLowerCase() + '@' + feed.provider + '.example.test',
+        provider: feed.provider, permitBody: true };
+      return context.run(session, async () => {
+        const suggestions = await analyze(config, user.id, feed.id, item.analysisTicket, locale);
+        if (!suggestions) return fail(409);
+        arrivals.remember(feed.id, suggestions);
+        arrivals.analyzed(item, suggestions);
+        return ok({ count: suggestions.length });
+      });
+    }
+    const match = /^\/api\/mail\/(gmail|outlook)\/(connect|decision|accounts\/([a-f0-9-]{36})\/(preview|analyze|tasks|disconnect|arrivals))$/.exec(path);
     if (!match) return fail(404);
     const [, provider, step, id, action] = match;
     const config = mailConfig(provider);
@@ -175,8 +195,15 @@ module.exports = function simulation(db) {
         const handoff = await callback(config, state, approved ? code : null);
         if (!approved) return ok();
         if (!handoff || !await complete(config, user.id, handoff, verifier)) return fail(409);
+        arrivals?.invalidate(user.id, provider);
         return ok();
       }
+      if (action === 'arrivals') {
+        if (!arrivals) return fail(404);
+        const result = await arrivals.set(user.id, provider, id, input);
+        return result === 200 ? ok() : fail(result);
+      }
+      if (action === 'preview' && arrivals) return fail(404);
       if (action === 'preview' && z.strictObject({}).safeParse(input).success) {
         const suggestions = await preview(config, user.id, id);
         return suggestions ? ok({ suggestions }) : fail(404);
@@ -184,19 +211,23 @@ module.exports = function simulation(db) {
       if (action === 'analyze') {
         const request = analysis.safeParse(input);
         if (!request.success) return fail(400);
+        if (arrivals && !arrivals.authorized(id, request.data.ticket)) return fail(409);
         session.permitBody = true;
         const suggestions = await analyze(config, user.id, id, request.data.ticket, locale);
+        if (suggestions) arrivals?.remember(id, suggestions);
         return suggestions ? ok({ suggestions, excerpt: session.excerpt, receivedDate: session.receivedDate }) : fail(409);
       }
       if (action === 'tasks') {
         const request = confirmation.safeParse(input);
         if (!request.success) return fail(400);
         const { ticket, title, dueDate } = request.data;
+        if (arrivals && !arrivals.authorized(id, ticket)) return fail(409);
         const saved = await createMailTask(config, user.id, id, ticket, title, dueDate);
         return saved ? ok(saved) : fail(409);
       }
       if (action === 'disconnect' && z.strictObject({ confirmed: z.literal(true) }).safeParse(input).success) {
         if (!await disconnect(user.id, provider, id)) return fail(404);
+        arrivals?.invalidate(user.id, provider);
         pending.delete(key);
         return ok();
       }
@@ -204,11 +235,8 @@ module.exports = function simulation(db) {
     });
   }
 
-  // A shared in-memory handle must not interleave profile resets with writes.
-  let tail = Promise.resolve();
-  return (user, path, input, locale) => {
-    const next = tail.then(() => handle(user, path, input, locale));
-    tail = next.catch(() => {});
-    return next;
-  };
+  const simulate = (user, path, input, locale) => serial(() => handle(user, path, input, locale));
+  simulate.arrivals = arrivals;
+  simulate.pending = user => serial(() => arrivals?.pending(user.id) ?? []);
+  return simulate;
 };

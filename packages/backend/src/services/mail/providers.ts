@@ -23,19 +23,25 @@ interface Provider {
   accepts: (granted: string[], body: boolean) => boolean;
   body: (access: string, id: string) => Promise<MailBody>;
   account: (access: string) => Promise<Account>;
-  inbox: (access: string) => Promise<Message[]>;
+  inbox: (access: string, active: () => Promise<boolean>, signal: AbortSignal) => Promise<Message[]>;
 }
 
 // Only fixed endpoints and GETs for mailbox data. No pagination URLs, HTML,
 // attachment endpoints or requests to URLs found in the messages.
-async function get(url: string, access: string, prefer?: string): Promise<unknown> {
+async function get(
+  url: string, access: string, prefer?: string, cancel?: AbortSignal, allowMissing = false,
+): Promise<unknown> {
   const response = await fetch(url, {
     method: 'GET',
     headers: { Authorization: 'Bearer ' + access, ...(prefer ? { Prefer: prefer } : {}) },
     redirect: 'error',
-    signal: AbortSignal.timeout(10_000),
+    signal: cancel ? AbortSignal.any([cancel, AbortSignal.timeout(10_000)]) : AbortSignal.timeout(10_000),
   });
-  if (!response.ok) throw new Error('Mail read failed');
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
+    if (allowMissing && response.status === 404) return undefined;
+    throw new Error('Mail read failed');
+  }
   return readJson(response);
 }
 
@@ -62,18 +68,26 @@ const gmail: Provider = {
     );
     return { subject: emailAddress.toLowerCase(), email: emailAddress };
   },
-  async inbox(access) {
+  async inbox(access, active, signal) {
     const query = new URLSearchParams({ labelIds: 'INBOX', maxResults: String(limit), fields: 'messages(id)' });
-    const { messages = [] } = gmailList.parse(await get(googleApi + '/messages?' + query, access));
+    const { messages = [] } = gmailList.parse(await get(googleApi + '/messages?' + query, access, undefined, signal));
+    // A disconnect or replacement on another replica may have completed
+    // while messages.list was in flight. Recheck before the parallel GETs.
+    if (!messages.length || signal.aborted || !await active()) return [];
     const params = new URLSearchParams({
       format: 'metadata', metadataHeaders: 'Subject', fields: 'payload/headers(name,value)',
     });
-    return Promise.all(messages.slice(0, limit).map(async ({ id }) => {
+    const details = await Promise.all(messages.slice(0, limit).map(async ({ id }) => {
       if (!/^[a-zA-Z0-9_-]+$/.test(id)) throw new Error('Invalid message id');
       const url = googleApi + '/messages/' + id + '?' + params;
-      const { payload } = gmailDetail.parse(await get(url, access));
+      // A message may have disappeared since messages.list. Do not turn
+      // a missing list, mailbox, body or any other provider error into success.
+      const detail = await get(url, access, undefined, signal, true);
+      if (detail === undefined) return null;
+      const { payload } = gmailDetail.parse(detail);
       return { id, subject: payload?.headers?.find(h => h.name.toLowerCase() === 'subject')?.value ?? '' };
     }));
+    return details.filter((item): item is Message => item !== null);
   },
 };
 
@@ -99,12 +113,12 @@ const outlook: Provider = {
     );
     return { subject: info.sub, email: info.email ?? null };
   },
-  async inbox(access) {
+  async inbox(access, _active, signal) {
     const query = new URLSearchParams({
       $select: 'id,subject', $top: String(limit), $orderby: 'receivedDateTime desc',
     });
     const url = 'https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages?' + query;
-    const { value } = graphMessages.parse(await get(url, access, 'IdType="ImmutableId"'));
+    const { value } = graphMessages.parse(await get(url, access, 'IdType="ImmutableId"', signal));
     return value.slice(0, limit).map(m => ({ id: m.id, subject: m.subject ?? '' }));
   },
 };
@@ -158,6 +172,8 @@ export function authorizationUrl(config: MailConfig, state: string, challenge: s
   return provider.authorize + '?' + params;
 }
 
+export class MailAuthorizationRevoked extends Error {}
+
 type Grant = { code: string; verifier: string } | { refresh: string };
 
 export async function requestTokens(config: MailConfig, grant: Grant, bodyAccess = false) {
@@ -176,7 +192,13 @@ export async function requestTokens(config: MailConfig, grant: Grant, bodyAccess
   const response = await fetch(provider.token, {
     method: 'POST', body, redirect: 'error', signal: AbortSignal.timeout(10_000),
   });
-  if (!response.ok) throw new Error('Mail authorization failed');
+  if (!response.ok) {
+    if (response.status === 400 && 'refresh' in grant) {
+      const error = z.object({ error: z.literal('invalid_grant') }).safeParse(await readJson(response, 8192).catch(() => null));
+      if (error.success) throw new MailAuthorizationRevoked('Mail authorization failed');
+    }
+    throw new Error('Mail authorization failed');
+  }
   const tokens = z.object({
     scope: z.string(), access_token: z.string().min(1), refresh_token: z.string().min(1).optional(),
   }).parse(await response.json());

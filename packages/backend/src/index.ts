@@ -2,7 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import morgan from 'morgan';
+import { accessLog } from './middleware/accessLog';
 import { authenticateToken } from './middleware/auth';
 import rateLimit, { ipKeyGenerator, type Options as RateLimitOptions } from 'express-rate-limit';
 import { localeMiddleware } from './middleware/locale';
@@ -28,6 +28,9 @@ import voiceRoutes from './routes/voiceRoutes';
 import pendingTaskRoutes from './routes/pendingTaskRoutes';
 import aiRoutes from './routes/aiRoutes';
 import mailRoutes from './routes/mailRoutes';
+import { pushPath } from './services/mail/gmailPush/config';
+import { receiver } from './services/mail/gmailPush/receiver';
+import { startGmailMonitor } from './services/mail/gmailPush/runner';
 import gmailRoutes from './routes/gmailRoutes';
 import googleCalendarRoutes from './routes/googleCalendarRoutes';
 import mcpRoutes from './routes/mcpRoutes';
@@ -158,9 +161,12 @@ app.use((req, res, next) => {
   }
 });
 // OAuth codes and state must never appear in access logs.
-app.use(morgan('combined', { skip: req => /^\/api\/(mail|gmail|google-calendar)\//i.test(req.url || '') }));
+app.use(accessLog());
 // Request language (req.locale) before any route or limiter can answer.
 app.use(localeMiddleware);
+
+// Pub/Sub has its own OIDC authentication and small JSON body limit.
+app.post(pushPath, ...receiver());
 
 // Google sends channel headers without a user JWT. Authenticate the
 // channel before body parsing and the per-IP limiter shared by app users.
@@ -240,6 +246,7 @@ initializeDatabase()
     startWeeklyPlanningScheduler();
     startOnboardingRescueScheduler();
     startGoogleCalendarSyncScheduler();
+    const stopGmailMonitor = startGmailMonitor();
 
     server.listen(PORT, () => {
       console.log(`🚀 Server running on port ${PORT}`);
@@ -255,6 +262,7 @@ initializeDatabase()
     // Flush buffered PostHog events before the process exits.
     const gracefulShutdown = (signal: string) => {
       console.log(`Received ${signal}, flushing PostHog and shutting down...`);
+      stopGmailMonitor?.();
       void shutdownPostHog().finally(() => {
         server.close(() => process.exit(0));
       });

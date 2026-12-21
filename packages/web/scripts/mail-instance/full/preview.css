@@ -1,0 +1,38 @@
+body {
+  --font-font-family-font-ui: system-ui, sans-serif;
+  font-family: var(--font-font-family-font-ui);
+}
+.offline-shell {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100vh;
+  height: 100dvh;
+}
+.offline-shell header {
+  display: flex;
+  align-items: center;
+  gap: var(--sizes-3);
+  background: var(--semantic-surface-accent-subtle);
+  padding: var(--sizes-1) var(--sizes-4);
+  font-size: var(--typography-body-sm-font-size);
+}
+.offline-shell header strong, .offline-decision > strong:first-child {
+  color: var(--semantic-surface-accent);
+}
+.offline-shell header button { margin-left: auto; }
+.offline-shell iframe { border: 0; width: 100%; height: 100%; }
+.offline-decision {
+  display: grid;
+  gap: var(--sizes-4);
+  width: min(100%, 38rem);
+  margin: 0 auto;
+  padding: var(--sizes-8) var(--sizes-5);
+  overflow-wrap: anywhere;
+}
+.offline-decision h1 { font-size: 1.5rem; line-height: 1.25; }
+.offline-decision code { display: block; }
+.offline-decision > div { display: flex; flex-wrap: wrap; gap: var(--sizes-2); }
+@media (max-width: 720px) {
+  .offline-shell header { padding-inline: var(--sizes-2); gap: var(--sizes-1); }
+  .offline-shell header > span { display: none; }
+}

@@ -79,6 +79,12 @@
     "reject": "Dismiss",
     "rejectTask": "Dismiss task",
     "confirmTask": "Confirm task",
+    "mailAccept": "Accept",
+    "mailReject": "Dismiss",
+    "mailAnalyze": "Analyze with AI",
+    "mailConsent": "Allow simulated AI to read this test message's body? No content leaves this computer.",
+    "mailCancel": "Cancel",
+    "mailApproveAnalysis": "Simulate analysis",
     "description": "Description",
     "originalContent": "Original message",
     "toast": {

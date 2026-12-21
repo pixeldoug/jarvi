@@ -79,6 +79,12 @@
     "reject": "Rejeitar",
     "rejectTask": "Rejeitar tarefa",
     "confirmTask": "Confirmar tarefa",
+    "mailAccept": "Aceitar",
+    "mailReject": "Recusar",
+    "mailAnalyze": "Analisar com IA",
+    "mailConsent": "Permitir a leitura do corpo desta mensagem fictícia pela IA simulada? Nenhum conteúdo sai deste computador.",
+    "mailCancel": "Cancelar",
+    "mailApproveAnalysis": "Simular análise",
     "description": "Descrição",
     "originalContent": "Conteúdo original",
     "toast": {

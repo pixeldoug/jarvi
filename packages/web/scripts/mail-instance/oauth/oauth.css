@@ -1,0 +1,13 @@
+.oauth-access { display: grid; gap: var(--sizes-3); }
+.oauth-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sizes-2);
+  padding: var(--sizes-2) var(--sizes-4);
+  color: var(--semantic-content-primary);
+  background: var(--semantic-surface-accent-subtle);
+  font-size: var(--typography-body-sm-font-size);
+}
+.oauth-banner strong { color: var(--semantic-surface-accent); }

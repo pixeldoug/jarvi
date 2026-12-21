@@ -12,9 +12,11 @@ export interface MailAccount {
 export interface MailStatus {
   configured: boolean;
   aiConfigured: boolean;
+  watchAvailable?: boolean;
   accounts: MailAccount[];
 }
 export interface Suggestion {
+  id?: string;
   ticket: string;
   title: string;
   analysisTicket?: string;
@@ -40,7 +42,7 @@ export function mailApi(provider: MailProvider, token: string) {
       body: body ? JSON.stringify(body) : undefined,
     });
     if (!response.ok) throw new MailError(response.status);
-    return response.json();
+    return response.status === 204 ? undefined as T : response.json();
   }
 
   return {
@@ -74,12 +76,18 @@ export function mailApi(provider: MailProvider, token: string) {
       return true;
     },
     disconnect: (item: MailAccount) =>
-      request(provider === 'gmail' && item.legacy ? '/gmail/disconnect' : account(item.id), 'DELETE'),
+      request<{ success: boolean; remoteStopped?: boolean }>(
+        provider === 'gmail' && item.legacy ? '/gmail/disconnect' : account(item.id), 'DELETE'),
     preview: (id: string) => request<{ suggestions: Suggestion[] }>(account(id) + '/preview', 'POST'),
     analyze: (id: string, ticket: string) => request<{ suggestions: Suggestion[] }>(
       account(id) + '/analyze', 'POST', { shareWithOpenAI: true, ticket },
     ),
     confirm: (id: string, suggestion: Suggestion) =>
       request(account(id) + '/tasks', 'POST', { ...suggestion, confirmed: true }),
+    watchStatus: (id: string) => request<{ enabled: boolean; paused?: string | null; expiresAt?: number | null }>(account(id) + '/watch'),
+    enableWatch: (id: string) => request(account(id) + '/watch', 'POST', { consent: true }),
+    disableWatch: (id: string) => request<{ remoteStopped?: boolean } | undefined>(account(id) + '/watch', 'DELETE'),
+    recoverWatch: (id: string, gap: boolean) => request(account(id) + '/watch/recover', 'POST',
+      gap ? { acknowledgeGap: true } : { retry: true }),
   };
 }

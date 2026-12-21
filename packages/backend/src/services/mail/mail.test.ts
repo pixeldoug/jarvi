@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import type { Server } from 'node:http';
-import { after, before, beforeEach, it } from 'node:test';
+import { after, before, beforeEach, it, mock } from 'node:test';
 import express from 'express';
+import { accessLog } from '../../middleware/accessLog';
 import { getDatabase, initializeDatabase } from '../../database';
 import { callback, complete, start, status } from './connections';
 import { mailConfig, type ProviderId } from './providers';
@@ -12,6 +13,7 @@ import { disconnect } from './store';
 import { analyze, createMailTask, preview } from './tasks';
 import { gmailBody, graphBody, readJson } from './body';
 import { extractTasks } from './analysis';
+import { listTaskDescriptionVersions } from '../taskDescriptionVersionService';
 
 const readOnly = 'https://www.googleapis.com/auth/gmail.readonly';
 const received = '2026-12-19T01:20:00Z'; // Dec 18 in São Paulo
@@ -31,6 +33,7 @@ const google = 'https://www.googleapis.com/auth/gmail.metadata';
 const gmail = () => mailConfig('gmail')!;
 const outlook = () => mailConfig('outlook')!;
 const localFetch = global.fetch;
+const accessLines: string[] = [];
 let server: Server;
 let origin: string;
 let sign: (id: string) => string;
@@ -65,6 +68,11 @@ before(async () => {
   const { generateToken } = await import('../../middleware/auth');
   sign = id => generateToken({ id, name: id, email: id + '@example.test' });
   const app = express();
+  app.use(accessLog({ write: line => { accessLines.push(line); } }));
+  app.get('/health', (_req, res) => res.sendStatus(200));
+  const calendar = express.Router();
+  calendar.get('/callback', (_req, res) => res.sendStatus(204));
+  app.use('/api/google-calendar', calendar);
   app.use(express.json());
   app.use('/api/mail', (await import('../../routes/mailRoutes')).default);
   app.use('/api/gmail', (await import('../../routes/gmailRoutes')).default);
@@ -189,6 +197,155 @@ async function connect(provider: ProviderId, user = 'a', target?: string) {
   assert.ok(await complete(config, user, handoff, verifier));
   return (await status(user, provider)).accounts.find(item => item.email === account + '@example.test')!.id;
 }
+
+for (const provider of ['gmail', 'outlook'] as const) {
+  it(provider + ': reimporting a deleted task does not restore orphaned SQLite children', async () => {
+    const events: import('../taskTelemetry').TaskCreatedTelemetryInput[] = [];
+    const telemetry = require('../taskTelemetry') as typeof import('../taskTelemetry');
+    const capture = mock.method(telemetry, 'recordTaskCreated',
+      (event: import('../taskTelemetry').TaskCreatedTelemetryInput) => { events.push(event); });
+    try {
+      const config = mailConfig(provider)!;
+      const id = await connect(provider);
+      const suggestions = await preview(config, 'a', id);
+      assert.ok(suggestions?.length);
+      const first = suggestions[0];
+      const created = await createMailTask(config, 'a', id, first.ticket, first.title);
+      assert.ok(created);
+      const db = getDatabase();
+      await db.run('DELETE FROM tasks WHERE id=?', [created.id]);
+      // Simulate children left by an older SQLite task deletion.
+      await db.run("INSERT INTO task_subtasks(id,task_id,user_id,title) VALUES ('old-sub',?,'a','Old step')",
+        [created.id]);
+      await db.run("INSERT INTO task_reminders(id,task_id,user_id,channel,schedule_type,config,timezone,status,trigger_at) " +
+        "VALUES ('old-rem',?,'a','push','once','{}','UTC','pending','2026-12-19')", [created.id]);
+      await db.run("INSERT INTO task_description_versions(id,task_id,user_id,description,source) " +
+        "VALUES ('old-version',?,'a',?,'agent_web')", [created.id,
+          JSON.stringify({ type: 'doc', content: [{ type: 'paragraph', content: [
+            { type: 'text', text: 'Old private description' },
+          ] }] })]);
+      const again = await createMailTask(config, 'a', id, first.ticket, first.title);
+      assert.equal(again?.id, created.id);
+      assert.deepEqual(await db.all('SELECT id FROM task_subtasks WHERE task_id=?', [created.id]), []);
+      assert.deepEqual(await db.all('SELECT id FROM task_reminders WHERE task_id=?', [created.id]), []);
+      assert.deepEqual(await listTaskDescriptionVersions(created.id, 'a'), []);
+      assert.equal((await db.get<{ source: string }>('SELECT source FROM tasks WHERE id=?', [created.id]))?.source, provider);
+      assert.deepEqual(events.map(event => ({ source: event.source, taskId: event.taskId, email: event.email })),
+        [{ source: provider, taskId: created.id, email: 'a@example.test' },
+          { source: provider, taskId: created.id, email: 'a@example.test' }]);
+    } finally {
+      capture.mock.restore();
+    }
+  });
+}
+
+it('SQLite cannot confirm a mail task after the account deletion transaction commits', async () => {
+  const id = await connect('gmail');
+  const suggestions = await preview(gmail(), 'a', id);
+  assert.ok(suggestions?.length);
+  const db = getDatabase();
+  await db.exec('BEGIN IMMEDIATE');
+  const creating = createMailTask(gmail(), 'a', id, suggestions[0].ticket, suggestions[0].title);
+  try {
+    await new Promise(resolve => setTimeout(resolve, 30));
+    await db.run('DELETE FROM tasks WHERE user_id=?', ['a']);
+    await db.run('DELETE FROM mail_connections WHERE user_id=?', ['a']);
+    await db.run('DELETE FROM users WHERE id=?', ['a']);
+    await db.exec('COMMIT');
+    assert.equal(await creating, null);
+    assert.deepEqual(await db.all('SELECT id FROM tasks WHERE user_id=?', ['a']), []);
+  } finally {
+    await db.exec('ROLLBACK').catch(() => {});
+    await creating;
+  }
+});
+
+it('omits OAuth callbacks from the mounted Express access log while retaining ordinary requests', async () => {
+  accessLines.length = 0;
+  for (const path of ['gmail', 'outlook', '../gmail', '../google-calendar']) {
+    const response = await api(path + '/callback?state=' + 'S'.repeat(43) + '&code=synthetic-code', '');
+    assert.ok([302, 410, 204].includes(response.status));
+    await response.body?.cancel();
+  }
+  await (await localFetch(new URL('/health', origin))).text();
+  assert.equal(accessLines.length, 1);
+  assert.match(accessLines[0], /GET \/health /);
+});
+
+for (const local of [true, false]) {
+  it('stops Gmail lookups after disconnect during the inbox list ' + (local ? 'locally' : 'on another replica'), async () => {
+    const id = await connect('gmail');
+    const fake = global.fetch;
+    try {
+      let aborted = false;
+      global.fetch = async (...args) => {
+        const result = await fake(...args);
+        if (new URL(String(args[0])).pathname.endsWith('/messages')) {
+          if (local) assert.ok(await disconnect('a', 'gmail', id));
+          else await getDatabase().run('DELETE FROM mail_connections WHERE id=?', [id]);
+          aborted = !!args[1]?.signal?.aborted;
+        }
+        return result;
+      };
+      assert.equal(await preview(gmail(), 'a', id), null);
+      assert.equal(aborted, local);
+      assert.equal(calls.filter(c => c.url.pathname.endsWith('/messages')).length, 1);
+      assert.equal(calls.filter(c => c.url.pathname.includes('/messages/')).length, 0);
+    } finally { global.fetch = fake; }
+  });
+}
+
+it('shows a usable legacy token pair without a date for removal, never as a new mail grant', async () => {
+  const old = await api('../gmail/status', 'a');
+  assert.deepEqual(await old.json(), { connected: true });
+  assert.equal((await status('a', 'gmail')).legacy, true);
+  assert.deepEqual((await status('a', 'gmail')).accounts, []);
+  assert.equal((await status('a', 'outlook')).legacy, false);
+  assert.equal((await status('b', 'gmail')).legacy, false);
+  assert.equal((await api('../gmail/disconnect', 'a', undefined, 'DELETE')).status, 200);
+  assert.equal((await status('a', 'gmail')).legacy, false);
+  assert.deepEqual(calls, []);
+});
+
+it('keeps surviving Gmail subjects when a message disappears between list and get', async () => {
+  const id = await connect('gmail');
+  const fake = global.fetch;
+  try {
+    global.fetch = async (...args) => {
+      const path = new URL(String(args[0])).pathname;
+      if (path.endsWith('/messages')) return Response.json({ messages: [{ id: 'gone' }, { id: 'msg1' }] });
+      if (path.endsWith('/gone')) return new Response('', { status: 404 });
+      return fake(...args);
+    };
+    const items = await preview(gmail(), 'a', id);
+    assert.deepEqual(items?.map(item => item.title), ['Revisar contrato']);
+    global.fetch = async (...args) => String(args[0]).includes('/messages?')
+      ? new Response('', { status: 404 }) : fake(...args);
+    await assert.rejects(preview(gmail(), 'a', id), /Mail read failed/);
+  } finally { global.fetch = fake; }
+});
+
+it('aborts outstanding metadata GETs when a fatal sibling fails', async () => {
+  const id = await connect('gmail');
+  const fake = global.fetch;
+  let pending: AbortSignal | null | undefined;
+  let release!: (value: Response) => void;
+  const slow = new Promise<Response>(resolve => { release = resolve; });
+  try {
+    global.fetch = async (...args) => {
+      const path = new URL(String(args[0])).pathname;
+      if (path.endsWith('/messages')) return Response.json({ messages: [{ id: 'slow' }, { id: 'fail' }] });
+      if (path.endsWith('/slow')) {
+        pending = args[1]?.signal;
+        return slow;
+      }
+      if (path.endsWith('/fail')) return new Response('', { status: 429 });
+      return fake(...args);
+    };
+    await assert.rejects(preview(gmail(), 'a', id), /Mail read failed/);
+    assert.equal(pending?.aborted, true);
+  } finally { release(Response.json({})); global.fetch = fake; }
+});
 
 it('fails closed with no key, unsafe callback or a shared Calendar client', () => {
   const env = { ...process.env };
@@ -344,7 +501,8 @@ it('does not issue old grants or use the legacy mailbox for a preview', async ()
     assert.equal(response.status, 410);
     assert.doesNotMatch(await response.text(), /private|secret/);
   }
-  assert.deepEqual(await status('a', 'gmail'), { legacy: true, configured: true, aiConfigured: false, accounts: [] });
+  assert.deepEqual(await status('a', 'gmail'), { legacy: true, configured: true,
+    aiConfigured: false, watchAvailable: false, accounts: [] });
   assert.equal(await preview(gmail(), 'a', 'legacy'), null);
   assert.deepEqual(calls, []);
   const id = await connect('gmail');

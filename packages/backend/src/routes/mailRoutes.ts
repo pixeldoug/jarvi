@@ -6,6 +6,9 @@ import { authenticateToken } from '../middleware/auth';
 import { enforceQuota } from '../middleware/requireSubscription';
 import { callback, complete, start, status } from '../services/mail/connections';
 import { mailConfig, type MailConfig, type ProviderId } from '../services/mail/providers';
+import { enable, recover, rejectSuggestion, review, reviewAll, stopWatch } from '../services/mail/gmailPush/watchStore';
+import { wakeGmailMonitor } from '../services/mail/gmailPush/runner';
+import { pushConfig } from '../services/mail/gmailPush/config';
 import { disconnect } from '../services/mail/store';
 import { dueDate } from '../services/mail/analysis';
 import { analyze, createMailTask, preview } from '../services/mail/tasks';
@@ -94,10 +97,57 @@ router.post('/:provider/complete', configured(async (req, res, user, config) => 
 }));
 
 router.delete('/:provider/accounts/:id', handle(async (req, res, user, name) => {
+  const stopped = name === 'gmail' ? await stopWatch(user, req.params.id, true) : null;
   if (!await disconnect(user, name, req.params.id)) {
     return sendError(res, req, 404, 'MAIL_ACCOUNT_NOT_FOUND', 'errors.notFound');
   }
-  res.json({ success: true });
+  res.json({ success: true, remoteStopped: stopped?.remoteStopped ?? true });
+}));
+
+// A separate, explicit opt-in. Manual Gmail and Outlook authorizations
+// never enable the background reader. Allow opt-out even with the flag off.
+const watchPath = '/:provider/accounts/:id/watch';
+router.get('/:provider/suggestions', throttle, handle(async (_req, res, user, name) => {
+  if (name !== 'gmail') return sendError(res, _req, 404, 'MAIL_UNAVAILABLE', 'errors.notFound');
+  res.json({ suggestions: await reviewAll(user) });
+}));
+router.post(watchPath, throttle, handle(async (req, res, user, name) => {
+  if (name !== 'gmail' || !pushConfig()) return sendError(res, req, 404, 'MAIL_UNAVAILABLE', 'errors.notFound');
+  if (!z.strictObject({ consent: z.literal(true) }).safeParse(req.body).success) {
+    return sendError(res, req, 400, 'CONSENT_REQUIRED', 'errors.validation');
+  }
+  if (!await enable(user, req.params.id, true)) return sendError(res, req, 409, 'MAIL_WATCH_UNAVAILABLE', 'errors.validation');
+  wakeGmailMonitor();
+  res.status(202).json({ enabled: true });
+}));
+router.get(watchPath, throttle, handle(async (req, res, user, name) => {
+  const result = name === 'gmail' && await review(user, req.params.id);
+  if (!result) return sendError(res, req, 404, 'MAIL_UNAVAILABLE', 'errors.notFound');
+  res.json(result);
+}));
+// Status polling must not consume the right to stop. The authenticated
+// idempotent delete still passes through the ordinary API limiter.
+router.delete(watchPath, handle(async (req, res, user, name) => {
+  if (name !== 'gmail') return sendError(res, req, 404, 'MAIL_UNAVAILABLE', 'errors.notFound');
+  const stopped = await stopWatch(user, req.params.id);
+  if (stopped.remoteStopped) res.status(204).end();
+  else res.status(202).json({ remoteStopped: false });
+}));
+router.post(watchPath + '/reject', throttle, handle(async (req, res, user, name) => {
+  const input = z.strictObject({ ticket: z.string().min(1).max(2048) }).safeParse(req.body);
+  if (name !== 'gmail' || !input.success || !await rejectSuggestion(user, req.params.id, input.data.ticket)) {
+    return sendError(res, req, 409, 'MAIL_PREVIEW_CHANGED', 'errors.validation');
+  }
+  res.json({ rejected: true });
+}));
+router.post(watchPath + '/recover', throttle, handle(async (req, res, user, name) => {
+  const input = z.union([z.strictObject({ acknowledgeGap: z.literal(true) }),
+    z.strictObject({ retry: z.literal(true) })]).safeParse(req.body);
+  if (name !== 'gmail' || !input.success || !await recover(user, req.params.id, 'acknowledgeGap' in input.data)) {
+    return sendError(res, req, 409, 'MAIL_WATCH_UNAVAILABLE', 'errors.validation');
+  }
+  wakeGmailMonitor();
+  res.status(202).json({ recovering: true });
 }));
 
 router.post('/:provider/accounts/:id/preview', throttle, configured(async (req, res, user, config) => {

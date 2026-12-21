@@ -47,6 +47,9 @@ try {
       }
       if (path.startsWith(prefix + '/')) {
         const step = path.slice(prefix.length);
+        if (step === account + '/watch' && req.method() === 'GET') {
+          return route.fulfill({ json: { enabled: false, suggestions: [] } });
+        }
         events.push([req.method(), step, req.postData() ? req.postDataJSON() : null]);
         if (step === '/connect') {
           upgrade = req.postDataJSON().bodyAccess === true;
