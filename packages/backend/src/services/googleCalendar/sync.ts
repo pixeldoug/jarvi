@@ -443,7 +443,9 @@ function canRestoreCancellation(link: CalendarLink, event: CalendarEvent | null)
   if (link.export_state === 'restoring') {
     return Boolean(link.restore_etag && link.restore_etag === event?.etag);
   }
-  return link.export_state === 'removed' || link.export_state === 'deleting' || link.export_state === 'conflict';
+  // 'deleting' records intent only. An unapplied DELETE followed by a
+  // manual cancellation is indistinguishable from a lost success response.
+  return link.export_state === 'removed' || link.export_state === 'conflict';
 }
 
 // A cooldown or disabled switch blocks new requests, including the PATCH
@@ -516,7 +518,8 @@ async function exportTasks(
     const event = await api.getEvent(link.event_id);
     // Google may forget the ID before the next pass. A manual cancellation
     // is final even if the task or quota changed during the lookup.
-    if (event?.status === 'cancelled' && !canRestoreCancellation(link, event)) {
+    if ((!event && link.export_state === 'deleting') ||
+        (event?.status === 'cancelled' && !canRestoreCancellation(link, event))) {
       await writeExportLink(connection, 'commit', async () => {
         if (await currentLink(link)) await tombstoneLink(userId, link.id);
       });
@@ -543,30 +546,37 @@ async function exportTasks(
       !event && unconfirmedInsert ? deleteLink(userId, link.id) : tombstoneLink(userId, link.id));
   };
 
-  // Check the grant and task in one snapshot after any wait for the lease.
-  // Losing the destination aborts the write. Only a missing task on a still
-  // authorized destination can mean that its event needs removing.
-  const stillEligible = async (taskId: string, beforeInsert?: string) => {
-    const row = await calendarDb.one<SyncTaskRow | { id: null }>(
-      `SELECT t.id, t.title, t.due_date, t.time, t.completed, t.source
+  // A deletion and its undo receipt commit together. Read the task, grant
+  // and deadline in one snapshot, including after a wait for another worker.
+  const exportState = async (taskId: string) => {
+    const row = await calendarDb.one<(SyncTaskRow | { id: null }) & { undo_until: number | string | null }>(
+      `SELECT t.id, t.title, t.due_date, t.time, t.completed, t.source, r.expires_at AS undo_until
        FROM google_calendar_connections c
        LEFT JOIN tasks t ON t.user_id = c.user_id AND t.id = $1 AND t.calendar_export = TRUE
          AND t.due_date IS NOT NULL AND t.time IS NOT NULL AND t.time <> ''
          AND COALESCE(t.source, '') <> 'google_calendar'
-       WHERE c.user_id = $2 AND c.connection_id = $3 AND c.connected_at = $4
+       LEFT JOIN task_undo_receipts r ON r.user_id = c.user_id AND r.task_id = $2
+       WHERE c.user_id = $3 AND c.connection_id = $4 AND c.connected_at = $5
          AND COALESCE(c.export_tasks, TRUE) = TRUE AND COALESCE(c.needs_reconnect, FALSE) = FALSE
          AND NOT EXISTS (SELECT 1 FROM google_calendar_quota q WHERE q.user_id = c.user_id
-           AND q.connection_id = c.connection_id AND q.connected_at = c.connected_at AND q.retry_at > $5)`,
-      [taskId, userId, connection.id, connection.connectedAt, Date.now()],
+           AND q.connection_id = c.connection_id AND q.connected_at = c.connected_at AND q.retry_at > $6)`,
+      [taskId, taskId, userId, connection.id, connection.connectedAt, Date.now()],
     );
     if (!row) throw new ExportInterrupted();
     // Cleanup must use the same date, time and title checks as the listing.
-    if (row.id === null) return false;
-    const current = toExportableTask(row);
-    if (!current) return false;
+    return {
+      task: row.id === null ? null : toExportableTask(row),
+      completed: row.id !== null && Boolean(row.completed),
+      hasReceipt: row.undo_until !== null,
+      canUndo: row.undo_until !== null && Number(row.undo_until) > Date.now(),
+    };
+  };
+
+  const stillEligible = async (taskId: string, beforeInsert?: string) => {
+    const { task, completed } = await exportState(taskId);
+    if (!task) return false;
     if (!beforeInsert) return true;
-    return !row.completed && current.dueDate >= today &&
-      exportFingerprint(current, timezone) === beforeInsert;
+    return !completed && task.dueDate >= today && exportFingerprint(task, timezone) === beforeInsert;
   };
 
   let writes = 0;
@@ -763,13 +773,13 @@ async function exportTasks(
     if (inactive(link) || exportable.has(link.task_id)) continue;
     if (writes >= MAX_EXPORT_WRITES_PER_RUN) break;
     await guard(async () => {
-      if (!await currentLink(link) || await stillEligible(link.task_id)) return;
+      if (!await currentLink(link)) return;
+      const state = await exportState(link.task_id);
+      if (state.task) return;
       let owned = true;
-      // For undoable deletes, check for a cancellation before recording local
-      // intent. A cancelled event may still exist in Google's calendar.
-      if (link.fingerprint === null || await calendarDb.one(
-        'SELECT 1 FROM task_undo_receipts WHERE user_id = $1 AND task_id = $2', [userId, link.task_id],
-      )) {
+      // An undo accepted before expiry may still be waiting for this lock.
+      // Check for a manual cancellation before recording local intent.
+      if (link.fingerprint === null || state.hasReceipt) {
         const observed = await lookupExport(link);
         if (!observed) return;
         const { event } = observed;
@@ -778,6 +788,9 @@ async function exportTasks(
         if (!event || event.status === 'cancelled') {
           return reconcileCancellation(link, event);
         }
+        // A read may discover a manual cancellation during the undo window.
+        // Leave a live event and its link intact until the deadline.
+        if (state.canUndo) return;
         if (link.fingerprint === null) {
           owned = event.extendedProperties?.private?.[JARVI_TASK_PROPERTY] === link.task_id;
         }
@@ -792,7 +805,10 @@ async function exportTasks(
         let outcome;
         try {
           await checkRequest();
-          if (!await currentLink(pending) || await stillEligible(link.task_id)) return;
+          if (!await currentLink(pending)) return;
+          // Undo or a second deletion may have committed during the lookup.
+          const latest = await exportState(link.task_id);
+          if (latest.task || latest.canUndo) return;
           mayHaveDeleted = true;
           outcome = await api.deleteEvent(link.event_id);
         } catch (error) {
@@ -1140,6 +1156,41 @@ export async function runCalendarSyncSweep(): Promise<{ users: number }> {
   }
 }
 
+// Wake only the original, enabled destination when an undo expires. The
+// indexed receipt survives process restarts. The cursor only avoids repeated
+// wake-ups; the normal sweep still retries failures and interrupted work.
+export function createUndoExpiryWorker() {
+  let checkedThrough = 0;
+  let running = false;
+  return async () => {
+    if (running) return;
+    running = true;
+    try {
+      const now = Date.now();
+      const jobs = await calendarDb.many<{ user_id: string; connection_id: string; connected_at: string }>(
+        `SELECT DISTINCT c.user_id, c.connection_id, c.connected_at
+         FROM task_undo_receipts r
+         JOIN google_calendar_links l ON l.user_id = r.user_id AND l.task_id = r.task_id AND l.direction = 'export'
+         JOIN google_calendar_connections c ON c.user_id = l.user_id AND c.connection_id = l.connection_id
+         WHERE r.expires_at > $1 AND r.expires_at <= $2
+           AND l.removed_at IS NULL AND COALESCE(l.export_state, '') <> 'removed'
+           AND COALESCE(c.export_tasks, TRUE) = TRUE AND COALESCE(c.needs_reconnect, FALSE) = FALSE`,
+        [checkedThrough, now],
+      );
+      checkedThrough = now;
+      for (const job of jobs) {
+        await syncUserCalendar(job.user_id, {
+          scope: 'export', connectionId: job.connection_id, expectedGrant: job.connected_at,
+        });
+      }
+    } catch (error) {
+      console.error('[googleCalendar] failed to read expired task undos', error);
+    } finally {
+      running = false;
+    }
+  };
+}
+
 function startImportWorker(): void {
   const drain = createImportDrainer(async ({ userId, connectionId }) => {
     const result = await syncUserCalendar(userId, { scope: 'pendingImport', connectionId });
@@ -1153,7 +1204,11 @@ function startImportWorker(): void {
     renew();
     setInterval(renew, 60_000).unref();
   }
-  setInterval(() => void drain(), 2000).unref();
+  const checkUndos = createUndoExpiryWorker();
+  setInterval(() => {
+    void drain();
+    void checkUndos();
+  }, 2000).unref();
 }
 
 const DEFAULT_SYNC_CRON = '*/10 * * * *';

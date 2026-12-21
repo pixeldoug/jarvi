@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { after, before, beforeEach, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it, type TestContext } from 'node:test';
 
 import type { Request, Response } from 'express';
+import { JSON_BODY_LIMIT } from '../../config/requestLimits';
 import * as store from './store';
 import * as calendarSync from './sync';
 import {
-  googleCalendarCallback, googleCalendarComplete, googleCalendarDisconnect, googleCalendarSettings,
+  googleCalendarCallback, googleCalendarComplete, googleCalendarConnect, googleCalendarDisconnect, googleCalendarSettings,
   googleCalendarStatus, googleCalendarSyncNow, revokeGoogleCalendarAccess,
 } from '../../controllers/googleCalendarController';
 import { generateNextOccurrenceForTask, generateNextOccurrenceIfRecurring, type RecurrenceTaskRow } from '../recurrenceService';
@@ -1405,6 +1406,26 @@ describe('Google Calendar sync', () => {
       assert.equal(await active(), false);
     });
 
+    it('pins an unscoped legacy reconnect to the status account, but allows explicit additions', async t => {
+      t.mock.method(oauth, 'isGoogleCalendarConfigured', () => true);
+      t.mock.method(oauth, 'buildCalendarAuthUrl', (state: string) => state);
+      const primary = await getConnection(USER, primaryId);
+      assert.ok(primary);
+      const start = async (query: object) => {
+        const response = await request((req, res) => googleCalendarConnect(Object.assign(req, { query }), res));
+        return oauth.readCalendarState(response.data.url);
+      };
+      assert.equal((await start({}))?.target?.id, primaryId);
+      await store.markNeedsReconnect(primary);
+      const legacy = await start({});
+      assert.deepEqual(legacy?.target, { id: primaryId, connectedAt: primary.connectedAt });
+      const wrong = await request(googleCalendarComplete, authorize('unrelated', legacy?.target));
+      assert.equal(wrong.http, 409);
+      assert.equal((await store.listConnections(USER)).length, 2);
+      assert.equal((await getConnection(USER, primaryId))?.needsReconnect, true);
+      assert.equal((await start({ intent: 'add' }))?.target, undefined);
+    });
+
     it('validates Google identity, rejects a wrong reconnect and refreshes only the intended grant', async t => {
       t.mock.method(oauth, 'isGoogleCalendarConfigured', () => true);
       const work = await getConnection(USER, otherId);
@@ -1506,6 +1527,30 @@ describe('Google Calendar sync', () => {
       assert.equal((await getConnectionTokens(USER, otherId))?.accessToken, 'work');
     });
 
+    it('retains the original recovery expiry after a transient failure and commits only once', async t => {
+      t.mock.method(oauth, 'isGoogleCalendarConfigured', () => true);
+      const target = await anonymousLegacy();
+      const start = authorize('personal', target);
+      const pending = await request(googleCalendarComplete, start);
+      assert.equal(pending.data.expiresAt, oauth.openCalendarHandoff(start.handoff)?.exp);
+      const confirm = { handoff: pending.data.handoff, recovery: 'recover' };
+      const db = getDatabase();
+      await db.exec(`CREATE TRIGGER fail_recovery BEFORE INSERT ON google_calendar_connections
+        BEGIN SELECT RAISE(ABORT, 'transient failure'); END`);
+      try {
+        assert.equal((await request(googleCalendarComplete, confirm)).http, 500);
+        assert.equal((await getConnectionTokens(USER, primaryId))?.accessToken, 'old');
+      } finally {
+        await db.exec('DROP TRIGGER fail_recovery');
+      }
+      assert.equal((await request(googleCalendarComplete, confirm)).http, 200);
+      await sync({ connectionId: primaryId });
+      const current = await getConnection(USER, primaryId);
+      assert.equal(current?.email, 'personal@example.test');
+      assert.equal((await request(googleCalendarComplete, confirm)).http, 409);
+      assert.equal((await getConnection(USER, primaryId))?.connectedAt, current?.connectedAt);
+    });
+
     it('rejects stale recovery after disconnect and can recover the detached exports', async t => {
       t.mock.method(oauth, 'isGoogleCalendarConfigured', () => true);
       const target = await anonymousLegacy();
@@ -1592,8 +1637,143 @@ describe('Google Calendar sync', () => {
       return { status, ...body };
     }
 
+    // A restore can arrive on time but reach the Calendar queue after the
+    // deadline. Hold it between receipt validation and the outbound lock so
+    // the real cleanup path can run without ever extending the undo window.
+    async function holdTimelyUndo(t: TestContext, id: string, receipt: string) {
+      let admitted!: () => void;
+      let release!: () => void;
+      const ready = new Promise<void>(resolve => { admitted = resolve; });
+      const resume = new Promise<void>(resolve => { release = resolve; });
+      const enqueue = calendarSync.serializeCalendarChange;
+      const hold = t.mock.method(calendarSync, 'serializeCalendarChange', async (owner: string, work: () => Promise<unknown>) => {
+        admitted();
+        await resume;
+        return enqueue(owner, work);
+      });
+      const undo = taskRequest(id, receipt);
+      await Promise.race([ready, undo.then(() => assert.fail('Undo did not reach the Calendar queue'))]);
+      hold.mock.restore();
+      const afterDeadline = Date.now() + 30_000;
+      t.mock.method(Date, 'now', () => afterDeadline);
+      return () => { release(); return undo; };
+    }
+
+    it('keeps the event throughout the undo window, including manual sync, sweep and other writes', async t => {
+      const id = 'before-deadline';
+      const run = () => sync({ connectionId: primaryId, scope: 'export' });
+      await addTask(id, 'Private', '2099-01-01', '09:00');
+      await run();
+      const [original] = await listLinks(USER);
+      calendar.calls = [];
+      const start = Date.now();
+      let now = start;
+      t.mock.method(Date, 'now', () => now);
+      const { receipt } = await taskRequest(id);
+      assert.ok(receipt);
+      const row = await getDatabase().get('SELECT expires_at FROM task_undo_receipts WHERE task_id = ?', id);
+      assert.equal(row.expires_at, start + 30_000);
+      now += 2_000;
+      assert.equal((await run()).exportRemoved, 0);
+      await addTask('unrelated', 'Still exports', '2099-01-02', '09:00');
+      now = start + 29_999;
+      const configured = t.mock.method(oauth, 'isGoogleCalendarConfigured', () => true);
+      const manual = await request(googleCalendarSyncNow, { connectionId: primaryId });
+      configured.mock.restore();
+      assert.equal(manual.http, 200);
+      assert.equal(manual.data.status, 'synced');
+      assert.equal(manual.data.exportRemoved, 0);
+      assert.equal(manual.data.exported, 1);
+      await calendarSync.runCalendarSyncSweep();
+      assert.ok(calendar.events.has(original.event_id));
+      assert.equal((await taskRequest(id, receipt)).status, 201);
+      now += 5_000;
+      await calendarSync.createUndoExpiryWorker()();
+      await run();
+      assert.deepEqual(calendar.writes(), [`insert:${exportEventId('unrelated')}`]);
+      assert.deepEqual((await listLinks(USER)).find(link => link.task_id === id), original);
+    });
+
+    it('resumes staggered undo deadlines after restart, even with no manual sync or new task writes', async t => {
+      await addTask('early', 'First', '2099-01-01', '09:00');
+      await addTask('late', 'Second', '2099-01-02', '09:00');
+      await sync({ connectionId: primaryId, scope: 'export' });
+      calendar.calls = [];
+      const start = Date.now();
+      let now = start;
+      t.mock.method(Date, 'now', () => now);
+      const first = await taskRequest('early');
+      assert.ok(first.receipt);
+      now += 12_000;
+      const second = await taskRequest('late');
+      assert.ok(second.receipt);
+      const poll = calendarSync.createUndoExpiryWorker();
+      now = start + 29_999;
+      await poll();
+      assert.deepEqual(calendar.writes(), []);
+      now++;
+      await poll();
+      assert.deepEqual(calendar.writes(), [`delete:${exportEventId('early')}`]);
+      assert.equal((await taskRequest('early', first.receipt)).status, 404);
+      const afterRestart = calendarSync.createUndoExpiryWorker();
+      now = start + 41_999;
+      await afterRestart();
+      assert.ok(calendar.events.has(exportEventId('late')));
+      now += 1;
+      await Promise.all([afterRestart(), calendarSync.createUndoExpiryWorker()()]);
+      await sync({ connectionId: primaryId, scope: 'export' });
+      assert.deepEqual(calendar.writes(), [`delete:${exportEventId('early')}`, `delete:${exportEventId('late')}`]);
+    });
+
+    it('does not hand a delayed deletion to a different account or delete after disconnect', async t => {
+      const personal = await getConnection(USER, primaryId);
+      const work = await getConnection(USER, otherId);
+      assert.ok(personal && work);
+      await addTask('switch', 'Private', '2099-01-01', '09:00');
+      await sync({ connectionId: primaryId, scope: 'export' });
+      const id = exportEventId('switch');
+      calendar.calls = [];
+      const { receipt } = await taskRequest('switch');
+      assert.ok(receipt);
+      await saveSettings(USER, { exportTasks: true }, work);
+      const after = Date.now() + 30_000;
+      t.mock.method(Date, 'now', () => after);
+      await calendarSync.createUndoExpiryWorker()();
+      await sync({ connectionId: otherId, scope: 'export' });
+      assert.deepEqual(calendar.calls, []);
+      assert.deepEqual(other.writes(), []);
+      await deleteConnection(USER, personal.connectedAt, undefined, primaryId);
+      await calendarSync.createUndoExpiryWorker()();
+      assert.ok(calendar.events.has(id));
+      assert.deepEqual(calendar.calls, []);
+      assert.deepEqual(other.writes(), []);
+    });
+
+    it('rechecks a new undo window before a queued cleanup can send its DELETE', async () => {
+      const run = () => sync({ connectionId: primaryId, scope: 'export' });
+      await addTask('race', 'Private', '2099-01-01', '09:00');
+      await run();
+      const db = getDatabase();
+      await db.exec(`UPDATE tasks SET time = NULL WHERE id = 'race';
+        CREATE TRIGGER new_window AFTER UPDATE OF export_state ON google_calendar_links
+        WHEN NEW.export_state = 'deleting' BEGIN
+          DELETE FROM tasks WHERE id = NEW.task_id;
+          INSERT INTO task_undo_receipts (user_id, task_id, digest, expires_at)
+            VALUES (NEW.user_id, NEW.task_id, 'pending', ${Date.now() + 30_000});
+        END`);
+      calendar.calls = [];
+      try {
+        await run();
+        assert.equal((await tasks()).length, 0);
+        assert.deepEqual(calendar.writes(), []);
+        assert.equal((await listLinks(USER))[0].export_state, null);
+      } finally {
+        await db.exec('DROP TRIGGER new_window');
+      }
+    });
+
     for (const deletedInGoogle of [false, true]) {
-      it(`undo keeps the original account after a destination change (remote delete: ${deletedInGoogle})`, async () => {
+      it(`undo keeps the original account after a destination change (remote delete: ${deletedInGoogle})`, async t => {
         const work = await getConnection(USER, otherId);
         const personal = await getConnection(USER, primaryId);
         assert.ok(work && personal);
@@ -1604,12 +1784,15 @@ describe('Google Calendar sync', () => {
         if (!deletedInGoogle) await saveSettings(USER, { exportTasks: true }, work);
         const { receipt } = await taskRequest('owned');
         assert.ok(receipt);
+        const resumeUndo = deletedInGoogle
+          ? await holdTimelyUndo(t, 'owned', receipt)
+          : () => taskRequest('owned', receipt);
         if (deletedInGoogle) {
           assert.equal((await personalSync()).exportRemoved, 1);
           await saveSettings(USER, { exportTasks: true }, work);
         }
         await workSync();
-        const restored = await taskRequest('owned', receipt);
+        const restored = await resumeUndo();
         assert.equal(restored.id, 'owned');
         assert.equal(restored.calendar_export, 1);
         await workSync();
@@ -1626,7 +1809,7 @@ describe('Google Calendar sync', () => {
     }
 
     for (const state of ['cancelled', 'missing', 'during-delete'] as const) {
-      it(`undo respects a manual Google deletion (${state}) before Jarvi cleanup`, async () => {
+      it(`undo respects a manual Google deletion (${state}) before Jarvi cleanup`, async t => {
         const run = () => sync({ connectionId: primaryId, scope: 'export' });
         const id = exportEventId('manual');
         await addTask('manual', 'Private', '2026-12-16', '09:00');
@@ -1643,6 +1826,9 @@ describe('Google Calendar sync', () => {
         }
         const { receipt } = await taskRequest('manual');
         assert.ok(receipt);
+        const resumeUndo = state === 'during-delete'
+          ? await holdTimelyUndo(t, 'manual', receipt)
+          : () => taskRequest('manual', receipt);
         assert.equal((await run()).exportRemoved, 0);
         // A second cleanup while the task is absent must not lose the deletion.
         await run();
@@ -1651,7 +1837,7 @@ describe('Google Calendar sync', () => {
         const personal = await getConnection(USER, primaryId);
         assert.ok(personal && work);
         await saveSettings(USER, { exportTasks: true }, work);
-        assert.equal((await taskRequest('manual', receipt)).status, 201);
+        assert.equal((await resumeUndo()).status, 201);
         await sync({ connectionId: otherId, scope: 'export' });
         await saveSettings(USER, { exportTasks: true }, personal);
         await getDatabase().run("UPDATE tasks SET time = '10:00' WHERE id = 'manual'");
@@ -1682,13 +1868,14 @@ describe('Google Calendar sync', () => {
     });
 
     for (const blocked of ['quota-before-send', '429', '403']) {
-      it(`does not revive a manually deleted event after a blocked DELETE (${blocked})`, async () => {
+      it(`does not revive a manually deleted event after a blocked DELETE (${blocked})`, async t => {
         const run = () => sync({ connectionId: primaryId, scope: 'export' });
         await addTask('blocked', 'Private', '2026-12-16', '09:00');
         await run();
         const [original] = await listLinks(USER);
         const { receipt } = await taskRequest('blocked');
         assert.ok(receipt);
+        const resumeUndo = await holdTimelyUndo(t, 'blocked', receipt);
         const db = getDatabase();
         if (blocked === 'quota-before-send') {
           await db.exec(`CREATE TRIGGER pause_export AFTER UPDATE OF export_state ON google_calendar_links
@@ -1712,7 +1899,7 @@ describe('Google Calendar sync', () => {
         } finally {
           await db.exec('DROP TRIGGER IF EXISTS pause_export');
         }
-        assert.equal((await taskRequest('blocked', receipt)).status, 201);
+        assert.equal((await resumeUndo()).status, 201);
         calendar.userDeletes(original.event_id);
         await elapseBackoff();
         calendar.calls = [];
@@ -1726,12 +1913,13 @@ describe('Google Calendar sync', () => {
     }
 
     for (const second of ['refused', 'gone']) {
-      it(`does not revive an event if the retried DELETE is ${second} after verifying ownership`, async () => {
+      it(`does not revive an event if the retried DELETE is ${second} after verifying ownership`, async t => {
         const run = () => sync({ connectionId: primaryId, scope: 'export' });
         await addTask('verified', 'Private', '2026-12-16', '09:00');
         await run();
         const { receipt } = await taskRequest('verified');
         assert.ok(receipt);
+        const resumeUndo = await holdTimelyUndo(t, 'verified', receipt);
         const id = exportEventId('verified');
         calendar.deleteEvent = async () => { throw Object.assign(new Error('unknown'), { code: 503 }); };
         assert.equal((await run()).exportFailures, 1);
@@ -1747,7 +1935,7 @@ describe('Google Calendar sync', () => {
           calendar.userDeletes(id);
           await elapseBackoff();
         } else assert.equal(result.exportRemoved, 0);
-        assert.equal((await taskRequest('verified', receipt)).status, 201);
+        assert.equal((await resumeUndo()).status, 201);
         calendar.calls = [];
         await run();
         assert.equal(calendar.events.size, 0);
@@ -1756,12 +1944,61 @@ describe('Google Calendar sync', () => {
       });
     }
 
-    it('distinguishes a lost Jarvi DELETE from a previous manual deletion on undo', async () => {
+    for (const forgotten of [false, true]) {
+      it(`preserves manual cancellation after an unapplied 503 DELETE and undo (forgotten: ${forgotten})`, async t => {
+        const run = () => sync({ connectionId: primaryId, scope: 'export' });
+        await addTask('unsure', 'Private', '2026-12-16', '09:00');
+        await run();
+        const [original] = await listLinks(USER);
+        const { receipt } = await taskRequest('unsure');
+        assert.ok(receipt);
+        const resumeUndo = await holdTimelyUndo(t, 'unsure', receipt);
+        calendar.deleteEvent = async () => { throw Object.assign(new Error('unavailable'), { code: 503 }); };
+        assert.equal((await run()).exportFailures, 1);
+        assert.equal((await listLinks(USER))[0].export_state, 'deleting');
+        assert.ok(calendar.events.has(original.event_id));
+        calendar.userDeletes(original.event_id);
+        if (forgotten) calendar.deleted.clear();
+        assert.equal((await resumeUndo()).status, 201);
+        calendar.calls = [];
+        await run();
+        await getDatabase().run("UPDATE tasks SET title = 'Edited' WHERE id = 'unsure'");
+        await run();
+        assert.deepEqual(calendar.writes(), []);
+        const [kept] = await listLinks(USER);
+        assert.equal(kept.id, original.id);
+        assert.ok(kept.removed_at);
+        assert.equal(calendar.events.size, 0);
+      });
+    }
+
+    it('round-trips a quote-heavy description whose nested undo JSON exceeds 75 MiB', async () => {
+      const description = '"'.repeat(20 * 1024 * 1024);
+      const input = { title: 'Large', description, calendar_export: false };
+      assert.ok(Buffer.byteLength(JSON.stringify(input)) < JSON_BODY_LIMIT);
+      const created = await request(createTask, input);
+      assert.equal(created.http, 201);
+      const id = created.data.id;
+      assert.ok(typeof id === 'string');
+      const { receipt } = await taskRequest(id);
+      assert.ok(receipt);
+      const body = JSON.stringify({ receipt });
+      assert.ok(Buffer.byteLength(body) <= JSON_BODY_LIMIT);
+      assert.equal((await taskRequest(id, receipt + 'x')).status, 404);
+      const restored = await taskRequest(id, JSON.parse(body).receipt);
+      assert.equal(restored.status, 201);
+      assert.equal(restored.calendar_export, 0);
+      assert.ok((await getDatabase().get('SELECT description FROM tasks WHERE id = ?', id)).description === description);
+      assert.equal((await taskRequest(id, receipt)).status, 404);
+    });
+
+    it('cannot assume ownership of a cancellation after a lost DELETE response on undo', async t => {
       await addTask('lost', 'Private', '2026-12-16', '09:00');
       const run = () => sync({ connectionId: primaryId, scope: 'export' });
       await run();
       const { receipt } = await taskRequest('lost');
       assert.ok(receipt);
+      const resumeUndo = await holdTimelyUndo(t, 'lost', receipt);
       const remove = calendar.deleteEvent.bind(calendar);
       calendar.deleteEvent = async id => {
         await remove(id);
@@ -1769,9 +2006,11 @@ describe('Google Calendar sync', () => {
       };
       assert.equal((await run()).exportFailures, 1);
       await run();
-      assert.equal((await taskRequest('lost', receipt)).status, 201);
-      assert.equal((await run()).exported, 1);
-      assert.deepEqual([...calendar.events.keys()], [exportEventId('lost')]);
+      assert.equal((await resumeUndo()).status, 201);
+      calendar.calls = [];
+      assert.equal((await run()).exported, 0);
+      assert.deepEqual(calendar.writes(), []);
+      assert.ok((await listLinks(USER))[0].removed_at);
     });
 
     it('binds undo receipts to the owner, original content, deletion and expiry', async () => {
@@ -1798,16 +2037,17 @@ describe('Google Calendar sync', () => {
       assert.equal((await tasks()).length, 0);
     });
 
-    it('undo waits for a concurrent delete and reuses the same event ID', async () => {
+    it('undo waits for a concurrent delete and reuses the same event ID', async t => {
       await addTask('pending', 'Test', '2026-12-16', '09:00');
       const run = () => sync({ connectionId: primaryId, scope: 'export' });
       await run();
       const { receipt } = await taskRequest('pending');
       assert.ok(receipt);
+      const resumeUndo = await holdTimelyUndo(t, 'pending', receipt);
       const remove = calendar.deleteEvent.bind(calendar);
       let undo: ReturnType<typeof taskRequest> | undefined;
       calendar.deleteEvent = async id => {
-        undo = taskRequest('pending', receipt);
+        undo = resumeUndo();
         return remove(id);
       };
       assert.equal((await run()).exportRemoved, 1);
@@ -1818,8 +2058,27 @@ describe('Google Calendar sync', () => {
       assert.equal((await listLinks(USER))[0].connection_id, primaryId);
     });
 
+    it('prevents legacy recreation from losing an opt-out without affecting receipt-based undo', async () => {
+      await addTask('private', 'Original', '2026-12-16', '09:00');
+      await getDatabase().run("UPDATE tasks SET calendar_export = FALSE WHERE id = 'private'");
+      const remove = (user: string) => request((req, res) =>
+        deleteTask(Object.assign(req, { params: { id: 'private' } }), res), {}, user);
+      assert.equal((await remove('other')).http, 404);
+      const blocked = await remove(USER);
+      assert.equal(blocked.http, 409);
+      assert.equal(blocked.data.code, 'TASK_UNDO_REQUIRED');
+      assert.equal((await tasks()).length, 1);
+      const { receipt } = await taskRequest('private');
+      assert.ok(receipt);
+      assert.equal((await taskRequest('private', receipt)).calendar_export, 0);
+      await sync({ connectionId: primaryId, scope: 'export' });
+      assert.deepEqual(calendar.writes(), []);
+    });
+
     it('keeps legacy deletes empty and does not reserve an undo receipt', async () => {
       await addTask('legacy-task', 'Original', '2026-12-16', '09:00');
+      const run = () => sync({ connectionId: primaryId, scope: 'export' });
+      assert.equal((await run()).exported, 1);
       let status = 0;
       let sent = false;
       await deleteTask({ user: { id: USER }, params: { id: 'legacy-task' } } as unknown as Request, {
@@ -1830,6 +2089,7 @@ describe('Google Calendar sync', () => {
       assert.ok(sent);
       assert.equal((await tasks()).length, 0);
       assert.equal(await getDatabase().get("SELECT 1 FROM task_undo_receipts WHERE task_id = 'legacy-task'"), undefined);
+      assert.equal((await run()).exportRemoved, 1);
     });
 
     it('accepts undo before the outbound lock wait and rejects replay while queued', async t => {
@@ -1936,14 +2196,16 @@ describe('Google Calendar sync', () => {
       assert.deepEqual(await pendingImports(5), []);
     });
 
-    it('allows rescheduling an expired task after undo of a confirmed Calendar deletion', async () => {
+    it('allows rescheduling an expired task after undo of a confirmed Calendar deletion', async t => {
       const run = () => sync({ connectionId: primaryId, scope: 'export' });
       await addTask('expired', 'Original', '2026-12-16', '09:00');
       await run();
       await getDatabase().run("UPDATE tasks SET due_date = '2026-12-13' WHERE id = 'expired'");
       const { receipt } = await taskRequest('expired');
+      assert.ok(receipt);
+      const resumeUndo = await holdTimelyUndo(t, 'expired', receipt);
       assert.equal((await run()).exportRemoved, 1);
-      assert.equal((await taskRequest('expired', receipt)).status, 201);
+      assert.equal((await resumeUndo()).status, 201);
       assert.equal((await run()).exported, 0);
       assert.equal(calendar.events.size, 0);
       await getDatabase().run("UPDATE tasks SET due_date = '2026-12-17' WHERE id = 'expired'");
@@ -4154,13 +4416,13 @@ describe('Google Calendar sync', () => {
       assert.ok(!calendar.calls.includes('list'));
     });
 
-    it('reconciles a lost DELETE response whether Google removed the event or not', async () => {
-      const db = getDatabase();
-      const id = exportEventId('reactivate');
-      await addTask('reactivate', 'Test', '2026-12-16', '09:00');
-      await sync({ scope: 'export' });
-      const remove = calendar.deleteEvent.bind(calendar);
-      for (const applied of [true, false]) {
+    for (const applied of [true, false]) {
+      it(`reconciles a lost DELETE without reviving an ambiguous cancellation (applied: ${applied})`, async () => {
+        const db = getDatabase();
+        const id = exportEventId('reactivate');
+        await addTask('reactivate', 'Test', '2026-12-16', '09:00');
+        await sync({ scope: 'export' });
+        const remove = calendar.deleteEvent.bind(calendar);
         calendar.deleteEvent = async eventId => {
           if (applied) await remove(eventId);
           throw new Error('delete response lost');
@@ -4168,17 +4430,24 @@ describe('Google Calendar sync', () => {
         await db.run("UPDATE tasks SET calendar_export = FALSE WHERE id = 'reactivate'");
         assert.equal((await sync({ scope: 'export' })).exportFailures, 1);
         await db.run("UPDATE tasks SET calendar_export = TRUE WHERE id = 'reactivate'");
+        calendar.calls = [];
         await sync({ scope: 'export' });
-        assert.equal(calendar.events.get(id)?.status, 'confirmed');
-        assert.equal(calendar.events.size, 1);
-        assert.ok((await listLinks(USER))[0].fingerprint);
+        if (applied) {
+          assert.ok((await listLinks(USER))[0].removed_at);
+          assert.deepEqual(calendar.writes(), []);
+          assert.equal(calendar.events.size, 0);
+        } else {
+          assert.equal(calendar.events.get(id)?.status, 'confirmed');
+          assert.equal(calendar.events.size, 1);
+          assert.ok((await listLinks(USER))[0].fingerprint);
+        }
         calendar.calls = [];
         await sync({ scope: 'export' });
         assert.deepEqual(calendar.writes(), []);
-      }
-    });
+      });
+    }
 
-    it('keeps the original reservation when reopening a completed task after a lost DELETE', async () => {
+    it('keeps an ambiguous cancellation when reopening a completed task after a lost DELETE', async () => {
       const db = getDatabase();
       const id = exportEventId('reopen');
       await addTask('reopen', 'Original', '2026-12-16', '09:00');
@@ -4196,16 +4465,16 @@ describe('Google Calendar sync', () => {
       await run();
       assert.equal(calendar.events.size, 0);
       assert.deepEqual(calendar.writes(), []);
-      assert.equal((await listLinks(USER))[0].removed_at, null);
+      assert.ok((await listLinks(USER))[0].removed_at);
       calendar.calls = [];
       await run();
       assert.deepEqual(calendar.calls, []);
       await db.run("UPDATE tasks SET completed = FALSE WHERE id = 'reopen'");
-      assert.equal((await run()).exported, 1);
-      assert.deepEqual([...calendar.events.keys()], [id]);
+      assert.equal((await run()).exported, 0);
+      assert.equal(calendar.events.has(id), false);
     });
 
-    it('recovers a failed local commit after a DELETE was applied', async t => {
+    it('preserves cancellation when the local DELETE confirmation could not be persisted', async t => {
       const db = getDatabase();
       const eventId = exportEventId('commit');
       await addTask('commit', 'Test', '2026-12-16', '09:00');
@@ -4221,9 +4490,9 @@ describe('Google Calendar sync', () => {
       assert.equal((await listLinks(USER))[0].fingerprint, null);
       fail.mock.restore();
       await db.run("UPDATE tasks SET calendar_export = TRUE WHERE id = 'commit'");
-      assert.equal((await sync({ scope: 'export' })).exported, 1);
-      assert.equal(calendar.events.get(eventId)?.status, 'confirmed');
-      assert.equal((await listLinks(USER)).length, 1);
+      assert.equal((await sync({ scope: 'export' })).exported, 0);
+      assert.equal(calendar.events.has(eventId), false);
+      assert.ok((await listLinks(USER))[0].removed_at);
     });
 
     it('withdraws delete intent if the task opts back in during the last check', async () => {

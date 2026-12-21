@@ -29,6 +29,10 @@ Mostre o controle somente quando `configured` for `true` e `taskExportActive`
 for um booleano. Servidores antigos omitem esse campo e ignoram a preferência.
 Se o envio estiver pausado, explique quando a preferência terá efeito.
 
+Para adicionar outra conta, use `GET /api/google-calendar/connect?intent=add`.
+Se um cliente antigo omitir tanto a intenção quanto o identificador, a
+autorização fica vinculada à conta exibida no resumo, caso exista.
+
 Envie `connectionId` e `connectedAt` da conta selecionada ao ajustar
 preferências, reconectar, sincronizar manualmente ou desconectar. Se a escolha
 for ambígua ou estiver desatualizada, o cliente deve atualizar o status após um
@@ -44,7 +48,13 @@ a reserva na conta original até a reconciliação. O identificador do evento
 é determinístico para que uma nova tentativa possa recuperar o vínculo.
 O valor de `fingerprint` fica nulo durante uma inclusão ou exclusão incerta.
 `export_state` distingue uma remoção iniciada pela Jarvi (`deleting`) de uma
-remoção local já confirmada (`removed`). Nesse último caso a reserva pode
+remoção local já confirmada (`removed`). Se a resposta do `DELETE` ou sua
+confirmação local se perder, o próximo ciclo consulta o evento. Se ele estiver
+cancelado ou ausente, o vínculo preserva o cancelamento mesmo ao desfazer a
+exclusão da tarefa. A Jarvi não consegue distinguir esse caso de uma exclusão
+manual no Google. Se o evento ainda existir, a sincronização pode prosseguir.
+
+Com a remoção confirmada (`removed`), a reserva pode
 aguardar a reabertura ou o reagendamento da tarefa sem consultar o Google a
 cada rodada. Quando o Google já esqueceu o evento, a Jarvi registra a
 reinserção pendente (`reinserting`) na mesma conta. Se a tentativa for
@@ -70,6 +80,22 @@ envie-o no corpo de `POST /api/tasks/:id/restore`. O servidor reserva o pedido
 na entrada, antes de aguardar qualquer envio em andamento. Uma falha permite
 tentar novamente dentro do prazo original.
 
+Durante esses 30 segundos, a tarefa sai da Jarvi e o evento continua no Google.
+Um lembrete do Google pode tocar nesse intervalo. A sincronização manual
+e a automática respeitam o mesmo prazo. Desfazer a tempo mantém o evento
+original e preserva eventuais cancelamentos manuais no Google.
+
+A cada dois segundos, o agendador consulta os recibos vencidos e solicita
+uma exportação na conta de origem se ela continuar ativa para envios. O
+prazo persiste no banco e sobrevive a reinícios. Antes de excluir, a Jarvi
+verifica novamente a tarefa, a conexão e o prazo. Filas, cotas ou falhas
+podem atrasar a remoção. A sincronização periódica retoma o trabalho pendente.
+Desativar o envio na tarefa ou tirar seu horário não gera esse prazo.
+
+Trate o recibo como uma string opaca. O servidor pode compactá-lo para
+respeitar o limite de 75 MiB do JSON de restauração. Se o pedido ainda
+exceder o limite, a exclusão é revertida com `413 UNDO_RECEIPT_TOO_LARGE`.
+
 O ID da tarefa, o vínculo e a eventual vaga no Grátis voltam na mesma transação.
 Somente uma vaga efetivamente devolvida no mês atual precisa ser reservada de
 novo. Se outra tarefa já a ocupou, a API pode responder `403 plan_limit_reached`.
@@ -79,10 +105,11 @@ mesmo se o cursor já avançou. Se a importação foi desativada ou a conexão
 estiver indisponível, restaurar um espelho aberto retorna `409`.
 Um erro ao restaurar nunca deve levar a outra tentativa via criação de tarefa.
 
-Sem `undo=1`, a exclusão mantém a resposta `204`. Clientes novos usam a
-recriação antiga apenas se a tarefa não traz `calendar_export` e a exclusão
-não devolve `receipt`. Clientes antigos precisam de atualização para desfazer
-com preservação de identidade.
+Sem `undo=1`, a exclusão mantém a resposta `204`, exceto para tarefas com
+`calendar_export=false`. Nesse caso a API mantém a tarefa e responde
+`409 TASK_UNDO_REQUIRED` para impedir que um cliente antigo a recrie com a
+sincronização ligada. Clientes novos usam a recriação antiga apenas se a
+tarefa não traz `calendar_export` e a exclusão não devolve `receipt`.
 
 ## Migração
 
@@ -106,8 +133,10 @@ repita `/complete` com o novo `handoff` em memória e `recovery` igual a
 `recover` para reutilizar os vínculos. A opção `separate` cria uma conexão
 independente e mantém o histórico reservado. Essa opção só existe ao adicionar
 uma conta. Uma reconexão direcionada exige a conta original. Cancelar descarta
-a autorização pendente. O prazo original não é prorrogado e uma alteração de
-conexão invalida a decisão anterior.
+a autorização pendente. Se a resposta falhar, consulte `/status` antes de
+oferecer uma nova tentativa. Se a conta já estiver conectada, mostre-a sem
+repetir a confirmação. O prazo original (`expiresAt`, em milissegundos desde
+a época Unix) permanece o mesmo. Uma mudança no vínculo invalida a decisão.
 
 ### Implantação
 

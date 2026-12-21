@@ -165,6 +165,8 @@ const errors = {
   },
 
   tasks: {
+    undoRequired: 'Update Jarvi to delete this task without losing its Google Calendar preference.',
+    undoTooLarge: 'This task is too large to undo deletion. It was kept.',
     titleRequired: 'Title is required.',
     notFound: 'Task not found.',
     completedMustBeBoolean: 'completed must be true or false.',

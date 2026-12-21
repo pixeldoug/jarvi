@@ -31,7 +31,10 @@ afterEach(() => setSessionToken(null));
 
 async function setup() {
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, staleTime: 30_000 }, mutations: { gcTime: Infinity } } });
-  client.setQueryData(['tasks'], [task]);
+  // Seed the same query function a mounted task list leaves behind.
+  jest.mocked(tasksApi.list).mockReset().mockResolvedValue([task]);
+  client.setQueryDefaults(queryKeys.tasks, { queryFn: tasksApi.list });
+  client.setQueryData(queryKeys.tasks, [task]);
   const hook = await renderHook(useDeleteTask, {
     wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
   });
@@ -334,6 +337,29 @@ it.each(['rejected', 'lost', 'saved'] as const)('reopens only after reconciling 
   await act(async () => { await next.result.current.save(jest.fn()); });
   expect(tasksApi.update).toHaveBeenLastCalledWith(task.id,
     mode === 'rejected' ? { time: '11:00', calendar_export: false } : { time: '11:00' });
+});
+
+it('reconciles a lost update after the last task screen closed and before the next editor opens', async () => {
+  const { client } = await setup();
+  const wrapper = ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  const first = await renderHook(() => ({ list: useTasks(), update: useUpdateTask(task.id) }), { wrapper });
+  const remote = { ...task, calendar_export: false };
+  jest.mocked(tasksApi.list).mockResolvedValue([remote]);
+  let loseResponse!: () => void;
+  jest.mocked(tasksApi.update).mockReturnValueOnce(new Promise((_resolve, reject) => {
+    loseResponse = () => reject(new Error('lost response'));
+  }));
+  let save!: Promise<void>;
+  await act(async () => { save = first.result.current.update.mutateAsync({ calendar_export: false }); });
+  await waitFor(() => expect(tasksApi.update).toHaveBeenCalledTimes(1));
+  await first.unmount();
+  await act(async () => {
+    loseResponse();
+    await expect(save).rejects.toThrow('lost response');
+  });
+  const reopened = await renderHook(() => useTaskEditor(useTasks().data![0]!, []), { wrapper });
+  expect(reopened.result.current.draft.calendarExport).toBe(false);
+  expect(tasksApi.list).toHaveBeenCalledTimes(1);
 });
 
 it.each(['complete', 'delete', 'failed', 'session'] as const)(

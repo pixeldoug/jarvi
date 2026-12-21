@@ -113,10 +113,15 @@ export function useUpdateTask(taskId: string) {
       }
     },
     onError: (_error, edit) => {
-      if (edit.reminders && isCurrent(edit)) return queryClient.invalidateQueries({ queryKey: queryKeys.reminders(edit.id) });
+      if (edit.reminders && isCurrent(edit)) {
+        return queryClient.invalidateQueries({ queryKey: queryKeys.reminders(edit.id), refetchType: 'all' });
+      }
     },
-    onSettled: (_result, _error, edit) => {
-      if (isCurrent(edit)) return queryClient.invalidateQueries(taskList);
+    onSettled: (_result, error, edit) => {
+      if (!isCurrent(edit)) return;
+      // After a lost response, reconcile even if the last screen closed.
+      // The next editor copies the cached row into its draft only once.
+      return queryClient.invalidateQueries({ ...taskList, refetchType: error ? 'all' : 'active' });
     },
   });
   return {

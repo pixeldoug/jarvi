@@ -136,6 +136,12 @@ export const revokeGoogleCalendarAccess = async (userId: string): Promise<void> 
 // GET /status
 // ---------------------------------------------------------------------------
 
+// The legacy UI displays exactly one connection and sends no target on
+// reconnect. Keep its OAuth request bound to the account in that summary.
+function summaryConnection(accounts: CalendarConnection[]): CalendarConnection | undefined {
+  return accounts.find(account => account.exportTasks) ?? accounts[0];
+}
+
 export const googleCalendarStatus = async (req: Request, res: Response): Promise<void> => {
   try {
     if (!req.user?.id) {
@@ -144,11 +150,12 @@ export const googleCalendarStatus = async (req: Request, res: Response): Promise
     }
 
     const configured = isGoogleCalendarConfigured();
-    const accounts = (await listConnections(req.user.id)).map(
+    const connections = await listConnections(req.user.id);
+    const connection = summaryConnection(connections);
+    const accounts = connections.map(
       ({ id, email, connectedAt, importEvents, exportTasks, needsReconnect, lastSyncedAt, lastSyncError }) =>
         ({ id, email, connectedAt, importEvents, exportTasks, needsReconnect, lastSyncedAt, lastSyncError }),
     );
-    const connection = accounts.find(account => account.exportTasks) ?? accounts[0];
     res.json({
       configured,
       connected: accounts.length > 0,
@@ -179,8 +186,14 @@ export const googleCalendarConnect = async (req: Request, res: Response): Promis
     }
     if (!requireConfigured(req, res)) return;
 
-    const account = req.query?.connectionId === undefined ? undefined
-      : await requestedConnection(req.user.id, req.query);
+    let account: CalendarConnection | undefined;
+    if (req.query?.connectionId !== undefined) {
+      account = await requestedConnection(req.user.id, req.query);
+    } else if (req.query?.intent !== 'add') {
+      // Another tab may already have repaired the grant. Only an explicit
+      // addition can connect a different identity when an account exists.
+      account = summaryConnection(await listConnections(req.user.id));
+    }
     const target = account && { id: account.id, connectedAt: account.connectedAt };
     res.json({ url: buildCalendarAuthUrl(createCalendarState(req.user.id, target)) });
   } catch (error) {
@@ -300,6 +313,7 @@ export const googleCalendarComplete = async (req: Request, res: Response): Promi
         undefined, {
           email: handoff.em,
           canConnectSeparately: !handoff.target,
+          expiresAt: handoff.exp,
           handoff: sealCalendarHandoff({ ...handoff, recoveryVersion: error.version }),
         });
     }

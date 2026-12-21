@@ -13,8 +13,8 @@ import { RecurrenceType } from '../types/recurrence';
 import { recordTaskCreated } from '../services/taskTelemetry';
 import { sendError } from '../i18n/http';
 import { isProUser, planLimitBody, proRequiredBody, releaseUsage } from '../services/planService';
-import { deleteWithUndo, restoreDeletedTask, UndoQuotaExceeded } from '../services/taskUndo';
-import { CalendarConnectionChanged } from '../services/googleCalendar/store';
+import { deleteWithUndo, restoreDeletedTask, UndoQuotaExceeded, UndoReceiptTooLarge } from '../services/taskUndo';
+import { calendarDb, CalendarConnectionChanged } from '../services/googleCalendar/store';
 import { requestCalendarExport } from '../services/googleCalendar/sync';
 
 const VALID_RECURRENCE_TYPES: RecurrenceType[] = [
@@ -417,24 +417,36 @@ export const deleteTask = async (
       return;
     }
 
-    // Existing clients still get an empty 204 and do not reserve an undo.
+    // Older clients implement undo with a fresh POST that drops an opt-out.
+    // Guard the DELETE itself so a concurrent opt-out cannot slip past it.
     const undo = req.query?.undo === '1';
     const receipt = undo ? await deleteWithUndo(userId, id) : null;
-    const removed = undo ? Boolean(receipt) : isPostgreSQL()
-      ? (await getPool().query('DELETE FROM tasks WHERE id = $1 AND user_id = $2', [id, userId])).rowCount
-      : (await getDatabase().run('DELETE FROM tasks WHERE id = ? AND user_id = ?', [id, userId])).changes;
+    const removed = undo ? Boolean(receipt) : await calendarDb.exec(
+      'DELETE FROM tasks WHERE id = $1 AND user_id = $2 AND calendar_export IS NOT FALSE', [id, userId],
+    );
     if (!removed) {
+      if (!undo && await calendarDb.one(
+        'SELECT 1 FROM tasks WHERE id = $1 AND user_id = $2 AND calendar_export IS FALSE', [id, userId],
+      )) {
+        sendError(res, req, 409, 'TASK_UNDO_REQUIRED', 'errors.tasks.undoRequired');
+        return;
+      }
       sendError(res, req, 404, 'TASK_NOT_FOUND', 'errors.tasks.notFound');
       return;
     }
 
     // The undo path already released and recorded any slot in its transaction.
     if (!undo) await releaseUsage(['task'], [id]);
-    // Google Calendar: the task's event goes with it.
-    requestCalendarExport(userId);
+    // Undoable deletes wake the original calendar at receipt expiry. Leave
+    // the usual debounce alone so other pending task edits still run on time.
+    if (!receipt) requestCalendarExport(userId);
     if (receipt) res.setHeader('Cache-Control', 'no-store').status(200).json({ receipt });
     else res.status(204).send();
   } catch (error) {
+    if (error instanceof UndoReceiptTooLarge) {
+      sendError(res, req, 413, 'UNDO_RECEIPT_TOO_LARGE', 'errors.tasks.undoTooLarge');
+      return;
+    }
     console.error('Error deleting task:', error);
     sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }

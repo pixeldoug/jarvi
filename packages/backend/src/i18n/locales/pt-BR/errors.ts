@@ -170,6 +170,8 @@ const errors = {
   },
 
   tasks: {
+    undoRequired: 'Atualize a Jarvi para excluir esta tarefa sem perder a preferência do Google Calendar.',
+    undoTooLarge: 'A tarefa é grande demais para desfazer a exclusão. Ela foi mantida.',
     titleRequired: 'O título é obrigatório.',
     notFound: 'Tarefa não encontrada.',
     completedMustBeBoolean: 'completed deve ser true ou false.',

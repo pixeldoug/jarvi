@@ -108,8 +108,13 @@ async function checkCalendar(page, visit) {
     route.fulfill({ json: { configured: true, connected: true, taskExportActive: true, accounts: listedAccounts } }));
   await visit('/apps?app=google-calendar');
   const selector = page.getByRole('combobox', { name: 'Conta do Google' });
-  await page.getByRole('button', { name: 'Conectar outra conta' }).waitFor();
-  assert.equal(await selector.inputValue(), 'work');
+  const chooseAccount = async id => {
+    await page.getByRole('combobox', { name: 'Conta do Google', disabled: false }).press('Enter');
+    await page.getByRole('option', { name: new RegExp(id + '@example') }).click();
+  };
+  const addAccount = page.getByRole('button', { name: 'Conectar outra conta' });
+  await addAccount.waitFor();
+  assert.match(await selector.innerText(), /work@example\.test/);
 
   // Reauthorization moves the initially displayed account to the end.
   // A retry must still target that account, using the refreshed grant.
@@ -121,9 +126,13 @@ async function checkCalendar(page, visit) {
     }, { times: 1 });
     await sync.click();
   };
+  const reordered = page.waitForResponse('**/api/google-calendar/status');
   await staleSync([accounts[1], renewed]);
-  await selector.locator('option:first-child[value="home"]').waitFor({ state: 'attached' });
-  assert.equal(await selector.inputValue(), 'work');
+  await (await reordered).finished();
+  await selector.click();
+  assert.match(await page.getByRole('option').first().innerText(), /home@example\.test/);
+  await page.getByRole('option', { name: /work@example/ }).click();
+  assert.match(await selector.innerText(), /work@example\.test/);
   const retry = page.waitForRequest('**/api/google-calendar/sync');
   await sync.press('Enter');
   assert.deepEqual((await retry).postDataJSON(), {
@@ -131,8 +140,8 @@ async function checkCalendar(page, visit) {
   });
 
   await page.getByText(/A sincronização continua/).waitFor();
-  await selector.selectOption('home');
-  assert.equal(await selector.inputValue(), 'home');
+  await chooseAccount('home');
+  assert.match(await selector.innerText(), /home@example\.test/);
   const destination = page.getByRole('switch', { name: 'Tarefas na agenda' });
   assert.equal(await destination.isChecked(), false);
   const changeDestination = (id, { loseResponse = false } = {}) => {
@@ -152,8 +161,10 @@ async function checkCalendar(page, visit) {
   await changeDestination('work');
   await destination.press('Space');
   await page.getByRole('switch', { name: 'Tarefas na agenda', checked: false }).waitFor();
-  assert.equal(await selector.inputValue(), 'home');
-  assert.match(await selector.locator('option[value="work"]').innerText(), /recebe tarefas/);
+  assert.match(await selector.innerText(), /home@example\.test/);
+  await selector.click();
+  assert.match(await page.getByRole('option', { name: /work@example/ }).innerText(), /recebe tarefas/);
+  await page.getByRole('option', { name: /home@example/ }).click();
   // The second write is applied but its response and the first reread fail.
   await changeDestination('home', { loseResponse: true });
   await page.route('**/api/google-calendar/status', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
@@ -162,13 +173,13 @@ async function checkCalendar(page, visit) {
   assert.equal(await destination.count(), 0);
   await page.getByRole('button', { name: 'Tentar de novo' }).click();
   await page.getByRole('switch', { name: 'Tarefas na agenda', checked: true }).waitFor();
-  assert.equal(await selector.inputValue(), 'home');
-  await selector.selectOption('work');
+  assert.match(await selector.innerText(), /home@example\.test/);
+  await chooseAccount('work');
   assert.equal(await destination.isChecked(), false);
   const manual = page.waitForRequest('**/api/google-calendar/sync');
   await sync.click();
   assert.equal((await manual).postDataJSON().connectionId, 'work');
-  await selector.selectOption('home');
+  await chooseAccount('home');
   await disconnect.click();
   await page.getByText(/Desconectar home/).waitFor();
   const remove = page.waitForRequest('**/api/google-calendar/disconnect');
@@ -182,7 +193,7 @@ async function checkCalendar(page, visit) {
   await page.getByText(renewed.email, { exact: true }).waitFor();
   await staleSync([accounts[1], renewed]);
   await selector.waitFor();
-  assert.equal(await selector.inputValue(), 'work');
+  assert.match(await selector.innerText(), /work@example\.test/);
 
   // An OAuth return mounts a new page. The validated target of a stale
   // handoff is still the second account after a concurrent reconnection.
@@ -191,7 +202,7 @@ async function checkCalendar(page, visit) {
   } }));
   await visit('/apps?app=google-calendar&gcal=confirm&handoff=stale');
   await page.getByText('Conexão alterada', { exact: true }).waitFor();
-  assert.equal(await selector.inputValue(), 'work');
+  assert.match(await selector.innerText(), /work@example\.test/);
   assert.ok(!page.url().includes('handoff'));
   const afterOAuth = page.waitForRequest('**/api/google-calendar/sync');
   await sync.press('Enter');
@@ -257,6 +268,12 @@ async function checkCalendar(page, visit) {
     return route.fulfill({ status: 409, json: { code: 'GOOGLE_CALENDAR_CONNECTION_CHANGED' } });
   });
   await visit('/apps?app=google-calendar');
+  await page.route('**/api/google-calendar/connect?*', route =>
+    route.fulfill({ status: 400, json: { error: 'Adicionar conta' } }), { times: 1 });
+  const add = page.waitForRequest('**/api/google-calendar/connect*');
+  await addAccount.click();
+  assert.equal(new URL((await add).url()).search, '?intent=add');
+  await page.getByText('Adicionar conta', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Conectar de novo' }).click();
   await sync.waitFor();
   assert.equal(version, 'fresh');
@@ -278,6 +295,78 @@ async function checkCalendar(page, visit) {
   await page.getByRole('button', { name: 'Sim, recuperar histórico' }).click();
   await sync.waitFor();
   assert.deepEqual(attempts, [{ handoff: 'first' }, { handoff: 'sealed-decision', recovery: 'recover' }]);
+
+  // Recovery may fail either before commit or after it. Read status before
+  // allowing a retry, including when that read itself has to be retried.
+  const decisions = [];
+  const recover = page.getByRole('button', { name: 'Sim, recuperar histórico' });
+  const separate = page.getByRole('button', { name: 'Conectar como outra conta' });
+  const currentTime = await page.evaluate(() => Date.now());
+  let deadline = currentTime + 60_000;
+  let failure = 'before';
+  let saved;
+  let reads = 0;
+  await page.route('**/api/google-calendar/status', route => {
+    reads++;
+    if (failure === 'after' && saved && reads === 1) return route.fulfill({ status: 503, json: {} });
+    return route.fulfill({ json: {
+      configured: true, connected: true, accounts: saved ? [renewed, saved] : [renewed],
+    } });
+  });
+  await page.route('**/api/google-calendar/complete', route => {
+    const body = route.request().postDataJSON();
+    if (!body.recovery) return route.fulfill({ status: 409, json: {
+      code: 'GOOGLE_CALENDAR_RECOVERY_REQUIRED', email: accounts[1].email, expiresAt: deadline,
+      handoff: 'sealed-retry', canConnectSeparately: true,
+    } });
+    decisions.push(body);
+    reads = 0;
+    if (failure === 'before') return route.fulfill({ status: 503, json: {} });
+    if (failure === 'terminal') return route.fulfill({ status: 400, json: { error: 'Autorização inválida' } });
+    saved = { ...accounts[1], id: body.recovery === 'recover' ? 'legacy' : 'home' };
+    if (failure === 'after') return route.abort();
+    return route.fulfill({ json: { success: true, connectionId: saved.id } });
+  });
+  const startRecovery = () => visit('/apps?app=google-calendar&gcal=confirm&handoff=challenge');
+  await startRecovery();
+  await recover.click();
+  await page.getByText('Erro ao conectar o Google Calendar', { exact: true }).waitFor();
+  await recover.waitFor({ timeout: 3000 });
+  assert.ok(!page.url().includes('handoff'));
+  assert.ok(reads > 0);
+  failure = null;
+  await recover.click();
+  await sync.waitFor();
+  assert.deepEqual(decisions, Array(2).fill({ handoff: 'sealed-retry', recovery: 'recover' }));
+  assert.match(await selector.innerText(), /home@example\.test/);
+
+  failure = 'after';
+  saved = undefined;
+  await startRecovery();
+  await separate.click();
+  await page.getByText('Erro ao verificar a conexão com o Google Calendar').waitFor();
+  assert.equal(await separate.count(), 0);
+  await page.getByRole('button', { name: 'Tentar de novo' }).click();
+  await sync.waitFor();
+  assert.match(await selector.innerText(), /home@example\.test/);
+  assert.deepEqual(decisions.slice(2), [{ handoff: 'sealed-retry', recovery: 'separate' }]);
+  assert.equal(reads, 2);
+
+  saved = undefined;
+  failure = 'terminal';
+  await startRecovery();
+  await recover.click();
+  await page.getByText('Autorização inválida', { exact: true }).waitFor();
+  assert.equal(await recover.count(), 0);
+  await startRecovery();
+  await recover.waitFor();
+  await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  await sync.waitFor();
+  deadline = currentTime - 1;
+  await startRecovery();
+  await page.getByText('A conexão expirou. Tente conectar de novo.').waitFor();
+  assert.equal(await recover.count(), 0);
+  assert.equal(decisions.length, 4);
 
   await page.unroute('**/api/tasks');
   let taskExportActive = true;

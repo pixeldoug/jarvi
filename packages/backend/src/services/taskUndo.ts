@@ -1,4 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { promisify } from 'node:util';
+import { deflateRaw, inflateRaw } from 'node:zlib';
+import { JSON_BODY_LIMIT } from '../config/requestLimits';
 import { isPostgreSQL } from '../database';
 import {
   calendarDb, calendarTransaction, CalendarConnectionChanged, claimLink, getConnection, RECEIPT_CLEANUP_GRACE_MS,
@@ -12,6 +15,25 @@ import { isProUser, restoreTaskUsage, usagePeriod, type QuotaCheck } from './pla
 // closes. The server keeps a single-use digest bound to this user and task.
 const UNDO_WINDOW_MS = 30_000;
 const digest = (receipt: string) => createHash('sha256').update(receipt).digest('hex');
+const pack = promisify(deflateRaw);
+const unpack = promisify(inflateRaw);
+const packedPrefix = 'deflate:';
+const receiptBudget = JSON_BODY_LIMIT - Buffer.byteLength(JSON.stringify({ receipt: '' }));
+
+export class UndoReceiptTooLarge extends Error {}
+
+async function encodeReceipt(snapshot: string): Promise<string> {
+  // A JSON string inside { receipt } escapes quotes and backslashes again.
+  // Ordinary receipts keep the old format. Avoid a second huge serialization
+  // unless even the compressed representation would be too large.
+  if (Buffer.byteLength(snapshot) * 2 <= receiptBudget) return snapshot;
+  const packed = packedPrefix + (await pack(snapshot)).toString('base64url');
+  if (packed.length <= receiptBudget) return packed;
+  if (Buffer.byteLength(JSON.stringify({ receipt: snapshot })) <= JSON_BODY_LIMIT) return snapshot;
+  // Abort the transaction instead of deleting a task that cannot be restored.
+  throw new UndoReceiptTooLarge();
+}
+
 const columns = [
   'title', 'description', 'completed', 'priority', 'category', 'important', 'time', 'due_date',
   'recurrence_type', 'recurrence_config', 'recurrence_until', 'recurrence_parent_id',
@@ -52,7 +74,7 @@ export function deleteWithUndo(userId: string, taskId: string) {
       `DELETE FROM plan_usage_items WHERE user_id = $1 AND kind = 'task' AND item_id = $2 RETURNING period`,
       [userId, taskId],
     );
-    const receipt = JSON.stringify({ nonce: randomUUID(), task, link, chargedPeriod: released?.period ?? null });
+    const receipt = await encodeReceipt(JSON.stringify({ nonce: randomUUID(), task, link, chargedPeriod: released?.period ?? null }));
     const now = Date.now();
     await calendarDb.exec('DELETE FROM task_undo_receipts WHERE expires_at <= $1', [now - RECEIPT_CLEANUP_GRACE_MS]);
     await calendarDb.exec(
@@ -114,7 +136,11 @@ export async function restoreDeletedTask(userId: string, taskId: string, receipt
     AND EXISTS (SELECT 1 FROM users WHERE id = task_undo_receipts.user_id)`;
   if (!await calendarDb.one(`SELECT 1 FROM task_undo_receipts WHERE ${match}`, params)) return null;
 
-  const { task, link, chargedPeriod }: UndoSnapshot = JSON.parse(receipt);
+  // Only decompress a receipt authenticated by the stored single-use digest.
+  const snapshot = receipt.startsWith(packedPrefix)
+    ? (await unpack(Buffer.from(receipt.slice(packedPrefix.length), 'base64url'))).toString('utf8')
+    : receipt;
+  const { task, link, chargedPeriod }: UndoSnapshot = JSON.parse(snapshot);
   // Plan lookup can contact Stripe. Keep it outside both the Calendar lock
   // and the transaction, and recheck the month after any lock wait.
   const reclaim = chargedPeriod === usagePeriod() && !await isProUser(userId);

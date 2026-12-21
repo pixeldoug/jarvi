@@ -10,7 +10,7 @@ import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { CalendarCheck, CalendarPlus } from '@phosphor-icons/react';
-import { Button, ConnectionChip, ListCard, ListCardGroup, Switch } from '../../ui';
+import { Button, ConnectionChip, ListCard, ListCardGroup, Select, Switch } from '../../ui';
 import { useAuth } from '../../../contexts/AuthContext';
 import { refreshTaskListInBackground } from '../../../contexts/taskRealtime';
 import { useFormat } from '../../../i18n';
@@ -33,6 +33,8 @@ interface RecoveryPrompt {
   handoff: string;
   email: string;
   canConnectSeparately: boolean;
+  expiresAt?: number;
+  checking?: boolean;
 }
 
 let calendarConfirmation: Promise<RecoveryPrompt | undefined> | null = null;
@@ -70,7 +72,10 @@ const completeCalendarConnectFromUrl = (token: string): Promise<RecoveryPrompt |
       const data = await parseApiPayload(res);
       if (res.status === 409 && data.code === 'GOOGLE_CALENDAR_RECOVERY_REQUIRED' &&
           typeof data.handoff === 'string' && typeof data.email === 'string') {
-        return { handoff: data.handoff, email: data.email, canConnectSeparately: data.canConnectSeparately === true };
+        return {
+          handoff: data.handoff, email: data.email, canConnectSeparately: data.canConnectSeparately === true,
+          expiresAt: typeof data.expiresAt === 'number' ? data.expiresAt : undefined,
+        };
       }
       oauthAccountId = completionAccountId(res, data);
       url.searchParams.set('gcal', res.ok ? 'connected' : 'error');
@@ -185,6 +190,20 @@ export function GoogleCalendarConnectPage({ onCalendarChange }: { onCalendarChan
 
   const authHeaders = { Authorization: `Bearer ${token}` };
 
+  // The challenge is single-use and stays in memory only. Retrying does
+  // not extend the original authorization or put it back in the URL.
+  const recoveryExpiry = recovery?.expiresAt;
+  useEffect(() => {
+    if (recoveryExpiry === undefined || connectLoading) return;
+    const timer = window.setTimeout(() => {
+      setRecovery(undefined);
+      setError(t('googleCalendar.errors.reasons.expired'));
+      setStatusLoading(true);
+      setStatusRevision(value => value + 1);
+    }, Math.max(0, recoveryExpiry - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [recoveryExpiry, connectLoading, t]);
+
   // Check the connection on mount and when returning from the OAuth redirect
   useEffect(() => {
     if (!token) return;
@@ -202,6 +221,7 @@ export function GoogleCalendarConnectPage({ onCalendarChange }: { onCalendarChan
         }
 
         const res = await fetch(`${API_URL}/api/google-calendar/status`, {
+          cache: 'no-store',
           headers: { Authorization: `Bearer ${token}` },
         });
         const data = await parseApiPayload(res);
@@ -212,7 +232,22 @@ export function GoogleCalendarConnectPage({ onCalendarChange }: { onCalendarChan
           : [readStatus(data)];
         // Reconnecting changes the server's sort order. Remember even the
         // initial selection and any fallback by ID across status refreshes.
-        const oauthTarget = oauthAccountId;
+        let oauthTarget = oauthAccountId;
+        if (recovery?.checking) {
+          // A lost response may have committed. Use status only to display
+          // the account, never to infer consent or resubmit a choice.
+          if (!Array.isArray(data.accounts)) throw new Error('status');
+          const email = recovery.email.trim().toLowerCase();
+          const found = all.find(account => account.connected && account.email?.trim().toLowerCase() === email);
+          if (found) {
+            oauthTarget = found.id;
+            setRecovery(undefined);
+            setError('');
+          } else {
+            setRecovery({ ...recovery, checking: false });
+            setError(t('googleCalendar.errors.connect'));
+          }
+        }
         oauthAccountId = undefined;
         setAccounts(all);
         setSettingsUnconfirmed(false);
@@ -257,11 +292,16 @@ export function GoogleCalendarConnectPage({ onCalendarChange }: { onCalendarChan
   }, [token, statusRevision, queryClient, onCalendarChange]);
 
   const resolveRecovery = async (choice?: 'recover' | 'separate') => {
-    if (!recovery || connectLoading) return;
+    if (!recovery || connectLoading || (choice && recovery.checking)) return;
     clearFeedback();
     setConnectLoading(true);
+    let checkStatus = false;
     try {
       if (!choice) return;
+      if (recovery.expiresAt !== undefined && recovery.expiresAt <= Date.now()) {
+        setError(t('googleCalendar.errors.reasons.expired'));
+        return;
+      }
       const res = await fetch(`${API_URL}/api/google-calendar/complete`, {
         method: 'POST',
         headers: { ...authHeaders, 'Content-Type': 'application/json' },
@@ -270,12 +310,17 @@ export function GoogleCalendarConnectPage({ onCalendarChange }: { onCalendarChan
       const data = await parseApiPayload(res);
       const accountId = completionAccountId(res, data);
       if (accountId) setSelectedId(accountId);
-      if (!res.ok) throw new Error(String(data.error || t('googleCalendar.errors.connect')));
-      setSuccessMsg(t('googleCalendar.success.connected'));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('googleCalendar.errors.connect'));
+      if (res.ok && accountId) {
+        setSuccessMsg(t('googleCalendar.success.connected'));
+      } else if (res.status >= 400 && res.status < 500 && ![408, 429, 499].includes(res.status)) {
+        setError(String(data.error || t('googleCalendar.errors.connect')));
+      } else {
+        checkStatus = true;
+      }
+    } catch {
+      checkStatus = true;
     } finally {
-      setRecovery(undefined);
+      setRecovery(checkStatus ? { ...recovery, checking: true } : undefined);
       setConnectLoading(false);
       setStatusLoading(true);
       setStatusRevision(value => value + 1);
@@ -286,7 +331,7 @@ export function GoogleCalendarConnectPage({ onCalendarChange }: { onCalendarChan
     clearFeedback();
     setConnectLoading(true);
     try {
-      const params = reconnect && status.id && status.connectedAt
+      const params = !reconnect ? '?intent=add' : status.id && status.connectedAt
         ? '?' + new URLSearchParams({ connectionId: status.id, connectedAt: status.connectedAt }) : '';
       const res = await fetch(`${API_URL}/api/google-calendar/connect${params}`, { headers: authHeaders });
       const data = await parseApiPayload(res);
@@ -423,14 +468,27 @@ export function GoogleCalendarConnectPage({ onCalendarChange }: { onCalendarChan
       <div className={styles.subPageWrapper}>
         <h1 className={styles.subPageAppName}>{t('googleCalendar.recoveryTitle')}</h1>
         <p className={styles.note}>{t('googleCalendar.recoveryHint', { email: recovery.email })}</p>
+        {error && <p role="alert" className={styles.feedbackError}>{error}</p>}
         <div className={styles.actionsRow}>
-          <Button variant="primary" disabled={busy} onClick={() => void resolveRecovery('recover')}>
-            {t('googleCalendar.recover')}
-          </Button>
-          {recovery.canConnectSeparately && (
-            <Button variant="secondary" disabled={busy} onClick={() => void resolveRecovery('separate')}>
-              {t('googleCalendar.connectSeparately')}
+          {recovery.checking ? (
+            <Button variant="primary" loading={statusLoading} disabled={statusLoading} onClick={() => {
+              clearFeedback();
+              setStatusLoading(true);
+              setStatusRevision(value => value + 1);
+            }}>
+              {t('common:actions.retry')}
             </Button>
+          ) : (
+            <>
+              <Button variant="primary" disabled={busy} onClick={() => void resolveRecovery('recover')}>
+                {t('googleCalendar.recover')}
+              </Button>
+              {recovery.canConnectSeparately && (
+                <Button variant="secondary" disabled={busy} onClick={() => void resolveRecovery('separate')}>
+                  {t('googleCalendar.connectSeparately')}
+                </Button>
+              )}
+            </>
           )}
           <Button variant="secondary" disabled={busy} onClick={() => void resolveRecovery()}>
             {t('common:actions.cancel')}
@@ -460,23 +518,19 @@ export function GoogleCalendarConnectPage({ onCalendarChange }: { onCalendarChan
       {!statusLoading && !settingsUnconfirmed && status.connected && (
         <div className={styles.formSection}>
           {accounts.length > 1 ? (
-            <label className={styles.fieldLabel}>
-              {t('googleCalendar.account')}
-              <select
-                className={styles.calendarAccount}
-                value={status.id}
-                disabled={busy}
-                onChange={event => { clearFeedback(); setSelectedId(event.target.value); }}
-              >
-                {accounts.map(account => (
-                  <option key={account.id} value={account.id}>
-                    {account.email ?? t('googleCalendar.original')}
-                    {account.needsReconnect ? t('googleCalendar.reconnectSuffix')
-                      : account.exportTasks ? t('googleCalendar.destinationSuffix') : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <Select
+              id="google-calendar-account"
+              label={t('googleCalendar.account')}
+              value={status.id}
+              disabled={busy}
+              onChange={event => { clearFeedback(); setSelectedId(event.target.value); }}
+              options={accounts.map(account => ({
+                value: account.id ?? '',
+                label: (account.email ?? t('googleCalendar.original')) +
+                  (account.needsReconnect ? t('googleCalendar.reconnectSuffix')
+                    : account.exportTasks ? t('googleCalendar.destinationSuffix') : ''),
+              }))}
+            />
           ) : (
             <div className={styles.connectedRow}>
               {connected && <ConnectionChip />}
