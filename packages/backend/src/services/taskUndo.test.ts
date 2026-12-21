@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import express from 'express';
+import { JSON_BODY_LIMIT } from '../config/requestLimits';
 import { getDatabase, initializeDatabase } from '../database';
 import { FREE_LIMITS, getUsage, recordFreeUsage, recordUsage, releaseUsage } from './planService';
 
@@ -53,7 +54,7 @@ describe('task undo through the authenticated router', () => {
     const { localeMiddleware } = await import('../middleware/locale');
     token = generateToken(user);
     const { default: shares } = await import('../routes/noteShareRoutes');
-    const app = express().use(express.json(), localeMiddleware)
+    const app = express().use(express.json({ limit: JSON_BODY_LIMIT }), localeMiddleware)
       .use('/api/tasks', routes).use('/api/users', users).use('/api', shares);
     await new Promise<void>((resolve, reject) => {
       server = app.listen(0, '127.0.0.1', resolve).on('error', reject);
@@ -72,6 +73,32 @@ describe('task undo through the authenticated router', () => {
     if (server?.listening) await new Promise<void>(resolve => server.close(() => resolve()));
     await getDatabase().close();
     rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('round-trips a quote-heavy description through the 75 MiB HTTP parser and preserves the opt-out', async () => {
+    const description = '"'.repeat(20 * 1024 * 1024);
+    const body = JSON.stringify({ title: 'Large', description, calendar_export: false });
+    assert.ok(Buffer.byteLength(body) < JSON_BODY_LIMIT);
+    // The original nested JSON exceeded the parser limit before restoreTask ran.
+    assert.ok(Buffer.byteLength(JSON.stringify({ receipt: body })) > JSON_BODY_LIMIT);
+    const created = await fetch(endpoint, {
+      method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body,
+    });
+    assert.equal(created.status, 201);
+    const { id } = await created.json() as { id: string };
+    const deleted = await request(id);
+    assert.equal(deleted.status, 200);
+    const { receipt } = deleted.data;
+    assert.ok(receipt);
+    assert.ok(Buffer.byteLength(JSON.stringify({ receipt })) <= JSON_BODY_LIMIT);
+    assert.equal((await request(id, receipt + 'x')).status, 404);
+    const restored = await request(id, receipt);
+    assert.equal(restored.status, 201);
+    assert.equal(restored.data.id, id);
+    const row = await getDatabase().get('SELECT description, calendar_export FROM tasks WHERE id = ?', id);
+    assert.ok(row.description === description);
+    assert.equal(row.calendar_export, 0);
+    assert.equal((await request(id, receipt)).status, 404);
   });
 
   it('restores imported, previous-month and Pro items at the free limit without charging them', async () => {

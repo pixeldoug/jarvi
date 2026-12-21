@@ -58,16 +58,24 @@ export class UndoQuotaExceeded extends Error {
   constructor(readonly check: QuotaCheck) { super('Task limit reached'); }
 }
 
-export function deleteWithUndo(userId: string, taskId: string) {
-  return calendarTransaction(userId, async () => {
-    const task = await calendarDb.one<Record<string, unknown>>(
-      `DELETE FROM tasks WHERE id = $1 AND user_id = $2 RETURNING ${receiptFields}`, [taskId, userId],
-    );
-    if (!task) return null;
+export async function deleteWithUndo(userId: string, taskId: string) {
+  const remove = (writeLocked: boolean) => calendarTransaction(userId, async () => {
     const link = await calendarDb.one<Binding>(
       `SELECT connection_id, direction, event_id, removed_at, fingerprint, event_date FROM google_calendar_links
        WHERE user_id = $1 AND task_id = $2`, [userId, taskId],
     );
+    // The transaction excludes new link claims. For an existing export, leave
+    // it before waiting for the same lock as Google's final check + DELETE.
+    if (link?.direction === 'export' && !writeLocked) return undefined;
+    const task = await calendarDb.one<Record<string, unknown>>(
+      `DELETE FROM tasks WHERE id = $1 AND user_id = $2 RETURNING ${receiptFields}`, [taskId, userId],
+    );
+    if (!task) return null;
+    // SQLite connections may not enforce ON DELETE CASCADE. Reusing the task
+    // ID on undo must not reactivate an orphaned, already queued reminder.
+    if (!isPostgreSQL()) {
+      await calendarDb.exec('DELETE FROM task_reminders WHERE task_id = $1 AND user_id = $2', [taskId, userId]);
+    }
     // The usage ledger is authoritative. Imports and items created on Pro
     // have no charge to undo, even if the current plan is Grátis.
     const released = await calendarDb.one<{ period: string }>(
@@ -84,6 +92,8 @@ export function deleteWithUndo(userId: string, taskId: string) {
     );
     return receipt;
   });
+  const receipt = await remove(false);
+  return receipt === undefined ? serializeCalendarChange(userId, () => remove(true)) : receipt;
 }
 
 async function restoreBinding(userId: string, taskId: string, link: Binding, completed: boolean) {

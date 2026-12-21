@@ -1150,13 +1150,22 @@ const deliverReminder = async (
     return 'skipped';
   }
 
+  const locale = await getUserLocale(row.user_id);
+  // Undo reuses the task ID, but never the deleted reminder. Recheck the
+  // selected delivery after all asynchronous lookups and before spending a slot.
+  const current = await fetchReminderRowById(row.id);
+  if (!current || current.task_id !== task.id || current.user_id !== task.user_id ||
+      current.user_id !== row.user_id || current.channel !== row.channel ||
+      !ACTIVE_STATUSES.includes(current.status as ReminderStatus) ||
+      current.trigger_at?.valueOf() !== row.trigger_at?.valueOf()) {
+    return 'skipped';
+  }
+
   // Claimed before the provider call because a rejected send is billed too.
   if (!claimDailyDeliverySlot()) {
     tripBreaker(`daily delivery ceiling of ${MAX_DELIVERIES_PER_DAY} reached`);
     return 'blocked';
   }
-
-  const locale = await getUserLocale(row.user_id);
 
   try {
     if (row.channel === 'call') {

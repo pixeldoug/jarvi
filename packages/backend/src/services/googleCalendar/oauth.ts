@@ -116,8 +116,10 @@ const open = (key: Buffer, sealed: string, context = ''): string | null => {
 
 const STATE_TTL_MS = 10 * 60 * 1000;
 
+// An old, untargeted reconnect is indistinguishable from an explicit addition.
+// Keep in-flight consent on its own version, without invalidating stored grants.
 const signState = (payload: string): string =>
-  crypto.createHmac('sha256', baseSecret()).update(`google-calendar-oauth:${payload}`).digest('base64url');
+  crypto.createHmac('sha256', baseSecret()).update(`google-calendar-oauth:v2:${payload}`).digest('base64url');
 
 interface ReconnectTarget { id: string; connectedAt: string }
 interface CalendarState { uid: string; target?: ReconnectTarget }

@@ -32,6 +32,9 @@ Se o envio estiver pausado, explique quando a preferência terá efeito.
 Para adicionar outra conta, use `GET /api/google-calendar/connect?intent=add`.
 Se um cliente antigo omitir tanto a intenção quanto o identificador, a
 autorização fica vinculada à conta exibida no resumo, caso exista.
+Ao receber uma autorização iniciada pelo backend anterior à migração, o novo
+backend pede que o usuário reinicie o fluxo. Esse pedido antigo não identifica
+a conta a reconectar. As conexões já salvas continuam válidas.
 
 Envie `connectionId` e `connectedAt` da conta selecionada ao ajustar
 preferências, reconectar, sincronizar manualmente ou desconectar. Se a escolha
@@ -84,6 +87,11 @@ Durante esses 30 segundos, a tarefa sai da Jarvi e o evento continua no Google.
 Um lembrete do Google pode tocar nesse intervalo. A sincronização manual
 e a automática respeitam o mesmo prazo. Desfazer a tempo mantém o evento
 original e preserva eventuais cancelamentos manuais no Google.
+Se uma remoção anterior do evento já estiver em andamento, a exclusão da
+tarefa aguarda o fim dessa operação antes de iniciar os 30 segundos.
+Desfazer mantém o ID da tarefa, mas não reativa os lembretes removidos da
+Jarvi. Antes de enviar uma mensagem ou iniciar uma ligação, o agendador
+confere se o lembrete selecionado ainda está ativo.
 
 A cada dois segundos, o agendador consulta os recibos vencidos e solicita
 uma exportação na conta de origem se ela continuar ativa para envios. O

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, beforeEach, describe, it, type TestContext } from 'node:test';
 
 import type { Request, Response } from 'express';
-import { JSON_BODY_LIMIT } from '../../config/requestLimits';
 import * as store from './store';
 import * as calendarSync from './sync';
 import {
@@ -16,6 +16,9 @@ import { generateNextOccurrenceForTask, generateNextOccurrenceIfRecurring, type 
 import * as importQueue from './importQueue';
 import { createTask, deleteTask, restoreTask, updateTask } from '../../controllers/taskController';
 import * as oauth from './oauth';
+import * as plans from '../planService';
+import { __setReminderWhatsappSenderForTesting, processDueReminders } from '../reminderService';
+import * as voice from '../voiceService';
 import * as ioManager from '../../utils/ioManager';
 import { claimImport, commitImport, createImportDrainer, pendingImports, rescheduleImport, scheduleWatches } from './importQueue';
 import { notificationAddress, receiveCalendarNotification } from './push';
@@ -1426,6 +1429,30 @@ describe('Google Calendar sync', () => {
       assert.equal((await start({ intent: 'add' }))?.target, undefined);
     });
 
+    it('rejects pre-migration OAuth state before an unscoped reconnect can add an account', async t => {
+      t.mock.method(oauth, 'isGoogleCalendarConfigured', () => true);
+      const exchange = t.mock.method(oauth, 'createCalendarOAuthClient', () => {
+        throw new Error('Old consent must not reach Google');
+      });
+      const primary = await getConnection(USER, primaryId);
+      assert.ok(primary);
+      await store.markNeedsReconnect(primary);
+      const before = await store.listConnections(USER);
+      const payload = Buffer.from(JSON.stringify({ uid: USER, n: 'old', exp: Date.now() + 60_000 })).toString('base64url');
+      const signature = createHmac('sha256', process.env.JWT_SECRET!)
+        .update('google-calendar-oauth:' + payload).digest('base64url');
+      let redirect = '';
+      await googleCalendarCallback({ query: { code: 'fake', state: payload + '.' + signature } } as unknown as Request,
+        { redirect: (url: string) => { redirect = url; } } as Response);
+      const params = new URL(redirect).searchParams;
+      assert.equal(params.get('reason'), 'invalid_state');
+      assert.equal(params.has('handoff'), false);
+      assert.equal(exchange.mock.callCount(), 0);
+      assert.deepEqual(await store.listConnections(USER), before);
+      assert.deepEqual(calendar.calls, []);
+      assert.deepEqual(other.calls, []);
+    });
+
     it('validates Google identity, rejects a wrong reconnect and refreshes only the intended grant', async t => {
       t.mock.method(oauth, 'isGoogleCalendarConfigured', () => true);
       const work = await getConnection(USER, otherId);
@@ -1749,6 +1776,37 @@ describe('Google Calendar sync', () => {
       assert.deepEqual(other.writes(), []);
     });
 
+    it('does not start an undo window while a cleanup DELETE is in flight', async t => {
+      const run = () => sync({ connectionId: primaryId, scope: 'export' });
+      await addTask('during-delete', 'Private', '2099-01-01', '09:00');
+      await run();
+      const db = getDatabase();
+      await db.run("UPDATE tasks SET time = NULL WHERE id = 'during-delete'");
+      const remove = calendar.deleteEvent.bind(calendar);
+      const enqueue = calendarSync.serializeCalendarChange;
+      let queued!: () => void;
+      const waiting = new Promise<void>(resolve => { queued = resolve; });
+      t.mock.method(calendarSync, 'serializeCalendarChange', (owner: string, work: () => Promise<unknown>) => {
+        queued();
+        return enqueue(owner, work);
+      });
+      let deletion: ReturnType<typeof taskRequest> | undefined;
+      calendar.deleteEvent = async id => {
+        deletion = taskRequest('during-delete');
+        await Promise.race([waiting, deletion]);
+        assert.equal(await db.get("SELECT 1 FROM task_undo_receipts WHERE task_id = 'during-delete'"), undefined);
+        assert.ok(await db.get("SELECT 1 FROM tasks WHERE id = 'during-delete'"));
+        return remove(id);
+      };
+      assert.equal((await run()).exportRemoved, 1);
+      assert.ok(deletion);
+      const { receipt } = await deletion;
+      assert.ok(receipt);
+      assert.equal((await taskRequest('during-delete', receipt)).status, 201);
+      assert.equal((await run()).exported, 0);
+      assert.equal(calendar.events.size, 0);
+    });
+
     it('rechecks a new undo window before a queued cleanup can send its DELETE', async () => {
       const run = () => sync({ connectionId: primaryId, scope: 'export' });
       await addTask('race', 'Private', '2099-01-01', '09:00');
@@ -1972,25 +2030,42 @@ describe('Google Calendar sync', () => {
       });
     }
 
-    it('round-trips a quote-heavy description whose nested undo JSON exceeds 75 MiB', async () => {
-      const description = '"'.repeat(20 * 1024 * 1024);
-      const input = { title: 'Large', description, calendar_export: false };
-      assert.ok(Buffer.byteLength(JSON.stringify(input)) < JSON_BODY_LIMIT);
-      const created = await request(createTask, input);
-      assert.equal(created.http, 201);
-      const id = created.data.id;
-      assert.ok(typeof id === 'string');
-      const { receipt } = await taskRequest(id);
-      assert.ok(receipt);
-      const body = JSON.stringify({ receipt });
-      assert.ok(Buffer.byteLength(body) <= JSON_BODY_LIMIT);
-      assert.equal((await taskRequest(id, receipt + 'x')).status, 404);
-      const restored = await taskRequest(id, JSON.parse(body).receipt);
-      assert.equal(restored.status, 201);
-      assert.equal(restored.calendar_export, 0);
-      assert.ok((await getDatabase().get('SELECT description FROM tasks WHERE id = ?', id)).description === description);
-      assert.equal((await taskRequest(id, receipt)).status, 404);
-    });
+    for (const channel of ['whatsapp', 'call']) {
+      it(`does not dispatch a selected ${channel} reminder after delete and undo`, async t => {
+        const db = getDatabase();
+        await addTask('reminded', 'Private', '2099-01-01', null);
+        const now = new Date().toISOString();
+        await db.run("UPDATE users SET whatsapp_verified = TRUE, whatsapp_phone = '+15550100000' WHERE id = ?", USER);
+        t.after(async () => {
+          __setReminderWhatsappSenderForTesting(null);
+          await db.run('UPDATE users SET whatsapp_verified = FALSE, whatsapp_phone = NULL WHERE id = ?', USER);
+        });
+        const insert = (id: string) => db.run(
+          `INSERT INTO task_reminders (id, task_id, user_id, channel, schedule_type, config, trigger_at, status)
+           VALUES (?, 'reminded', ?, ?, 'relative', ?, ?, 'scheduled')`,
+          id, USER, channel, JSON.stringify({ offset: { amount: 15, unit: 'minutes', direction: 'before' } }), now,
+        );
+        await insert('old');
+        const calls: string[] = [];
+        __setReminderWhatsappSenderForTesting(async () => { calls.push('whatsapp'); });
+        t.mock.method(voice, 'initiateReminderCall', async () => { calls.push('call'); });
+        // Pause after selection, while delivery eligibility is being checked.
+        const check = t.mock.method(plans, 'isProUser', async () => {
+          const { receipt } = await taskRequest('reminded');
+          assert.ok(receipt);
+          assert.equal((await taskRequest('reminded', receipt)).status, 201);
+          await insert('new');
+          return true;
+        });
+        assert.deepEqual(await processDueReminders(), { processed: 1, sent: 0, failed: 0 });
+        assert.equal(check.mock.callCount(), 1);
+        assert.deepEqual(calls, []);
+        assert.equal(await db.get("SELECT 1 FROM task_reminders WHERE id = 'old'"), undefined);
+        check.mock.mockImplementation(async () => true);
+        assert.equal((await processDueReminders()).sent, 1);
+        assert.deepEqual(calls, [channel]);
+      });
+    }
 
     it('cannot assume ownership of a cancellation after a lost DELETE response on undo', async t => {
       await addTask('lost', 'Private', '2026-12-16', '09:00');
