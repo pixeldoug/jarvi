@@ -79,19 +79,28 @@ atual ou futura, mesmo horário e a preferência habilitada.
 
 `DELETE /api/tasks/:id?undo=1` devolve um `receipt` de uso único, válido por
 30 segundos para a mesma tarefa e o mesmo usuário. Guarde-o em memória e
-envie-o no corpo de `POST /api/tasks/:id/restore`. O servidor reserva o pedido
-na entrada, antes de aguardar qualquer envio em andamento. Uma falha permite
-tentar novamente dentro do prazo original.
+envie-o no corpo de `POST /api/tasks/:id/restore`. Vale o horário de chegada
+ao serviço de restauração. O processo protege o pedido enquanto aguarda a
+primeira gravação. A partir dela, a reserva fica visível para as outras
+réplicas e expira dez minutos após o prazo original. Novas tentativas só
+são aceitas dentro dos 30 segundos.
 
 Durante esses 30 segundos, a tarefa sai da Jarvi e o evento continua no Google.
 Um lembrete do Google pode tocar nesse intervalo. A sincronização manual
-e a automática respeitam o mesmo prazo. Desfazer a tempo mantém o evento
-original e preserva eventuais cancelamentos manuais no Google.
+e a automática respeitam o mesmo prazo. Se outra réplica iniciar a remoção
+antes de enxergar a reserva, o pedido que chegou a tempo ainda pode restaurar
+a tarefa. A sincronização recupera o evento na conta original quando a remoção
+pela Jarvi foi confirmada. Se o resultado for incerto e o evento estiver ausente
+ou cancelado, a Jarvi preserva o cancelamento para respeitar exclusões manuais.
 Se uma remoção anterior do evento já estiver em andamento, a exclusão da
 tarefa aguarda o fim dessa operação antes de iniciar os 30 segundos.
-Desfazer mantém o ID da tarefa, mas não reativa os lembretes removidos da
-Jarvi. Antes de enviar uma mensagem ou iniciar uma ligação, o agendador
-confere se o lembrete selecionado ainda está ativo.
+
+Desfazer mantém o ID da tarefa e restaura as subtarefas, o histórico de descrição
+e os lembretes elegíveis. Cada lembrete recebe um ID novo. Horários futuros
+permanecem inalterados. Para uma recorrência vencida, a Jarvi calcula a próxima
+ocorrência no fuso atual do usuário. Lembretes avulsos vencidos ficam de fora.
+Antes de enviar uma mensagem ou iniciar uma ligação, o agendador confere se o
+lembrete selecionado ainda está ativo.
 
 A cada dois segundos, o agendador consulta os recibos vencidos e solicita
 uma exportação na conta de origem se ela continuar ativa para envios. O

@@ -11,7 +11,12 @@ import express from 'express';
 import { JSON_BODY_LIMIT } from '../config/requestLimits';
 import { getDatabase, initializeDatabase } from '../database';
 import { FREE_LIMITS, getUsage, recordFreeUsage, recordUsage, releaseUsage } from './planService';
-import { getReminderCallMessage, processDueReminders } from './reminderService';
+import * as sqliteWrites from '../database/sqliteWrites';
+import * as recurrence from './recurrenceService';
+import {
+  createRemindersForTask, getReminderCallMessage, processDueReminders, replaceRemindersForTask,
+} from './reminderService';
+import { deleteWithUndo, restoreDeletedTask } from './taskUndo';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'jarvi-undo-'));
 const user = { id: 'test', email: 'undo@example.test', name: 'Test' };
@@ -375,6 +380,105 @@ describe('task undo through the authenticated router', () => {
     assert.ok(reminders.some(r => r.status === 'scheduled' && r.trigger_at === future && r.config === config));
     assert.ok(reminders.some(r => r.schedule_type === 'recurring' && Date.parse(r.trigger_at) > Date.now()));
     assert.equal((await request('family', receipt)).status, 404);
+  });
+
+  for (const write of [createRemindersForTask, replaceRemindersForTask]) {
+    it(`serializes ${write.name} with delete and undo from the first task read`, async t => {
+      await add('writing');
+      const db = getDatabase();
+      await db.run("UPDATE tasks SET due_date = '2099-01-01', time = '10:00' WHERE id = 'writing'");
+      const transaction = sqliteWrites.withSqliteTransaction;
+      let deletion: ReturnType<typeof deleteWithUndo> | undefined;
+      t.mock.method(sqliteWrites, 'withSqliteTransaction', (work: (handle: typeof db) => Promise<unknown>) =>
+        transaction(async handle => {
+          const all = handle.all.bind(handle);
+          t.mock.method(handle, 'all', async (sql: string, ...args: unknown[]) => {
+            const rows = await all(sql, ...args);
+            if (!deletion && sql.includes('FROM tasks')) deletion = deleteWithUndo(user.id, 'writing');
+            return rows;
+          });
+          return work(handle);
+        }), { times: 1 });
+      const [original] = await write('writing', user.id, [{
+        channel: 'whatsapp', type: 'relative', offset: { amount: 15, unit: 'minutes', direction: 'before' },
+      }]);
+      assert.ok(deletion);
+      const receipt = await deletion;
+      assert.ok(receipt);
+      assert.deepEqual(await db.all("SELECT id FROM task_reminders WHERE task_id = 'writing'"), []);
+      assert.ok(await restoreDeletedTask(user.id, 'writing', receipt));
+      const rows = await db.all("SELECT id, trigger_at FROM task_reminders WHERE task_id = 'writing'");
+      assert.equal(rows.length, 1);
+      assert.notEqual(rows[0].id, original.id);
+      assert.equal(rows[0].trigger_at, '2099-01-01T12:45:00.000Z');
+    });
+  }
+
+  it('rolls back replacement as a unit if the last new reminder fails', async () => {
+    await add('atomic');
+    const db = getDatabase();
+    const [original] = await createRemindersForTask('atomic', user.id, [
+      { channel: 'call', type: 'absolute', scheduledAt: '2099-01-01T10:00' },
+    ]);
+    await db.exec(`CREATE TRIGGER reject_call BEFORE INSERT ON task_reminders WHEN NEW.channel = 'call'
+      BEGIN SELECT RAISE(ABORT, 'rejected call'); END`);
+    try {
+      await assert.rejects(replaceRemindersForTask('atomic', user.id, [
+        { channel: 'whatsapp', type: 'absolute', scheduledAt: '2099-01-01T11:00' },
+        { channel: 'call', type: 'absolute', scheduledAt: '2099-01-01T12:00' },
+      ]), /rejected call/);
+    } finally {
+      await db.exec('DROP TRIGGER reject_call');
+    }
+    assert.deepEqual(await db.all("SELECT id FROM task_reminders WHERE task_id = 'atomic'"), [{ id: original.id }]);
+  });
+
+  it('keeps the new reminder if an old completion resumes after undo and reopening', async t => {
+    const db = getDatabase();
+    await add('reopen');
+    await db.run("UPDATE tasks SET recurrence_type = 'daily' WHERE id = 'reopen'");
+    const toggle = () => fetch(`${endpoint}/reopen/toggle`, {
+      method: 'PATCH', headers: { Authorization: `Bearer ${token}` },
+    });
+    let freshId: string | undefined;
+    t.mock.method(recurrence, 'generateNextOccurrenceIfRecurring', async () => {
+      const { data: { receipt } } = await request('reopen');
+      assert.equal((await request('reopen', receipt)).status, 201);
+      assert.equal((await toggle()).status, 200);
+      const [fresh] = await createRemindersForTask('reopen', user.id, [
+        { channel: 'call', type: 'absolute', scheduledAt: '2099-01-01T11:00' },
+      ]);
+      freshId = fresh.id;
+      return null;
+    }, { times: 1 });
+    assert.equal((await toggle()).status, 200);
+    assert.ok(freshId);
+    const status = async () => (await db.get('SELECT status FROM task_reminders WHERE id = ?', freshId)).status;
+    assert.equal(await status(), 'scheduled');
+    await db.run("UPDATE tasks SET recurrence_type = 'none' WHERE id = 'reopen'");
+    assert.equal((await toggle()).status, 200);
+    assert.equal(await status(), 'cancelled');
+  });
+
+  it('uses the current zone for a missed recurrence and leaves a future instant alone', async t => {
+    const db = getDatabase();
+    await add('travel');
+    const [missed, future] = await createRemindersForTask('travel', user.id, [
+      { channel: 'whatsapp', type: 'recurring', time: '09:00', frequency: 'daily' },
+      { channel: 'call', type: 'recurring', time: '11:00', frequency: 'daily' },
+    ]);
+    await db.run("UPDATE task_reminders SET trigger_at = '2000-01-01T12:00:00.000Z' WHERE id = ?", missed.id);
+    await db.run("UPDATE task_reminders SET trigger_at = '2099-01-01T14:00:00.000Z' WHERE id = ?", future.id);
+    const { data: { receipt } } = await request('travel');
+    await db.run("UPDATE users SET timezone = 'Asia/Tokyo' WHERE id = ?", user.id);
+    t.after(async () => { await db.run("UPDATE users SET timezone = 'America/Sao_Paulo' WHERE id = ?", user.id); });
+    assert.equal((await request('travel', receipt)).status, 201);
+    const rows = await db.all("SELECT timezone, trigger_at FROM task_reminders WHERE task_id = 'travel' ORDER BY channel");
+    assert.equal(rows.length, 2);
+    assert.deepEqual(rows[0], { timezone: 'America/Sao_Paulo', trigger_at: '2099-01-01T14:00:00.000Z' });
+    assert.equal(rows[1].timezone, 'Asia/Tokyo');
+    assert.ok(Date.parse(rows[1].trigger_at) > Date.now());
+    assert.match(rows[1].trigger_at, /T00:00:00.000Z$/);
   });
 
   it('does not let an older call read the restored title across a delete and undo', async t => {

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import { deflateRaw, inflateRaw } from 'node:zlib';
 import { JSON_BODY_LIMIT } from '../config/requestLimits';
@@ -11,11 +11,11 @@ import { recheckRestoredEvent } from './googleCalendar/importQueue';
 import { serializeCalendarChange } from './googleCalendar/sync';
 import { isProUser, restoreTaskUsage, usagePeriod, type QuotaCheck } from './planService';
 import { restoreTaskReminders, type UndoReminder } from './reminderService';
+import { consumeUndoReceipt, receiptDigest, reserveUndoReceipt } from './taskUndoReceipt';
 
 // Only the client holds the deleted content, in memory until its undo toast
 // closes. The server keeps a single-use digest bound to this user and task.
 const UNDO_WINDOW_MS = 30_000;
-const digest = (receipt: string) => createHash('sha256').update(receipt).digest('hex');
 const pack = promisify(deflateRaw);
 const unpack = promisify(inflateRaw);
 const packedPrefix = 'deflate:';
@@ -130,7 +130,7 @@ export async function deleteWithUndo(userId: string, taskId: string) {
       `INSERT INTO task_undo_receipts (user_id, task_id, digest, expires_at) VALUES ($1, $2, $3, $4)
        ON CONFLICT (user_id, task_id) DO UPDATE SET digest = excluded.digest, expires_at = excluded.expires_at,
          restore_until = NULL`,
-      [userId, taskId, digest(receipt), now + UNDO_WINDOW_MS],
+      [userId, taskId, receiptDigest(receipt), now + UNDO_WINDOW_MS],
     );
     return receipt;
   });
@@ -179,21 +179,8 @@ async function restoreBinding(userId: string, taskId: string, link: Binding, com
 }
 
 export async function restoreDeletedTask(userId: string, taskId: string, receipt: string) {
-  // Validate before parsing or waiting. Keep the original digest intact until
-  // commit so a crashed worker cannot invalidate a still-usable receipt.
-  const arrived = Date.now();
-  const params = [userId, taskId, digest(receipt), arrived];
-  // A valid JWT can outlive a deleted account. Recheck the owner at
-  // consumption too, including for orphan receipts in older SQLite databases.
-  const match = `user_id = $1 AND task_id = $2 AND digest = $3 AND expires_at > $4
-    AND EXISTS (SELECT 1 FROM users WHERE id = task_undo_receipts.user_id)`;
-  // Reserve before decompression, plan lookup or waiting for a Calendar writer.
-  // A crashed request can be retried only within the original 30s. The hold
-  // itself ends when the receipt and its link become eligible for pruning.
-  if (!await calendarDb.exec(
-    `UPDATE task_undo_receipts SET restore_until = expires_at + ${RECEIPT_CLEANUP_GRACE_MS}
-     WHERE ${match}`, params,
-  )) return null;
+  const admission = await reserveUndoReceipt(userId, taskId, receipt);
+  if (!admission) return null;
 
   // Only decompress a receipt authenticated by the stored single-use digest.
   const snapshot = receipt.startsWith(packedPrefix)
@@ -205,10 +192,7 @@ export async function restoreDeletedTask(userId: string, taskId: string, receipt
   // and the transaction, and recheck the month after any lock wait.
   const reclaim = chargedPeriod === usagePeriod() && !await isProUser(userId);
   const restore = () => calendarTransaction(userId, async () => {
-    const consumed = await calendarDb.exec(
-      `DELETE FROM task_undo_receipts WHERE ${match} AND restore_until > $5`, [...params, Date.now()],
-    );
-    if (!consumed) return null;
+    if (!await consumeUndoReceipt(admission)) return null;
     if (task.source_note_id) {
       // Lock the note first, then the grant itself. A concurrent deletion
       // either wins before this read or unlinks the task after our commit.

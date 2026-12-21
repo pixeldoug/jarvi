@@ -229,7 +229,7 @@ export async function setTaskCompleted(userId: string, taskId: string, completed
     const created = await generateNextOccurrenceIfRecurring(taskId);
     nextOccurrence = created?.id ?? null;
   }
-  if (completed) await cancelPendingRemindersForTask(taskId);
+  if (completed) await cancelPendingRemindersForTask(taskId, userId);
   else if (existing.completed) await rescheduleRemindersForTask(taskId);
   notify(userId, 'task:changed');
   const task = await readTask(userId, taskId);
@@ -239,7 +239,7 @@ export async function setTaskCompleted(userId: string, taskId: string, completed
 export async function removeTask(userId: string, taskId: string) {
   const existing = await getTaskById(taskId, userId);
   if (!existing) throw new McpTaskError('errors.mcp.taskNotFound');
-  await cancelPendingRemindersForTask(taskId);
+  await cancelPendingRemindersForTask(taskId, userId, 'deleting');
   if (isPostgreSQL()) {
     await getPool().query('DELETE FROM tasks WHERE id = $1 AND user_id = $2', [taskId, userId]);
   } else {

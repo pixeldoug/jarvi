@@ -30,6 +30,7 @@ import cron from 'node-cron';
 import { getUserLocale, t } from '../../i18n';
 import { listenForCalendarTasks, retryCalendarTaskNotifications } from './taskNotifications';
 import { getDateTimeForTimezone } from '../agent/core/time';
+import { undoAllowsCleanup } from '../taskUndoReceipt';
 import { getUserTimezone, localWallClockToUtcIso, rescheduleRemindersForTask } from '../reminderService';
 import {
   CalendarPageRejected, CalendarQuotaPause, getCalendarApi, googleErrorStatus, isAuthRevoked, isRateLimited,
@@ -810,14 +811,9 @@ async function exportTasks(
           // Undo or a second deletion may have committed during the lookup.
           const latest = await exportState(link.task_id);
           if (latest.task || latest.canUndo) return;
-          // Compete atomically with admission of an in-flight undo. A request
-          // arriving just before expiry may still be waiting for its first DB
-          // write. Once cleanup wins, it cannot subsequently restore this task.
-          if (latest.hasReceipt && !await calendarDb.exec(
-            `UPDATE task_undo_receipts SET digest = ''
-             WHERE user_id = $1 AND task_id = $2 AND COALESCE(restore_until, expires_at) <= $3`,
-            [userId, link.task_id, Date.now()],
-          )) return;
+          // A different worker may still have a timely request waiting for
+          // its first DB write. Cleanup must never invalidate that receipt.
+          if (latest.hasReceipt && !await undoAllowsCleanup(userId, link.task_id)) return;
           mayHaveDeleted = true;
           outcome = await api.deleteEvent(link.event_id);
         } catch (error) {

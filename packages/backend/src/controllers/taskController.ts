@@ -387,7 +387,7 @@ export const updateTask = async (
       completed !== undefined;
     if (scheduleChanged && updatedTask) {
       if (updatedTask.completed) {
-        await cancelPendingRemindersForTask(id);
+        await cancelPendingRemindersForTask(id, userId);
       } else {
         await rescheduleRemindersForTask(id);
       }
@@ -565,7 +565,7 @@ export const toggleTaskCompletion = async (
     }
 
     if (updatedTask?.completed) {
-      await cancelPendingRemindersForTask(id);
+      await cancelPendingRemindersForTask(id, userId);
     } else if (existingTask?.completed && !updatedTask?.completed) {
       await rescheduleRemindersForTask(id);
     }
@@ -694,7 +694,7 @@ export const setTasksCompletion = async (
     for (const task of tasks) {
       if (!changed.has(task.id)) continue;
       if (completed) {
-        await cancelPendingRemindersForTask(task.id);
+        await cancelPendingRemindersForTask(task.id, userId);
         if (task.recurrence_type && task.recurrence_type !== 'none') {
           const nextOccurrence = await generateNextOccurrenceIfRecurring(task.id);
           if (nextOccurrence) nextOccurrences.push(nextOccurrence);

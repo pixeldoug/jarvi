@@ -17,6 +17,7 @@ import * as importQueue from './importQueue';
 import { createTask, deleteTask, restoreTask, updateTask } from '../../controllers/taskController';
 import * as oauth from './oauth';
 import * as plans from '../planService';
+import { restoreDeletedTask } from '../taskUndo';
 import { __setReminderWhatsappSenderForTesting, processDueReminders } from '../reminderService';
 import * as voice from '../voiceService';
 import * as ioManager from '../../utils/ioManager';
@@ -2146,28 +2147,99 @@ describe('Google Calendar sync', () => {
       assert.deepEqual(await listLinks(USER), [original]);
     });
 
-    it('rejects a delayed first reservation if cleanup already won the database race', async t => {
+    it('protects a timely undo even while its first database write is queued', async t => {
       await addTask('late-write', 'Test', '2099-01-01', '09:00');
       const run = () => sync({ connectionId: primaryId, scope: 'export' });
       await run();
+      const [original] = await listLinks(USER);
       const { receipt } = await taskRequest('late-write');
       assert.ok(receipt);
+      calendar.calls = [];
       const exec = store.calendarDb.exec;
-      let cleaned = false;
+      let checked = false;
       t.mock.method(store.calendarDb, 'exec', async (sql: string, args: unknown[]) => {
-        if (sql.includes('UPDATE task_undo_receipts SET restore_until')) {
+        if (sql.includes('UPDATE task_undo_receipts SET restore_until') && !checked) {
+          checked = true;
           const afterDeadline = Date.now() + 30_000;
           t.mock.method(Date, 'now', () => afterDeadline);
-          assert.equal((await run()).exportRemoved, 1);
-          cleaned = true;
+          await calendarSync.createUndoExpiryWorker()();
+          assert.equal((await run()).exportRemoved, 0);
+          assert.equal((await taskRequest('late-write', receipt)).status, 404);
         }
         return exec(sql, args);
       });
-      assert.equal((await taskRequest('late-write', receipt)).status, 404);
-      assert.ok(cleaned);
-      assert.deepEqual(await tasks(), []);
-      assert.equal(calendar.events.size, 0);
+      assert.equal((await taskRequest('late-write', receipt)).status, 201);
+      assert.ok(checked);
+      await run();
+      assert.deepEqual(calendar.writes(), []);
+      assert.deepEqual([...calendar.events.keys()], [original.event_id]);
+      assert.deepEqual(await listLinks(USER), [original]);
     });
+
+    for (const invalid of ['tampered', 'late']) {
+      it(`does not defer cleanup for a ${invalid} undo waiting on its first write`, async t => {
+        await addTask('invalid-undo', 'Test', '2099-01-01', '09:00');
+        await sync({ connectionId: primaryId, scope: 'export' });
+        let now = Date.now();
+        t.mock.method(Date, 'now', () => now);
+        const { receipt } = await taskRequest('invalid-undo');
+        assert.ok(receipt);
+        const expiry = now + 30_000;
+        if (invalid === 'late') now = expiry;
+        const exec = store.calendarDb.exec;
+        t.mock.method(store.calendarDb, 'exec', async (sql: string, args: unknown[]) => {
+          if (sql.includes('UPDATE task_undo_receipts SET restore_until')) {
+            now = expiry;
+            await calendarSync.createUndoExpiryWorker()();
+          }
+          return exec(sql, args);
+        });
+        const attempt = invalid === 'tampered' ? receipt + 'x' : receipt;
+        assert.equal((await taskRequest('invalid-undo', attempt)).status, 404);
+        assert.equal(calendar.events.size, 0);
+        assert.deepEqual(await tasks(), []);
+      });
+    }
+
+    for (const outcome of ['refused', 'confirmed', 'lost', 'manual']) {
+      it(`honors another worker's timely arrival after Calendar cleanup (${outcome})`, async t => {
+        const id = 'other-worker';
+        const run = () => sync({ connectionId: primaryId, scope: 'export' });
+        await addTask(id, 'Test', '2099-01-01', '09:00');
+        await run();
+        const [original] = await listLinks(USER);
+        const start = Date.now();
+        let now = start;
+        const clock = t.mock.method(Date, 'now', () => now);
+        const { receipt } = await taskRequest(id);
+        assert.ok(receipt);
+        const remove = calendar.deleteEvent.bind(calendar);
+        calendar.deleteEvent = async eventId => {
+          if (outcome === 'refused') throw Object.assign(new Error('forbidden'), { code: 403 });
+          const result = await remove(eventId);
+          if (outcome === 'lost') throw new Error('response lost');
+          return result;
+        };
+        if (outcome === 'manual') calendar.userDeletes(original.event_id);
+        now += 30_000;
+        const cleanup = await run();
+        assert.equal(cleanup.exportRemoved, outcome === 'confirmed' ? 1 : 0);
+        assert.equal(cleanup.exportFailures ?? 0, ['refused', 'lost'].includes(outcome) ? 1 : 0);
+        assert.equal((await taskRequest(id, receipt)).status, 404);
+        // Only the arrival timestamp was captured on the other replica before
+        // expiry. Its first query reaches the shared database after cleanup.
+        clock.mock.mockImplementationOnce(() => start + 29_999);
+        assert.ok(await restoreDeletedTask(USER, id, receipt));
+        assert.equal((await taskRequest(id, receipt)).status, 404);
+        calendar.calls = [];
+        await run();
+        await run();
+        const live = outcome === 'refused' || outcome === 'confirmed';
+        assert.deepEqual([...calendar.events.keys()], live ? [original.event_id] : []);
+        assert.deepEqual(calendar.writes(), outcome === 'confirmed' ? [`patch:${original.event_id}`] : []);
+        assert.deepEqual(other.writes(), []);
+      });
+    }
 
     it('expires abandoned reservations without accepting a late restore or duplicating cleanup', async t => {
       await addTask('abandoned', 'Test', '2099-01-01', '09:00');
