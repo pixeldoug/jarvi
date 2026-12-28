@@ -307,16 +307,36 @@ export async function createCheckoutSession(params: {
     subscription_data: { metadata, ...(singlePlan?.variant === 'C' && !resubscribe ? { trial_period_days: 7 } : {}) },
     metadata,
   };
-  const session = await stripe.checkout.sessions.create(request, {
-    apiVersion: CREDIT_ONLY_API_VERSION,
-    ...(attempt ? { idempotencyKey: OFFER + ':' + params.userId + ':' + attempt } : {}),
-  });
+  let session: Stripe.Checkout.Session;
+  try {
+    session = await stripe.checkout.sessions.create(request, {
+      apiVersion: CREDIT_ONLY_API_VERSION,
+      ...(attempt ? { idempotencyKey: OFFER + ':' + params.userId + ':' + attempt } : {}),
+    });
+  } catch (error) {
+    // Same attempt, other terms (another plan or language): Stripe made the first
+    // session and we never got its answer. Find it, then reopen or replace it.
+    const lost = singlePlan && attempt && (error as { type?: string }).type === 'StripeIdempotencyError'
+      ? await lostCheckout(params.userId, attempt) : undefined;
+    if (!singlePlan || !attempt || !lost) throw error;
+    await rememberCheckout(singlePlan.id, attempt, lost);
+    return createCheckoutSession(params);
+  }
   if (singlePlan && attempt) await rememberCheckout(singlePlan.id, attempt, session.id);
 
   if (!session.url) {
     throw new Error('Stripe did not return a checkout URL');
   }
   return { url: session.url, currency };
+}
+
+/** The session of a reservation that was never recorded, by its signed reference. */
+async function lostCheckout(userId: string, attempt: string): Promise<string | undefined> {
+  const reference = createCheckoutReference(userId, Number(attempt));
+  const started = Math.floor(Number(attempt) / 1000) - 60;
+  for await (const session of stripe!.checkout.sessions.list({ created: { gte: started }, limit: 100 })) {
+    if (session.client_reference_id === reference) return session.id;
+  }
 }
 
 /**
@@ -640,9 +660,13 @@ export function startOfferCleanup() {
 
 export async function cancelSubscriptionForDeletion(userId: string, enrolled = false): Promise<void> {
   if (enrolled) {
+    const enrolledOffer = await accountOffer(userId);
+    if (!enrolledOffer) throw new Error('Missing offer for deletion');
+    const session = await fenceDeletion(enrolledOffer.id);
+    // Read the subscription after the fence: another tab may have canceled the
+    // first one and opened this session, which nothing would close.
     const offer = await accountOffer(userId);
     if (!offer) throw new Error('Missing offer for deletion');
-    const session = await fenceDeletion(offer.id);
     if (session || offer.stripe_subscription_id) {
       await persistCleanup({
         visit_id: offer.id, owner_id: userId, session_id: session,

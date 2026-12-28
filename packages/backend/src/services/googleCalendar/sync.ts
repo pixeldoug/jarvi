@@ -115,6 +115,8 @@ export interface CalendarSyncResult {
   /** 'synced', or why nothing ran. */
   status: 'synced' | 'continuing' | 'not_connected' | 'needs_reconnect' | 'throttled' | 'failed';
   throttleReason?: 'quota' | 'retry' | 'recent' | 'busy';
+  /** Nothing ran, but the pending import was moved out of the way. */
+  deferred?: boolean;
   retryAfterSeconds?: number;
   /** Events that became tasks. */
   imported: number;
@@ -631,12 +633,12 @@ async function runUserSync(userId: string, options: CalendarSyncOptions): Promis
   if (await offerBlocksSync(userId)) {
     // Don't leave a blocked account occupying the head of every import batch.
     const now = Date.now();
-    await calendarDb.exec(
+    const moved = await calendarDb.exec(
       `UPDATE google_calendar_imports SET due_at = $1
        WHERE user_id = $2 AND connected_at = $3 AND due_at <= $4 AND lease_until <= $5`,
       [now + 60000, userId, connection.connectedAt, now, now],
     );
-    return emptyResult('throttled');
+    return { ...emptyResult('throttled'), deferred: !!moved };
   }
   const delay = syncDelay(connection, options);
   if (delay) return delay;
@@ -876,7 +878,7 @@ function startImportWorker(): void {
     const result = await syncUserCalendar(userId, { scope: 'pendingImport' });
     // On database failures a job may still be due. Wait for the idle poll
     // instead of retrying in a tight loop.
-    return result.status === 'synced' || result.status === 'continuing';
+    return result.status === 'synced' || result.status === 'continuing' || !!result.deferred;
   });
   if (notificationAddress()) {
     const renew = () => void scheduleWatches().catch((error) =>

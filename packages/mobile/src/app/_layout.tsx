@@ -35,16 +35,20 @@ focusManager.setEventListener((handleFocus) => {
   return () => subscription.remove();
 });
 
+/** setTimeout can't wait longer than about 24 days. */
+const DAY_MS = 86_400_000;
+
 function RootNavigator() {
   const { status, user, retry } = useAuth();
   const enrolled = !!user?.hasOffer;
-  const { data, isPending, isError, refetch } = useSubscription(enrolled);
+  const { data, dataUpdatedAt, isPending, isError, refetch } = useSubscription(enrolled);
   useEffect(() => {
     if (!enrolled || data?.offerState !== 'current' || data.status !== 'trialing' || !data.trialEndsAt) return;
     const remaining = Date.parse(data.trialEndsAt) - Date.now();
-    const timer = setTimeout(() => void refetch(), Math.max(1000, remaining + 250));
+    // Ended for this clock but not for the server's: ask again (dataUpdatedAt re-arms it).
+    const timer = setTimeout(() => void refetch(), remaining > 0 ? Math.min(remaining + 250, DAY_MS) : 5000);
     return () => clearTimeout(timer);
-  }, [enrolled, data, refetch]);
+  }, [enrolled, data, dataUpdatedAt, refetch]);
   const { scheme, colors } = useTheme();
   const { t } = useTranslation();
 

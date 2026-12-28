@@ -94,7 +94,7 @@ async function parseApiPayload(response: Response): Promise<Record<string, unkno
 }
 
 export function WhatsAppPhoneAuth({ source, onSuccess, children }: WhatsAppPhoneAuthProps) {
-  const { token, acceptSession, checkedVisit, endVisit } = useAuth();
+  const { token, acceptSession, signupVisit, endVisit } = useAuth();
   const { t } = useTranslation(['auth', 'common']);
   const locale = useLocale();
   const countryMenuRef = useRef<HTMLDivElement | null>(null);
@@ -211,13 +211,8 @@ export function WhatsAppPhoneAuth({ source, onSuccess, children }: WhatsAppPhone
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (token) headers.Authorization = `Bearer ${token}`;
       const ads = readOpenAiAdsContext();
-      let offerVisit: string | undefined;
-      try {
-        offerVisit = token ? undefined : checkedVisit();
-      } catch (err) {
-        setTermsChanged(true);
-        throw err;
-      }
+      // The terms on screen. The API compares them only when it creates an account.
+      const offerVisit = token ? undefined : signupVisit?.id;
       const res = await fetch(`${API_URL}/api/onboarding/whatsapp/verify`, {
         method: 'POST',
         headers,

@@ -42,7 +42,6 @@ interface LoginError extends Error {
 
 interface AuthContextType {
   signupVisit: ReturnType<typeof readOfferVisit>;
-  checkedVisit: () => string | undefined;
   endVisit: (id: unknown) => void;
   user: User | null;
   token: string | null;
@@ -244,8 +243,9 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       setIsLoading(true);
       const fb = getFbCookies();
       const openai = readOpenAiAdsContext();
-      // Language for a new account (docs/decisions/0005-i18n.md).
-      const body: Record<string, unknown> = { idToken, locale: getCurrentLocale(), offerVisit: checkedVisit(), ...openai };
+      // Language for a new account (docs/decisions/0005-i18n.md). The API checks the
+      // terms on screen only when it creates one: signing in must not depend on them.
+      const body: Record<string, unknown> = { idToken, locale: getCurrentLocale(), offerVisit: signupVisit?.id, ...openai };
       if (onboarding) body.onboarding = onboarding;
       const fbc = meta?.fbc || fb.fbc;
       const fbp = meta?.fbp || fb.fbp;
@@ -589,7 +589,6 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const value: AuthContextType = {
     user,
     signupVisit,
-    checkedVisit,
     endVisit,
     token,
     isLoading,

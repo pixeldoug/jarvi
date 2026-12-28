@@ -233,7 +233,12 @@ describe('Google Calendar sync', () => {
     await db.run("UPDATE google_calendar_imports SET due_at = CASE WHEN user_id = ? THEN 2 ELSE 1 END", USER);
     const first = await pendingImports(8);
     assert.equal(first.length, 8);
-    for (const id of first) assert.equal((await syncUserCalendar(id, { scope: 'pendingImport' })).status, 'throttled');
+    for (const id of first) {
+      // `deferred` frees the worker's slot at once. With nothing left to move, it waits for the next poll.
+      const { status, deferred } = await syncUserCalendar(id, { scope: 'pendingImport' });
+      assert.deepEqual([status, deferred], ['throttled', true]);
+      assert.equal((await syncUserCalendar(id, { scope: 'pendingImport' })).deferred, false);
+    }
     assert.deepEqual(await pendingImports(8), [USER]);
     assert.deepEqual(calendar.calls, []);
   });

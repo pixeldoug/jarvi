@@ -62,6 +62,13 @@ export async function officialOffer(request: NextRequest): Promise<OfferPrices |
   return offer;
 }
 
+/** The key travels only over HTTPS, or inside this machine (local checks). */
+function takesKey(origin: string) {
+  if (!URL.canParse(origin)) return false;
+  const { protocol, hostname } = new URL(origin);
+  return protocol === 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(hostname);
+}
+
 // Called by proxy only, after any locale redirect. No enrollment on internal
 // navigation, a prefetch, a pricing deep link or a stored UTM from a prior visit.
 export async function landingOffer(request: NextRequest): Promise<Assignment | undefined> {
@@ -81,6 +88,10 @@ export async function landingOffer(request: NextRequest): Promise<Assignment | u
   const canEnroll = home && tagged && !request.headers.has('next-router-prefetch') &&
     request.headers.get('purpose') !== 'prefetch' && !request.headers.get('sec-purpose')?.includes('prefetch');
   if ((!visit || state === 'paused') && !canEnroll) return;
+  if (!takesKey(origin)) {
+    console.error('[chatgpt_pro_v2] JARVI_CHATGPT_API_ORIGIN must be an HTTPS address');
+    return;
+  }
   try {
     const response = await fetch(new URL('/api/subscriptions/offer', origin), {
       method: 'POST', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(2500),

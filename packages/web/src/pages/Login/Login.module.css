@@ -27,6 +27,7 @@
    ============================================================================ */
 
 .loginWrapper {
+  composes: scrollbar-panel from global;
   width: 45%;
   min-width: 674px;
   height: 100%;
@@ -239,6 +240,15 @@
   overflow-y: auto;
   justify-content: flex-start;
   padding-top: var(--sizes-16);
+  --scrollbar-panel-padding-block: var(--sizes-16);
+}
+
+/* The card scrolls itself: an invisible border keeps the bar 8px from its edge. */
+@media (min-width: 769px) {
+  .loginWrapper:has(.offer) {
+    border-inline: var(--sizes-2) solid transparent;
+    background-origin: border-box;
+  }
 }
 
 .loginWrapper:has(.offer) .loginContent {
