@@ -7,6 +7,7 @@ import { GoogleLogin } from '../../components/features/auth';
 import { useForceTheme } from '../../hooks/useForceTheme';
 import { readOAuthNext } from '../../lib/oauthNext';
 import { LanguageSelect } from '../../components/features/account/LanguageSelect';
+import { NewAccountTerms } from './NewAccountTerms';
 import styles from './Login.module.css';
 
 export const Login: React.FC = () => {
@@ -54,6 +55,7 @@ export const Login: React.FC = () => {
           <h1 className={styles.title}>{t('emailLogin.title')}</h1>
 
           <div className={styles.formContainer}>
+            <NewAccountTerms />
             <GoogleLogin
               onSuccess={() => navigate(nextPath || '/')}
               onError={(error) => setError(error)}

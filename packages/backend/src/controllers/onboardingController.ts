@@ -1,3 +1,4 @@
+import { offerChanged, signupOffer, recordSignup, registrationOffer } from '../services/chatgptOffer';
 import { Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { v4 as uuidv4 } from 'uuid';
@@ -11,7 +12,7 @@ import {
 } from './earlyAccessController';
 import {
   syncOnboardingLeadWithUser,
-  toPublicUser,
+  sessionUser,
   getInternalTrialEndsAtIso,
   signupLocale,
 } from './authController';
@@ -888,18 +889,18 @@ const markUserWhatsappVerified = async (userId: string, phone: string): Promise<
   );
 };
 
-const createWhatsappUser = async (phone: string, locale: Locale, campaign: string | null) => {
+const createWhatsappUser = async (phone: string, locale: Locale, campaign: string | null, req: Request) => {
   const now = new Date().toISOString();
   const userId = uuidv4();
-  const trialEndsAt = getInternalTrialEndsAtIso();
+  const offer = await signupOffer(req.body?.offerVisit, getInternalTrialEndsAtIso(), req.body, req.headers['user-agent']);
   const email = placeholderEmailForPhone(phone);
 
   if (isPostgreSQL()) {
     await getPool().query(
       `INSERT INTO users (
          id, email, name, password, auth_provider, has_password, email_verified,
-         subscription_status, trial_ends_at, whatsapp_phone, whatsapp_verified, created_at, updated_at, overdue_recap_enabled, locale, signup_attribution_json
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, FALSE, $14, $15)`,
+         subscription_status, trial_ends_at, whatsapp_phone, whatsapp_verified, created_at, updated_at, overdue_recap_enabled, locale, signup_attribution_json, offer_v2_visit_id
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, FALSE, $14, $15, $16)`,
       [
         userId,
         email,
@@ -908,22 +909,23 @@ const createWhatsappUser = async (phone: string, locale: Locale, campaign: strin
         'whatsapp',
         false,
         true,
-        'trialing',
-        trialEndsAt,
+        offer.status,
+        offer.trialEndsAt,
         phone,
         true,
         now,
         now,
         locale,
         campaign,
+        offer.id,
       ]
     );
   } else {
     await getDatabase().run(
       `INSERT INTO users (
          id, email, name, password, auth_provider, has_password, email_verified,
-         subscription_status, trial_ends_at, whatsapp_phone, whatsapp_verified, created_at, updated_at, overdue_recap_enabled, locale, signup_attribution_json
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, ?, ?)`,
+         subscription_status, trial_ends_at, whatsapp_phone, whatsapp_verified, created_at, updated_at, overdue_recap_enabled, locale, signup_attribution_json, offer_v2_visit_id
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, ?, ?, ?)`,
       [
         userId,
         email,
@@ -932,18 +934,20 @@ const createWhatsappUser = async (phone: string, locale: Locale, campaign: strin
         'whatsapp',
         0,
         1,
-        'trialing',
-        trialEndsAt,
+        offer.status,
+        offer.trialEndsAt,
         phone,
         1,
         now,
         now,
         locale,
         campaign,
+        offer.id,
       ]
     );
   }
 
+  await recordSignup(offer, now);
   return getUserById(userId);
 };
 
@@ -1042,7 +1046,7 @@ export const verifyOnboardingWhatsapp = async (req: Request, res: Response): Pro
       await markUserWhatsappVerified(existingByPhone.id, phone);
       user = await getUserById(existingByPhone.id);
     } else {
-      user = await createWhatsappUser(phone, signupLocale(req), signupAttributionJson(req.body));
+      user = await createWhatsappUser(phone, signupLocale(req), signupAttributionJson(req.body), req);
       isNewUser = true;
     }
 
@@ -1057,9 +1061,10 @@ export const verifyOnboardingWhatsapp = async (req: Request, res: Response): Pro
         user_id: user.id,
         auth_provider: 'whatsapp',
         whatsapp_phone: phone,
-        subscription_status: 'trialing',
+        subscription_status: user.subscription_status,
       });
       captureServer(user.id, 'user_registered', {
+        ...await registrationOffer(user),
         method: 'whatsapp',
         source: 'backend',
         ...campaignProperties(req.body),
@@ -1108,20 +1113,17 @@ export const verifyOnboardingWhatsapp = async (req: Request, res: Response): Pro
       recordOnboardingStep(user, 'whatsapp', 'completed', campaignProperties(campaign));
     }
 
-    const token = generateToken({
-      id: user.id,
-      email: user.email,
-      name: user.name,
-    });
+    const token = generateToken(user);
 
     res.json({
       success: true,
       token,
-      user: toPublicUser(user),
+      user: await sessionUser(user),
       isNewUser,
       phone,
     });
   } catch (error: unknown) {
+    if (offerChanged(error)) return sendError(res, req, 409, 'OFFER_CHANGED', 'errors.subscription.offerChanged');
     const errorMessage = String((error as { message?: string })?.message || '');
     const isUniqueViolation =
       (error as { code?: string })?.code === '23505' || errorMessage.includes('UNIQUE constraint failed');

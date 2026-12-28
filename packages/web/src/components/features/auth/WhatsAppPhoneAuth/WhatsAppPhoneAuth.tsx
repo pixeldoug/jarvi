@@ -94,7 +94,7 @@ async function parseApiPayload(response: Response): Promise<Record<string, unkno
 }
 
 export function WhatsAppPhoneAuth({ source, onSuccess, children }: WhatsAppPhoneAuthProps) {
-  const { token, acceptSession } = useAuth();
+  const { token, acceptSession, checkedVisit, endVisit } = useAuth();
   const { t } = useTranslation(['auth', 'common']);
   const locale = useLocale();
   const countryMenuRef = useRef<HTMLDivElement | null>(null);
@@ -206,13 +206,15 @@ export function WhatsAppPhoneAuth({ source, onSuccess, children }: WhatsAppPhone
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (token) headers.Authorization = `Bearer ${token}`;
       const ads = readOpenAiAdsContext();
+      const offerVisit = token ? undefined : checkedVisit();
       const res = await fetch(`${API_URL}/api/onboarding/whatsapp/verify`, {
         method: 'POST',
         headers,
         // The server records registration and the WhatsApp step once.
-        body: JSON.stringify({ phone: e164Phone, code, context: source, locale: getCurrentLocale(), ...ads }),
+        body: JSON.stringify({ phone: e164Phone, code, context: source, locale: getCurrentLocale(), offerVisit, ...ads }),
       });
       const data = await parseApiPayload(res);
+      if (data.isNewUser || data.code === 'OFFER_CHANGED') endVisit(offerVisit);
       if (!res.ok) throw new Error(String(data.error || t('whatsapp.errors.verifyFailed')));
       const nextToken = typeof data.token === 'string' ? data.token : '';
       const nextUser = data.user as WhatsAppAuthUser | undefined;

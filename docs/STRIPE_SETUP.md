@@ -9,7 +9,7 @@ O Jarvi usa Stripe para:
 - Espelhar o fim do trial interno (quando o usuário adiciona cartão)
 - Enviar notificações de fim de trial (3 dias antes)
 - Gerenciar status da assinatura
-- (Opcional) Usar Payment Links/Checkout para upgrade fora do app
+- Assinar e trocar de cartão numa página do Stripe que só aceita crédito
 
 ## Configuração no Stripe Dashboard
 
@@ -37,7 +37,7 @@ O Jarvi usa Stripe para:
 3. Configure:
    - **URL**: `https://seu-backend.com/webhooks/stripe`
    - **Events**:
-     - `checkout.session.completed` (necessário para Payment Links/Checkout)
+     - `checkout.session.completed` (assinatura e troca de cartão)
      - `customer.subscription.trial_will_end`
      - `customer.subscription.updated`
      - `customer.subscription.deleted`
@@ -61,6 +61,10 @@ STRIPE_PRICE_ID_LIFETIME=price_...                  # vitalício (opcional)
 STRIPE_PRICE_ID_USD=price_atual                     # mensal
 STRIPE_PRICE_ID_ANNUAL_USD=price_atual              # anual
 STRIPE_PRICE_ID_LIFETIME_USD=price_...              # vitalício
+
+# Portais próprios da Jarvi (opcionais; sem elas, abre o portal padrão da conta)
+STRIPE_PORTAL_CONFIGURATION_ID=bpc_...              # "Gerenciar Plano"
+STRIPE_PORTAL_PLAN_CONFIGURATION_ID=bpc_...         # "Trocar de plano"
 ```
 
 Cada variável aceita **vários ids separados por vírgula**: o primeiro é o preço vendido hoje; os seguintes são preços antigos cujos assinantes continuam sendo reconhecidos (`detectPlanType`). Preços atuais (desde novembro de 2026, produto Jarvi):
@@ -93,34 +97,88 @@ Moeda é decisão de mercado ([0005-i18n](decisions/0005-i18n.md)): quem tem `us
 - A troca para USD só liga quando `STRIPE_PRICE_ID_USD` existe. Sem ela, quem usa en-US continua pagando em reais. Se só o mensal em USD existir, o anual cai no preço em BRL; o app web não mostra moedas misturadas e cai nos valores fixos em reais, então crie os dois.
 - A moeda vem do idioma **guardado** do usuário (`users.locale`), não do header da requisição. O idioma da página do Stripe (Checkout e Portal) segue o idioma da tela (`pt-BR` ou `en`).
 - `detectPlanType` reconhece os ids nas duas moedas, então `/api/subscriptions/status` devolve o `planType` certo para assinaturas em dólar.
-- Os Payment Links escolhem a moeda pelo **país** de quem paga (preços com currency options). Para forçar a moeda da conta, o app pode usar `POST /api/subscriptions/checkout`, que cria a sessão do Checkout com `currency` explícita.
+- `POST /api/subscriptions/checkout` cria a sessão do Checkout com a moeda da conta explícita.
 - O preço mostrado na tela vem de `GET /api/subscriptions/prices` (valor e moeda reais do Stripe, cache de 10 minutos no servidor), nunca escrito no código.
 
 ### Frontend (`packages/web/.env`)
 
 ```env
 VITE_STRIPE_PUBLISHABLE_KEY=pk_test_sua_chave_aqui
-# Botões "Assinar" (tela Pagamentos e aviso de upgrade): o Payment Link abre em nova aba
-VITE_STRIPE_PAYMENT_LINK_URL=https://buy.stripe.com/4gMeVd0HIezdffQ3xMcEw0m          # mensal (real e dólar)
-VITE_STRIPE_PAYMENT_LINK_YEARLY_URL=https://buy.stripe.com/4gMfZheyybn14Bcd8mcEw0n   # anual (real e dólar)
-
-# Só se os preços em dólar forem separados (opcionais; sem elas, os links acima servem às duas moedas)
-VITE_STRIPE_PAYMENT_LINK_URL_USD=https://buy.stripe.com/...
-VITE_STRIPE_PAYMENT_LINK_YEARLY_URL_USD=https://buy.stripe.com/...
 ```
 
-O preço mostrado vem de `GET /api/subscriptions/prices`, na moeda da conta (dólar quando `STRIPE_PRICE_ID_USD` existe e a conta é en-US). Para ver um link na moeda de outro país: `?prefilled_email=teste%2Blocation_US%40example.com`.
+Os botões "Assinar" abrem o Checkout criado pela API. As variáveis `VITE_STRIPE_PAYMENT_LINK_*` e `VITE_STRIPE_BILLING_PORTAL_URL` não são mais lidas e podem ser apagadas na Vercel.
+
+O preço mostrado vem de `GET /api/subscriptions/prices`, na moeda da conta (dólar quando `STRIPE_PRICE_ID_USD` existe e a conta é en-US).
+
+### Portais da Jarvi
+
+O portal padrão da conta não é da Jarvi. A Jarvi usa duas configurações próprias, porque o Stripe só permite trocar de plano num portal que também troca o cartão, e ali o débito passa ([regra](chatgpt-ads-pro.md#só-cartão-de-crédito)). O portal padrão não muda.
+
+| Botão em Pagamentos | Página | Variável |
+| --- | --- | --- |
+| Gerenciar Plano | Portal com cancelamento, faturas e dados de cobrança | `STRIPE_PORTAL_CONFIGURATION_ID` |
+| Trocar de plano | Portal aberto direto na página do plano (`flow_data`), sem campo de cartão | `STRIPE_PORTAL_PLAN_CONFIGURATION_ID` |
+| Trocar cartão | Checkout de `mode: setup`, que recusa débito | nenhuma |
+
+Sem a segunda variável, "Trocar de plano" abre o mesmo portal de "Gerenciar Plano".
+
+**Portal de "Gerenciar Plano".** É o conteúdo abaixo com `"name": "Jarvi (sem cartão)"`, `"payment_method_update": { "enabled": false }` e `"subscription_update": { "enabled": false }`.
+
+**Portal de "Trocar de plano".** Conteúdo (`POST /v1/billing_portal/configurations`):
+
+```json
+{
+  "name": "Jarvi",
+  "business_profile": {
+    "headline": "Jarvi",
+    "privacy_policy_url": "https://jarvi.life/politica-de-privacidade",
+    "terms_of_service_url": "https://jarvi.life/termos-de-uso"
+  },
+  "default_return_url": "https://app.jarvi.life/",
+  "login_page": { "enabled": false },
+  "features": {
+    "customer_update": { "enabled": true, "allowed_updates": ["name", "email", "address", "phone"] },
+    "invoice_history": { "enabled": true },
+    "payment_method_update": { "enabled": true, "payment_method_configuration": "pmc_..." },
+    "subscription_cancel": {
+      "enabled": true,
+      "mode": "at_period_end",
+      "proration_behavior": "none",
+      "cancellation_reason": { "enabled": true, "options": ["too_expensive", "switched_service", "unused", "other"] }
+    },
+    "subscription_update": {
+      "enabled": true,
+      "default_allowed_updates": ["price"],
+      "products": [{
+        "product": "prod_...",
+        "prices": ["price_1UhGZkGES2JJaug6MASJKzkM", "price_1UhGZpGES2JJaug6rBabzCzO"]
+      }],
+      "proration_behavior": "always_invoice",
+      "schedule_at_period_end": { "conditions": [{ "type": "shortening_interval" }] },
+      "trial_update_behavior": "continue_trial"
+    }
+  }
+}
+```
+
+- **Do mensal para o anual:** vale na hora, mas a data de renovação não muda. A pessoa paga só os dias que faltam até completar um ano do início do mês em curso, menos o que não usou desse mês. Exemplo testado: assinatura cobrada em 31/12/2026 e troca em 10/01/2027 geram R$ 266,97 (290,61 − 23,64) e a renovação seguinte, de R$ 298,80, é em 31/12/2027.
+- **Do anual para o mensal:** vale no fim do ano já pago, sem crédito nem devolução. Cancelar a assinatura ou excluir a conta também desfaz a mudança agendada.
+- **Durante o teste grátis:** a troca mantém os 7 dias. O app não abre o portal nesse período, só oferece o cancelamento.
+- **Igual ao portal atual:** dados de cobrança, faturas e cancelamento no fim do período.
+- **Diferente do portal atual:** não aceita cupom, não oferece pausa e não tem página de login própria.
+- **Assinantes de preços antigos:** podem mudar para os preços atuais, mas não voltar.
+
+As trocas foram testadas no ambiente de teste em 24/12/2026 ([resultados](chatgpt-ads-pro.md#testado-no-ambiente-de-teste-em-24122026)). Para ligar: definir as duas variáveis no Railway e abrir os três botões com uma conta paga. Para desfazer, apagar as variáveis.
 
 ### Ao mudar um preço
 
-O preço **mostrado** e o preço **cobrado** vêm de lugares diferentes: o app mostra o primeiro id de `STRIPE_PRICE_ID` / `STRIPE_PRICE_ID_ANNUAL` (servidor), e o botão "Assinar" abre o Payment Link de `VITE_STRIPE_PAYMENT_LINK_*` (app web). Um Payment Link vende sempre o mesmo preço. Se só um dos dois lados muda, o app mostra um valor e o Stripe cobra outro, sem erro nenhum (aconteceu em dezembro de 2026). Então, na ordem:
+O preço **mostrado** e o preço **cobrado** vêm do mesmo lugar: o primeiro id de `STRIPE_PRICE_ID` / `STRIPE_PRICE_ID_ANNUAL` (servidor). A lista de troca do portal e os valores de reserva são digitados à parte. Então, na ordem:
 
-1. Stripe: criar o preço novo (com real e dólar) e um Payment Link novo para cada plano.
+1. Stripe: criar o preço novo (com real e dólar).
 2. Railway: pôr o id novo **primeiro** em `STRIPE_PRICE_ID`, `STRIPE_PRICE_ID_ANNUAL` e nas variáveis `_USD`, mantendo os antigos depois da vírgula.
-3. Vercel (app web): trocar `VITE_STRIPE_PAYMENT_LINK_URL` e `VITE_STRIPE_PAYMENT_LINK_YEARLY_URL` (e as variantes `_USD`, se existirem) e **fazer Redeploy** (variáveis `VITE_` entram no build).
-4. Código: `FALLBACK_PRICES` em `packages/web/src/components/features/subscription/usePlanOptions.ts` e `PRICES` em `packages/marketing/app/[locale]/(site)/precos/pricingData.ts` (`annualPerMonth`, `annualDiscount` e `dailyUnder` são digitados à mão: refazer a conta).
-5. Stripe: desativar os Payment Links antigos e conferir a descrição do produto (ela aparece no checkout de todos os planos).
-6. Conferir com uma conta Grátis: o valor em Configurações → Pagamentos e o valor na página do Stripe ao clicar em "Assinar".
+3. Código: `FALLBACK_PRICES` em `packages/web/src/components/features/subscription/usePlanOptions.ts` e `PRICES` em `packages/marketing/app/[locale]/(site)/precos/pricingData.ts` (`annualPerMonth`, `annualDiscount` e `dailyUnder` são digitados à mão: refazer a conta).
+4. Stripe: trocar os preços no portal de "Trocar de plano" e conferir a descrição do produto (ela aparece no checkout de todos os planos).
+5. Conferir com uma conta Grátis: o valor em Configurações → Pagamentos e o valor na página do Stripe ao clicar em "Assinar".
 
 Se o servidor não conseguir informar o mensal e o anual, o app mostra `FALLBACK_PRICES` e registra `[plans] Showing fallback prices` no console do navegador. Nos logs do Railway, o servidor registra `[stripe] … the plan is left out of /api/subscriptions/prices` quando falta o id ou o preço está arquivado, e `[stripe] Failed to load price` quando o Stripe não responde.
 
@@ -216,14 +274,14 @@ stripe trigger customer.subscription.deleted
 7. Se sucesso: status = `active`
 8. Se falha: status = `past_due`, usuário notificado
 
-### Fluxo alternativo: Payment Link / Checkout
+### Checkout
 
-Quando o app abre um Payment Link do Stripe (por exemplo, no dialog de “Gerenciar Plano”):
+Ao clicar em "Assinar":
 
-1. Usuário clica em “Fazer Upgrade” e é redirecionado para o Stripe (nova aba)
+1. A API cria a sessão e o app vai para o Stripe na mesma aba
 2. Stripe cria um `checkout.session` (e, para assinaturas, um `customer` e `subscription`)
 3. O backend recebe o webhook `checkout.session.completed`
-4. O backend procura o usuário pelo email do checkout e grava `stripe_customer_id` e `stripe_subscription_id`
+4. O backend acha o usuário pela referência assinada (`client_reference_id`) e grava `stripe_customer_id` e `stripe_subscription_id`
 5. A partir daí, os outros webhooks (`invoice.*` e `customer.subscription.*`) mantêm `subscription_status` sincronizado
 ```
 
@@ -305,11 +363,15 @@ Content-Type: application/json
 { "plan": "monthly", "successUrl": "https://app.jarvi.life/?checkout=success", "cancelUrl": "https://app.jarvi.life/?checkout=cancel" }
 ```
 
-Resposta: `{ "url": "https://checkout.stripe.com/...", "currency": "USD" }`. `successUrl` e `cancelUrl` só são aceitas quando apontam para `APP_URL`; senão o servidor usa `APP_URL/?checkout=success|cancel`. A sessão leva o mesmo `client_reference_id` assinado dos Payment Links, então o webhook `checkout.session.completed` liga a assinatura ao usuário do mesmo jeito.
+Resposta: `{ "url": "https://checkout.stripe.com/...", "currency": "USD" }`. `successUrl` e `cancelUrl` só são aceitas quando apontam para `APP_URL`; senão o servidor usa `APP_URL/?checkout=success|cancel`. A sessão leva um `client_reference_id` assinado, que o webhook `checkout.session.completed` usa para ligar a assinatura ao usuário. Quem já tem assinatura em vigor ou com cobrança atrasada não consegue abrir outra.
+
+### Trocar cartão
+
+`POST /api/subscriptions/card` devolve `{ "url" }` de uma página do Stripe que só aceita crédito. O webhook `checkout.session.completed` passa o cartão novo para a assinatura e, se houver cobrança atrasada, paga a fatura em aberto com ele.
 
 ### Portal de cobrança
 
-`POST /api/subscriptions/portal` abre o Portal no idioma da tela (`X-Jarvi-Locale`, `pt-BR` ou `en`).
+`POST /api/subscriptions/portal` abre o Portal no idioma da tela (`X-Jarvi-Locale`, `pt-BR` ou `en`). Com `{ "page": "plan" }`, abre só a troca entre mensal e anual.
 
 ## Troubleshooting
 

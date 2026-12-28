@@ -9,10 +9,7 @@
  * returns no usable prices, the cards fall back to today's BRL values
  * (R$ 34,90/mês, R$ 298,80/ano) so the paywall never shows empty.
  *
- * The Payment Links: `VITE_STRIPE_PAYMENT_LINK_URL` /
- * `VITE_STRIPE_PAYMENT_LINK_YEARLY_URL`. Their prices carry BRL and USD
- * (Stripe currency options), so the same links serve both; `_USD` variants
- * override them when the dollar prices are separate.
+ * Subscribing goes through `useStripePage`, never a static Payment Link.
  */
 
 import { useMemo } from 'react';
@@ -47,23 +44,6 @@ interface ResolvedPrices {
 /** Today's BRL prices, shown when Stripe prices are unavailable. */
 const FALLBACK_PRICES: ResolvedPrices = { currency: 'BRL', monthly: 3490, annual: 29880 };
 
-const PAYMENT_LINKS: Record<string, Record<UpsellPlanId, string>> = {
-  BRL: {
-    monthly: import.meta.env.VITE_STRIPE_PAYMENT_LINK_URL || '',
-    annual: import.meta.env.VITE_STRIPE_PAYMENT_LINK_YEARLY_URL || '',
-  },
-  USD: {
-    monthly: import.meta.env.VITE_STRIPE_PAYMENT_LINK_URL_USD || import.meta.env.VITE_STRIPE_PAYMENT_LINK_URL || '',
-    annual:
-      import.meta.env.VITE_STRIPE_PAYMENT_LINK_YEARLY_URL_USD || import.meta.env.VITE_STRIPE_PAYMENT_LINK_YEARLY_URL || '',
-  },
-};
-
-function hasPaymentLinks(currency: string): boolean {
-  const links = PAYMENT_LINKS[currency];
-  return Boolean(links?.monthly && links?.annual);
-}
-
 const reportedFallbacks = new Set<string>();
 
 /**
@@ -94,10 +74,6 @@ function resolvePrices(data: PricesResponse | undefined): ResolvedPrices {
   if (annual.currency.toUpperCase() !== currency || monthly.amount <= 0 || annual.amount <= 0) {
     return fallbackAfterAnswer('monthly and annual prices do not match', data);
   }
-  // BRL links are the historical default; any other currency needs its own.
-  if (currency !== 'BRL' && !hasPaymentLinks(currency)) {
-    return fallbackAfterAnswer(`no Payment Links for ${currency}`, data);
-  }
   return { currency, monthly: monthly.amount, annual: annual.amount };
 }
 
@@ -108,8 +84,6 @@ export interface PlanOption {
   price: string;
   suffix: string | null;
   description: string;
-  /** Stripe Payment Link for this plan in the displayed currency ('' when not configured). */
-  paymentUrl: string;
 }
 
 /**
@@ -132,7 +106,6 @@ export function usePlanOptions(enabled = true): PlanOption[] {
 
   return useMemo(() => {
     const prices = resolvePrices(data);
-    const links = PAYMENT_LINKS[prices.currency] ?? PAYMENT_LINKS.BRL;
     const annualPerMonth = Math.round(prices.annual / 12);
     const savings = Math.round((1 - prices.annual / (prices.monthly * 12)) * 100);
 
@@ -145,7 +118,6 @@ export function usePlanOptions(enabled = true): PlanOption[] {
         price: formatCurrency(annualPerMonth, prices.currency),
         suffix: t('plans.perMonth'),
         description: t('plans.annualEquivalent', { price: formatCurrency(prices.annual, prices.currency) }),
-        paymentUrl: links.annual,
       },
       {
         id: 'monthly',
@@ -154,7 +126,6 @@ export function usePlanOptions(enabled = true): PlanOption[] {
         price: formatCurrency(prices.monthly, prices.currency),
         suffix: t('plans.perMonth'),
         description: t('plans.monthlyDescription'),
-        paymentUrl: links.monthly,
       },
     ];
   }, [data, t, formatCurrency]);

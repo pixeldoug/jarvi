@@ -1,3 +1,4 @@
+import { accountOffer, offerChanged, signupOffer, recordSignup, registrationOffer } from '../services/chatgptOffer';
 import { Request, Response } from 'express';
 import { OAuth2Client } from 'google-auth-library';
 import crypto from 'crypto';
@@ -205,6 +206,16 @@ const releaseUnverifiedEmailClaim = async (email: string, provider: SignInProvid
   );
 };
 
+// The billing gate is for B/C only. The control keeps its normal startup even
+// when the subscription endpoint is unavailable. The JWT still tags all arms.
+export async function sessionUser(user: Parameters<typeof toPublicUser>[0]) {
+  const profile = toPublicUser(user);
+  if (!user.offer_v2_visit_id) return profile;
+  const offer = await accountOffer(user.id);
+  if (!offer) throw new Error('Missing account offer');
+  return offer.variant === 'A' ? profile : { ...profile, hasOffer: true };
+}
+
 export const toPublicUser = (user: {
   id: string;
   email: string;
@@ -218,6 +229,7 @@ export const toPublicUser = (user: {
   whatsapp_phone?: string | null;
   email_verified?: boolean | number | null;
   subscription_status?: string | null;
+  offer_v2_visit_id?: string | null;
   overdue_recap_enabled?: boolean | number | null;
   locale?: string | null;
 }) => {
@@ -405,9 +417,10 @@ const completeProviderSignIn = async (req: Request, res: Response, profile: Prov
     // New account, verified by the provider.
     isNewUser = true;
     const userId = uuidv4();
+    const offer = await signupOffer(req.body?.offerVisit, getInternalTrialEndsAtIso(), req.body, req.headers['user-agent']);
     await dbRun(
-      `INSERT INTO users (id, email, name, password, avatar, auth_provider, has_password, email_verified, subscription_status, trial_ends_at, meta_fbc, meta_fbp, created_at, updated_at, overdue_recap_enabled, locale, apple_user_id, signup_attribution_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, ?, ?, ?)`,
+      `INSERT INTO users (id, email, name, password, avatar, auth_provider, has_password, email_verified, subscription_status, trial_ends_at, meta_fbc, meta_fbp, created_at, updated_at, overdue_recap_enabled, locale, apple_user_id, signup_attribution_json, offer_v2_visit_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, ?, ?, ?, ?)`,
       [
         userId,
         email,
@@ -417,8 +430,8 @@ const completeProviderSignIn = async (req: Request, res: Response, profile: Prov
         provider,
         false,
         true,
-        'trialing',
-        getInternalTrialEndsAtIso(),
+        offer.status,
+        offer.trialEndsAt,
         body.fbc || null,
         body.fbp || null,
         now,
@@ -426,8 +439,10 @@ const completeProviderSignIn = async (req: Request, res: Response, profile: Prov
         signupLocale(req),
         appleUserId ?? null,
         signupAttributionJson(req.body),
+        offer.id,
       ]
     );
+    await recordSignup(offer, now);
     user = await dbGet('SELECT * FROM users WHERE id = ?', [userId]);
   } else {
     // Existing account: keep the name and avatar the person chose. Only fill
@@ -496,6 +511,7 @@ const completeProviderSignIn = async (req: Request, res: Response, profile: Prov
   });
   if (isNewUser) {
     captureServer(user.id, 'user_registered', {
+      ...await registrationOffer(user),
       method: provider,
       source: 'backend',
       ...campaignProperties(req.body),
@@ -510,16 +526,12 @@ const completeProviderSignIn = async (req: Request, res: Response, profile: Prov
     fireOpenAiCompleteRegistration(req, user);
   }
 
-  const token = generateToken({
-    id: user.id,
-    email: user.email,
-    name: user.name,
-  });
+  const token = generateToken(user);
 
   res.json({
     token,
     isNewUser,
-    user: toPublicUser(user),
+    user: await sessionUser(user),
   });
 
   // Fire-and-forget: the user just entered the platform, so this is a good
@@ -559,6 +571,7 @@ export const appleAuth = async (req: Request, res: Response): Promise<void> => {
 
     await completeProviderSignIn(req, res, { provider: 'apple', email, name, appleUserId: identity.sub });
   } catch (error) {
+    if (offerChanged(error)) return sendError(res, req, 409, 'OFFER_CHANGED', 'errors.subscription.offerChanged');
     console.error('Apple auth error:', {
       message: error instanceof Error ? error.message : 'Unknown error',
       timestamp: new Date().toISOString(),
@@ -625,6 +638,7 @@ export const googleAuth = async (
 
     await completeProviderSignIn(req, res, { provider: 'google', email, name, picture });
   } catch (error) {
+    if (offerChanged(error)) return sendError(res, req, 409, 'OFFER_CHANGED', 'errors.subscription.offerChanged');
     // Log error without exposing sensitive details
     console.error('Google auth error:', {
       message: error instanceof Error ? error.message : 'Unknown error',
@@ -685,7 +699,7 @@ export const register = async (
     }
 
     const now = new Date().toISOString();
-    const trialEndsAt = getInternalTrialEndsAtIso();
+    const offer = await signupOffer(req.body.offerVisit, getInternalTrialEndsAtIso(), req.body, req.headers['user-agent']);
     const hashedPassword = await bcrypt.hash(password, 10);
     const userId = uuidv4();
     const verificationToken = generateSecureToken();
@@ -706,9 +720,9 @@ export const register = async (
 
         // Create new user with email_verified = false
         await client.query(
-          `INSERT INTO users (id, email, name, password, auth_provider, has_password, email_verified, email_verification_token, email_verification_expires, subscription_status, trial_ends_at, meta_fbc, meta_fbp, meta_event_id, created_at, updated_at, overdue_recap_enabled, locale, signup_attribution_json)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, FALSE, $17, $18)`,
-          [userId, normalizedEmail, name, hashedPassword, 'email', true, false, verificationToken, tokenExpires, 'trialing', trialEndsAt, metaFbc, metaFbp, metaEventId, now, now, newUserLocale, signupAttributionJson(req.body)]
+          `INSERT INTO users (id, email, name, password, auth_provider, has_password, email_verified, email_verification_token, email_verification_expires, subscription_status, trial_ends_at, meta_fbc, meta_fbp, meta_event_id, created_at, updated_at, overdue_recap_enabled, locale, signup_attribution_json, offer_v2_visit_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, FALSE, $17, $18, $19)`,
+          [userId, normalizedEmail, name, hashedPassword, 'email', true, false, verificationToken, tokenExpires, offer.status, offer.trialEndsAt, metaFbc, metaFbp, metaEventId, now, now, newUserLocale, signupAttributionJson(req.body), offer.id]
         );
 
         const result = await client.query('SELECT * FROM users WHERE id = $1', [userId]);
@@ -729,14 +743,15 @@ export const register = async (
 
       // Create new user with email_verified = false
       await db.run(
-        `INSERT INTO users (id, email, name, password, auth_provider, has_password, email_verified, email_verification_token, email_verification_expires, subscription_status, trial_ends_at, meta_fbc, meta_fbp, meta_event_id, created_at, updated_at, overdue_recap_enabled, locale, signup_attribution_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, ?, ?)`,
-        [userId, normalizedEmail, name, hashedPassword, 'email', true, false, verificationToken, tokenExpires, 'trialing', trialEndsAt, metaFbc, metaFbp, metaEventId, now, now, newUserLocale, signupAttributionJson(req.body)]
+        `INSERT INTO users (id, email, name, password, auth_provider, has_password, email_verified, email_verification_token, email_verification_expires, subscription_status, trial_ends_at, meta_fbc, meta_fbp, meta_event_id, created_at, updated_at, overdue_recap_enabled, locale, signup_attribution_json, offer_v2_visit_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, ?, ?, ?)`,
+        [userId, normalizedEmail, name, hashedPassword, 'email', true, false, verificationToken, tokenExpires, offer.status, offer.trialEndsAt, metaFbc, metaFbp, metaEventId, now, now, newUserLocale, signupAttributionJson(req.body), offer.id]
       );
 
       newUser = await db.get('SELECT * FROM users WHERE id = ?', [userId]);
     }
 
+    await recordSignup(offer, now);
     try {
       await syncOnboardingLeadWithUser(normalizedEmail, newUser.id);
     } catch (syncError) {
@@ -762,9 +777,10 @@ export const register = async (
       email: normalizedEmail,
       ...(hasName ? { name } : {}),
       user_id: newUser.id,
-      subscription_status: 'trialing',
+      subscription_status: offer.status,
     });
     captureServer(newUser.id, 'user_registered', {
+      ...await registrationOffer(newUser),
       method: 'email',
       pending_verification: true,
       source: 'backend',
@@ -806,6 +822,7 @@ export const register = async (
       message: t(req.locale, 'common.messages.auth.accountCreated'),
     });
   } catch (error) {
+    if (offerChanged(error)) return sendError(res, req, 409, 'OFFER_CHANGED', 'errors.subscription.offerChanged');
     // Log error without exposing sensitive details
     console.error('Registration error:', {
       message: error instanceof Error ? error.message : 'Unknown error',
@@ -887,15 +904,11 @@ export const login = async (
     }
 
     // Generate JWT token
-    const token = generateToken({
-      id: user.id,
-      email: user.email,
-      name: user.name,
-    });
+    const token = generateToken(user);
 
     res.json({
       token,
-      user: toPublicUser(user),
+      user: await sessionUser(user),
     });
 
     // Fire-and-forget: the user just entered the platform, so this is a good
@@ -935,7 +948,7 @@ export const getProfile = async (
         const result = await client.query(
           `SELECT id, email, name, preferred_name, avatar, auth_provider, has_password,
                   created_at, onboarding_completed_at, whatsapp_verified, whatsapp_phone,
-                  email_verified, subscription_status, overdue_recap_enabled, locale
+                  email_verified, subscription_status, overdue_recap_enabled, locale, offer_v2_visit_id
            FROM users WHERE id = $1`,
           [userId]
         );
@@ -949,7 +962,7 @@ export const getProfile = async (
       user = await db.get(
         `SELECT id, email, name, preferred_name, avatar, auth_provider, has_password,
                 created_at, onboarding_completed_at, whatsapp_verified, whatsapp_phone,
-                email_verified, subscription_status, overdue_recap_enabled, locale
+                email_verified, subscription_status, overdue_recap_enabled, locale, offer_v2_visit_id
          FROM users WHERE id = ?`,
         [userId]
       );
@@ -960,7 +973,7 @@ export const getProfile = async (
       return;
     }
 
-    res.json(toPublicUser(user));
+    res.json(await sessionUser(user));
 
     // Fire-and-forget: this endpoint is called on every app mount/session
     // restore, so it's a good moment to lazily catch up on daily memory
@@ -1167,16 +1180,12 @@ export const verifyEmailOtp = async (
     fireOpenAiCompleteRegistration(req, user);
 
     // Auto-login após verificação bem-sucedida
-    const token = generateToken({
-      id: user.id,
-      email: user.email,
-      name: user.name,
-    });
+    const token = generateToken(user);
 
     res.json({
       success: true,
       token,
-      user: toPublicUser(user),
+      user: await sessionUser(user),
     });
   } catch (error) {
     console.error('Verify email OTP error:', {
@@ -1713,7 +1722,7 @@ export const disconnectGoogle = async (
       user = await db.get('SELECT * FROM users WHERE id = ?', [userId]);
     }
 
-    const publicUser = toPublicUser(user);
+    const publicUser = await sessionUser(user);
     res.json({
       success: true,
       message: publicUser.authProvider === 'whatsapp'
@@ -1909,7 +1918,7 @@ export const linkGoogleAccount = async (
       success: true,
       message: t(req.locale, 'common.messages.auth.googleLinked'),
       authProvider: 'google',
-      user: toPublicUser(user),
+      user: await sessionUser(user),
     });
   } catch (error) {
     console.error('Link Google error:', {
@@ -2053,7 +2062,7 @@ export const addEmailToWhatsappAccount = async (
       success: true,
       pendingVerification: true,
       message: t(req.locale, 'common.messages.auth.emailCodeSent'),
-      user: toPublicUser(user),
+      user: await sessionUser(user),
       ...(localOtpBypass ? { delivery: 'local', devCode } : {}),
     });
   } catch (error) {
@@ -2139,8 +2148,8 @@ export const verifyAddedEmail = async (
     const updated = await get('SELECT * FROM users WHERE id = ?', [userId]);
 
     // The session's token carries the email, so hand back a fresh one.
-    const token = generateToken({ id: updated.id, email: updated.email, name: updated.name });
-    res.json({ success: true, token, user: toPublicUser(updated) });
+    const token = generateToken(updated);
+    res.json({ success: true, token, user: await sessionUser(updated) });
   } catch (error) {
     console.error('Verify added email error:', {
       message: error instanceof Error ? error.message : 'Unknown error',
@@ -2252,7 +2261,7 @@ export const disconnectEmailLogin = async (
     res.json({
       success: true,
       message: t(req.locale, 'common.messages.auth.emailDisconnected'),
-      user: toPublicUser(user),
+      user: await sessionUser(user),
     });
   } catch (error) {
     console.error('Disconnect email login error:', {

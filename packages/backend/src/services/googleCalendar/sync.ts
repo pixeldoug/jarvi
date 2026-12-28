@@ -25,6 +25,7 @@
  * Triggers: Calendar push, a safety sweep (every 10 minutes), a debounced export right
  * after a task is written in the web app, and POST /api/google-calendar/sync.
  */
+import { offerBlocksSync } from '../chatgptOffer';
 import { randomUUID } from 'node:crypto';
 import cron from 'node-cron';
 import { getUserLocale, t } from '../../i18n';
@@ -627,6 +628,16 @@ async function runUserSync(userId: string, options: CalendarSyncOptions): Promis
   }
   if (connection.needsReconnect) return emptyResult('needs_reconnect');
   if (options.expectedGrant && (connection.importEvents || !connection.exportTasks)) return emptyResult('throttled');
+  if (await offerBlocksSync(userId)) {
+    // Don't leave a blocked account occupying the head of every import batch.
+    const now = Date.now();
+    await calendarDb.exec(
+      `UPDATE google_calendar_imports SET due_at = $1
+       WHERE user_id = $2 AND connected_at = $3 AND due_at <= $4 AND lease_until <= $5`,
+      [now + 60000, userId, connection.connectedAt, now, now],
+    );
+    return emptyResult('throttled');
+  }
   const delay = syncDelay(connection, options);
   if (delay) return delay;
 

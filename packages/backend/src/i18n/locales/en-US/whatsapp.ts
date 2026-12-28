@@ -8,6 +8,8 @@ const whatsapp = {
   emptyMessage: "Send me a message or a file and I'll help you out!",
   proRequired:
     'Creating tasks on WhatsApp is part of the Jarvi Pro plan. 💜\n\nYou can keep using Jarvi for free in the app, and subscribe to Pro whenever you like: {{url}}',
+  subscriptionRequired:
+    'To use Jarvi on WhatsApp, your account needs an active Pro trial or subscription. 💜\n\nCheck yours at: {{url}}',
   errors: {
     tooLarge:
       "⚠️ That's too much for me to handle in one go. Try sending a smaller file or image. 🙏",

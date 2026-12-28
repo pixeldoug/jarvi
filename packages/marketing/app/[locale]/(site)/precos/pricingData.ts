@@ -4,8 +4,12 @@
 // ids, prices and which plan includes what.
 
 import type { Locale } from '../../../../i18n/locale';
+import type { OfferPrices } from '../../../lib/chatgptOffer';
 
 export type Billing = 'annual' | 'monthly';
+
+/** The official offer leads with the monthly plan. The experiment keeps leading with the annual one. */
+export const defaultBilling = (offer?: OfferPrices): Billing => (offer?.official ? 'monthly' : 'annual');
 
 export type Currency = 'BRL' | 'USD';
 

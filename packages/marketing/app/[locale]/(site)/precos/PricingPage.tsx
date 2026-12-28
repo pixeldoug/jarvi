@@ -4,6 +4,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Sparkle } from '@phosphor-icons/react';
 import { useLocale, useTranslations } from 'next-intl';
 import styles from './PricingPage.module.css';
+import { ProOfferCard, ProOfferLead } from '../ProOfferCard';
+import type { PlanOffer } from '../../../lib/chatgptOffer';
 import { Button } from '../../../components/Button/Button';
 import { CtaFooter, SiteNav, pageClassName, useAttributedLinks } from '../SiteChrome';
 import chrome from '../HomeV2.module.css';
@@ -14,6 +16,7 @@ import {
   PRO_FEATURES,
   PRICES,
   currencyForLocale,
+  defaultBilling,
   formatMoney,
   type Billing,
   type ComparisonRowId,
@@ -31,6 +34,20 @@ function Check({ light = false }: { light?: boolean }) {
       height={20}
       className={styles.check}
     />
+  );
+}
+
+function ProFeatures({ singlePlan = false }: { singlePlan?: boolean }) {
+  const t = useTranslations('v2.pricing.features.pro');
+  return (
+    <ul className={styles.features}>
+      {PRO_FEATURES.filter((key) => !singlePlan || key !== 'everythingFree').map((feature) => (
+        <li key={feature}>
+          <Check light />
+          {t(feature)}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -85,19 +102,21 @@ function RowLabel({ label, tooltip }: { label: string; tooltip: string }) {
 }
 
 type PricingPageProps = {
+  offer?: PlanOffer;
   initialLoginHref?: string;
   initialSignupHref?: string;
 };
 
-export default function PricingPage({ initialLoginHref, initialSignupHref }: PricingPageProps) {
+export default function PricingPage({ offer, initialLoginHref, initialSignupHref }: PricingPageProps) {
   const { loginHref, signupHref, goAttributed } = useAttributedLinks(
     'pricing_v2',
     initialLoginHref,
     initialSignupHref,
   );
+  const offerPrices = offer?.variant === 'A' ? undefined : offer;
   const t = useTranslations('v2');
   const locale = useLocale();
-  const [billing, setBilling] = useState<Billing>('annual');
+  const [billing, setBilling] = useState<Billing>(defaultBilling(offerPrices));
   // Reais on the pt-BR page, dollars on the en-US one (same on the server);
   // the switch under the cards shows the other currency.
   const [currency, setCurrency] = useState<Currency>(() => currencyForLocale(locale));
@@ -120,7 +139,7 @@ export default function PricingPage({ initialLoginHref, initialSignupHref }: Pri
         showPricing={false}
       />
 
-      <header className={styles.hero}>
+      <header className={styles.hero} data-offer={offer?.variant}>
         <div className={styles.heroBg} aria-hidden="true">
           <div className={styles.heroClip}>
             <img src="/assets/v2/hero.jpg" alt="" fetchPriority="high" className={styles.heroImage} />
@@ -133,8 +152,10 @@ export default function PricingPage({ initialLoginHref, initialSignupHref }: Pri
             <Sparkle size={16} weight="fill" aria-hidden="true" />
             {t('pricing.tag')}
           </span>
-          <h1 className={styles.heroTitle}>{t('plans.title')}</h1>
-          <p className={styles.heroLead}>{t('pricing.lead')}</p>
+          <h1 className={styles.heroTitle}>{t(offerPrices ? 'plans.experimentTitle' : 'plans.title')}</h1>
+          <p className={styles.heroLead}>
+            {offerPrices ? <ProOfferLead offer={offerPrices} billing={billing} /> : t('pricing.lead')}
+          </p>
         </div>
 
         <section className={styles.plans} aria-label={t('pricing.plansAriaLabel')}>
@@ -143,94 +164,87 @@ export default function PricingPage({ initialLoginHref, initialSignupHref }: Pri
             role="radiogroup"
             aria-label={t('pricing.billingAriaLabel')}
           >
-            <button
-              type="button"
-              role="radio"
-              aria-checked={billing === 'annual'}
-              className={`${styles.billingOption} ${billing === 'annual' ? styles.billingActive : ''}`}
-              onClick={() => setBilling('annual')}
-            >
-              {t('pricing.annual')}
-              <span className={styles.billingSaving}>{prices.annualDiscount}</span>
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={billing === 'monthly'}
-              className={`${styles.billingOption} ${billing === 'monthly' ? styles.billingActive : ''}`}
-              onClick={() => setBilling('monthly')}
-            >
-              {t('pricing.monthly')}
-            </button>
+            {(offerPrices?.official ? ['monthly', 'annual'] as const : ['annual', 'monthly'] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                role="radio"
+                aria-checked={billing === option}
+                className={`${styles.billingOption} ${billing === option ? styles.billingActive : ''}`}
+                onClick={() => setBilling(option)}
+              >
+                {t(`pricing.${option}`)}
+                {option === 'annual' && !offerPrices && prices.annualDiscount && <span className={styles.billingSaving}>{prices.annualDiscount}</span>}
+              </button>
+            ))}
           </div>
 
-          <div className={styles.cards}>
-            <article className={styles.card}>
-              <h2 className={styles.planName}>{t('plans.free')}</h2>
-              <div className={styles.price}>
-                <span className={styles.priceValue}>{money(0)}</span>
-                <span className={styles.priceNote}>{t('pricing.forever')}</span>
-              </div>
-              <p className={styles.planDescription}>{t('pricing.freeDescription')}</p>
-              <Button
-                className={`${chrome.poppinsButton} ${styles.darkCta}`}
-                href={signupHref}
-                size="lg"
-                onClick={(e) => goAttributed(e, 'plan_free')}
-              >
-                {t('plans.startFree')}
-              </Button>
-              <hr className={styles.divider} />
-              <ul className={styles.features}>
-                {FREE_FEATURES.map((feature) => (
-                  <li key={feature}>
-                    <Check />
-                    {t(`pricing.features.free.${feature}`)}
-                  </li>
-                ))}
-              </ul>
-            </article>
+          {offerPrices ? (
+            <ProOfferCard offer={offerPrices} billing={billing} signupHref={signupHref} goAttributed={goAttributed}>
+              <ProFeatures singlePlan />
+            </ProOfferCard>
+          ) : (
+            <div className={styles.cards}>
+              <article className={styles.card}>
+                <h2 className={styles.planName}>{t('plans.free')}</h2>
+                <div className={styles.price}>
+                  <span className={styles.priceValue}>{money(0)}</span>
+                  <span className={styles.priceNote}>{t('pricing.forever')}</span>
+                </div>
+                <p className={styles.planDescription}>{t('pricing.freeDescription')}</p>
+                <Button
+                  className={`${chrome.poppinsButton} ${styles.darkCta}`}
+                  href={signupHref}
+                  size="lg"
+                  onClick={(e) => goAttributed(e, 'plan_free')}
+                >
+                  {t('plans.startFree')}
+                </Button>
+                <hr className={styles.divider} />
+                <ul className={styles.features}>
+                  {FREE_FEATURES.map((feature) => (
+                    <li key={feature}>
+                      <Check />
+                      {t(`pricing.features.free.${feature}`)}
+                    </li>
+                  ))}
+                </ul>
+              </article>
 
-            <article className={`${styles.card} ${styles.cardPro}`}>
-              <h2 className={styles.planName}>{t('plans.pro')}</h2>
-              <div className={styles.price}>
-                <span className={styles.priceRow}>
-                  <span className={styles.priceValue}>{pro.perMonth}</span>
-                  <span className={styles.pricePeriod}>{t('plans.perMonth')}</span>
-                </span>
-                <span className={styles.priceNote}>{pro.note}</span>
-              </div>
-              <p className={styles.planDescription}>{t('pricing.proDescription')}</p>
-              <Button
-                className={chrome.poppinsButton}
-                href={signupHref}
-                size="lg"
-                onClick={(e) => goAttributed(e, 'plan_pro')}
-              >
-                {t('plans.tryPro')}
-              </Button>
-              <hr className={styles.divider} />
-              <ul className={styles.features}>
-                {PRO_FEATURES.map((feature) => (
-                  <li key={feature}>
-                    <Check light />
-                    {t(`pricing.features.pro.${feature}`)}
-                  </li>
-                ))}
-              </ul>
-            </article>
-          </div>
-          <button
+              <article className={`${styles.card} ${styles.cardPro}`}>
+                <h2 className={styles.planName}>{t('plans.pro')}</h2>
+                <div className={styles.price}>
+                  <span className={styles.priceRow}>
+                    <span className={styles.priceValue}>{pro.perMonth}</span>
+                    <span className={styles.pricePeriod}>{t('plans.perMonth')}</span>
+                  </span>
+                  <span className={styles.priceNote}>{pro.note}</span>
+                </div>
+                <p className={styles.planDescription}>{t('pricing.proDescription')}</p>
+                <Button
+                  className={chrome.poppinsButton}
+                  href={signupHref}
+                  size="lg"
+                  onClick={(e) => goAttributed(e, 'plan_pro')}
+                >
+                  {t('plans.tryPro')}
+                </Button>
+                <hr className={styles.divider} />
+                <ProFeatures />
+              </article>
+            </div>
+          )}
+          {!offerPrices && <button
             type="button"
             className={styles.currencySwitch}
             onClick={() => setCurrency((current) => (current === 'BRL' ? 'USD' : 'BRL'))}
           >
             {currency === 'BRL' ? t('pricing.showUsd') : t('pricing.showBrl')}
-          </button>
+          </button>}
         </section>
       </header>
 
-      <div className={styles.content}>
+      {!offerPrices && <div className={styles.content}>
         <section className={styles.compare} aria-labelledby="compare-title">
           <div className={styles.compareHead}>
             <h2 id="compare-title" className={styles.sectionTitle}>
@@ -327,9 +341,9 @@ export default function PricingPage({ initialLoginHref, initialSignupHref }: Pri
             ))}
           </div>
         </section>
-      </div>
+      </div>}
 
-      <CtaFooter signupHref={signupHref} goAttributed={goAttributed} />
+      <CtaFooter variant={offerPrices?.variant} signupHref={signupHref} goAttributed={goAttributed} />
     </main>
   );
 }

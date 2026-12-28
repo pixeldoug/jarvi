@@ -1,4 +1,48 @@
 {
+  "recovery": {
+    "changed": "The offer changed in another tab. Review the terms and try again.",
+    "newAccounts": "For new accounts",
+    "gmail": "Disconnect Gmail",
+    "calendar": "Disconnect Google Calendar",
+    "gmailConfirm": "Jarvi will stop checking your Gmail. Disconnect?",
+    "calendarConfirm": "Unfinished imported events will be removed from your Jarvi list. Disconnect Google Calendar?",
+    "failed": "Could not disconnect. Please try again.",
+    "rejected": "The previous checkout was closed. Please try again.",
+    "credit": "The previous checkout was closed. Use a credit card to try Pro."
+  },
+  "noCard": {
+    "title": "Your Pro trial has ended",
+    "intro": "Try Pro for 7 days from signup, with no card and no automatic charge. Subscribe to keep using Jarvi after the trial.",
+    "terms": "Choose a billing period to return to Jarvi. You pay for that period when you confirm on Stripe. Your subscription renews automatically each month or year. Check Payments for cancellation options.",
+    "start": "Subscribe on Stripe",
+    "ends": "Your trial ends on {{date}} with no automatic charge. Subscribe afterward to keep using Jarvi.",
+    "waiting": "Waiting for Stripe to confirm payment. If you already paid, wait and refresh your status."
+  },
+  "card": {
+    "title": "Try Jarvi Pro for 7 days",
+    "intro": "This Pro-only offer requires a credit card for the 7-day trial. Cancel before the trial ends to avoid the first charge.",
+    "terms": "Your trial starts when you confirm your credit card on Stripe. There is no charge for 7 days. After that, your subscription renews automatically each month or year, depending on your choice. Cancel under Manage Plan before the trial ends to avoid the first charge. Canceling during the trial ends access immediately.",
+    "monthly": "{{amount}} per month",
+    "annual": "{{amount}} per year",
+    "annualPerMonth": "Works out to {{amount}} per month.",
+    "start": "Continue to Stripe",
+    "ends": "Your trial ends on {{date}}. Your subscription starts billing automatically after the trial unless you cancel.",
+    "cancel": "Cancel trial",
+    "confirm": "Access will end immediately and you won’t be billed for the subscription. If you come back later, there won’t be another free trial. Cancel your trial?",
+    "inactive": "Your subscription is inactive. Check Stripe for details.",
+    "waiting": "Waiting for Stripe confirmation. If you already confirmed your credit card, wait and refresh your status.",
+    "unavailable": "We couldn’t confirm your subscription details. Please try again."
+  },
+  "again": {
+    "title": "Subscribe to Pro again",
+    "terms": "You already used your free trial. When you confirm on Stripe, you pay today for the period you choose and can use Jarvi again. Your subscription renews automatically each month or year until you cancel under Manage Plan.",
+    "credit": "We only accept credit cards.",
+    "portal": "See charges on Stripe"
+  },
+  "back": {
+    "card": "Card received. It will be used for your next charges.",
+    "paid": "Subscription confirmed. Pro will be ready in a moment."
+  },
   "plans": {
     "names": {
       "monthly": "Monthly",
@@ -17,6 +61,9 @@
     "yourPlan": "Your Plan",
     "nextBilling": "Your next charge is on {{date}}.",
     "managePlan": "Manage Plan",
+    "switchPlan": "Switch plan",
+    "changeCard": "Change card",
+    "changeCardDue": "With the new card, the open charge is paid right away. We only accept credit cards.",
     "upgradeTitle": "Switch to the Pro plan",
     "status": {
       "free": "Free",

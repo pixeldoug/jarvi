@@ -10,6 +10,7 @@ import { LOCALE_NAMES, LOCALE_QUERY_PARAM, SUPPORTED_LOCALES, type Locale } from
 import { Link, getPathname, usePathname } from '../../../i18n/navigation';
 import { Button } from '../../components/Button/Button';
 import { APP_LOGIN_PATH, APP_SIGNUP_PATH, APP_URL, withAttribution } from '../../lib/appLinks';
+import { OFFER_COOKIE } from '../../lib/chatgptOffer';
 import { persistAttribution } from '../../lib/attribution';
 import { trackLead } from '../../lib/metaPixelBootstrap';
 
@@ -52,7 +53,11 @@ export function useAttributedLinks(
 
   const goAttributed: GoAttributed = (event, location) => {
     if (location !== 'login') {
-      posthog?.capture('cta_clicked', { location, page }, { send_instantly: true });
+      const cookie = document.cookie.split('; ').find((part) => part.startsWith(OFFER_COOKIE + '='));
+      const arm = cookie?.match(/^[^=]+=[0-9a-f-]{36}\.([ABC])\./)?.[1];
+      posthog?.capture('cta_clicked', {
+        location, page, ...(arm ? { chatgpt_pro_v2: arm } : {}),
+      }, { send_instantly: true });
       trackLead(location);
     }
     const url = withAttribution(event.currentTarget.href, locale);
@@ -206,7 +211,7 @@ export function SiteNav({
   );
 }
 
-export function CtaFooter({ signupHref, goAttributed }: LinksProps) {
+export function CtaFooter({ signupHref, goAttributed, variant }: LinksProps & { variant?: 'B' | 'C' }) {
   const t = useTranslations('v2');
   return (
     <section className={styles.cta} aria-labelledby="cta-title">
@@ -217,14 +222,14 @@ export function CtaFooter({ signupHref, goAttributed }: LinksProps) {
         <h2 id="cta-title" className={styles.ctaTitle}>
           {t('cta.title')}
         </h2>
-        <p className={styles.ctaLead}>{t('cta.lead')}</p>
+        <p className={styles.ctaLead}>{t(variant === 'B' ? 'plans.noCardIntro' : variant ? 'plans.cardIntro' : 'cta.lead')}</p>
         <Button
           className={styles.poppinsButton}
           href={signupHref}
           size="lg"
           onClick={(e) => goAttributed(e, 'cta_section')}
         >
-          {t('cta.button')}
+          {t(variant ? 'plans.tryPro' : 'cta.button')}
         </Button>
       </div>
       <footer className={styles.footer}>

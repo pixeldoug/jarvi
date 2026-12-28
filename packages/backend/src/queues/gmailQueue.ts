@@ -1,3 +1,4 @@
+import { offerBlocksSync } from '../services/chatgptOffer';
 import { Queue, Worker } from 'bullmq';
 import { v4 as uuidv4 } from 'uuid';
 import { fetchRecentEmails, markEmailsAsProcessed } from '../services/gmailService';
@@ -150,6 +151,7 @@ const emitPendingTaskCreated = (userId: string, pendingTaskId: string): void => 
 
 const scanUserEmails = async (userId: string): Promise<void> => {
   try {
+    if (await offerBlocksSync(userId)) return;
     const emails = await fetchRecentEmails(userId);
     if (emails.length === 0) return;
 

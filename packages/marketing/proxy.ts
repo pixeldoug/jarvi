@@ -1,3 +1,4 @@
+import { landingOffer, officialOffer, OFFER_COOKIE, OFFER_HEADER, OFFER_PATHS } from './app/lib/chatgptOffer';
 import createMiddleware from 'next-intl/middleware';
 import { NextResponse, type NextRequest } from 'next/server';
 
@@ -71,7 +72,7 @@ function detectRootLocale(request: NextRequest): Locale {
  * - Only `/` is detected (cookie, then Accept-Language) and may redirect to
  *   `/en`. Other pt-BR URLs always open in pt-BR.
  */
-export default function proxy(request: NextRequest) {
+export default async function proxy(request: NextRequest) {
   const { nextUrl } = request;
 
   const chosen = nextUrl.searchParams.get(LOCALE_QUERY_PARAM);
@@ -94,7 +95,34 @@ export default function proxy(request: NextRequest) {
     }
   }
 
-  return handleI18nRouting(request);
+  // Overwrite incoming headers before next-intl forwards them to the page.
+  request.headers.delete(OFFER_HEADER);
+  // The official offer replaces the experiment, including a visit drawn before.
+  const official = await officialOffer(request);
+  const running = !process.env.JARVI_OFFICIAL_OFFER?.trim() && process.env.JARVI_CHATGPT_OFFER_V2 === 'running';
+  const offer = running ? await landingOffer(request) : undefined;
+  if (official) request.headers.set(OFFER_HEADER, JSON.stringify(official));
+  if (offer) {
+    const { variant, monthly, annual, currency } = offer;
+    request.headers.set(OFFER_HEADER, JSON.stringify(variant === 'A' ? { variant } : { variant, monthly, annual, currency }));
+  }
+  const response = handleI18nRouting(request);
+  const shared = isJarviHost(requestHost(request));
+  const previous = request.cookies.get(OFFER_COOKIE)?.value;
+  const tagged = ['utm_source', 'utm_medium', 'utm_campaign', 'campaign_id'].some((key) => nextUrl.searchParams.has(key));
+  if (offer || (previous && (tagged || OFFER_PATHS.includes(nextUrl.pathname)))) {
+    response.headers.set('Cache-Control', 'private, no-store');
+    // Retain a prior visit on transient failures, but disable the app handoff.
+    // A later successful lookup can resume the original arm without rerolling.
+    const priorId = previous?.split('.')[0];
+    const suspended = priorId && /^[0-9a-f-]{36}$/.test(priorId) && running ? priorId + '.paused' : '';
+    const value = offer ? offer.id + '.' + offer.variant + '.' + encodeURIComponent(offer.campaign) : suspended;
+    if (value !== previous) response.cookies.set(OFFER_COOKIE, value, {
+      path: '/', sameSite: 'lax', secure: shared || nextUrl.protocol === 'https:',
+      maxAge: value ? 90 * 86400 : 0, ...(shared ? { domain: '.jarvi.life' } : {}),
+    });
+  }
+  return response;
 }
 
 export const config = {

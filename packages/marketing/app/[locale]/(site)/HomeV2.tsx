@@ -27,6 +27,8 @@ import { DeviceArt } from './DeviceArt';
 import { ThemeSlideArt } from './ThemeSlideArt';
 import { APP_URL } from '../../lib/appLinks';
 import { CtaFooter, SiteNav, pageClassName, useAttributedLinks } from './SiteChrome';
+import { ProOfferCard, ProOfferLead } from './ProOfferCard';
+import type { PlanOffer } from '../../lib/chatgptOffer';
 import { APP_STORE_URL } from '../../lib/storeLinks';
 import { PRICES, currencyForLocale, formatMoney } from './precos/pricingData';
 
@@ -97,11 +99,13 @@ const noteFeatures = [
 const br = () => <br />;
 
 type HomeV2Props = {
+  offer?: PlanOffer;
   initialLoginHref?: string;
   initialSignupHref?: string;
 };
 
 export default function HomeV2({
+  offer,
   initialLoginHref = `${APP_URL}/`,
   initialSignupHref = `${APP_URL}/criar-conta`,
 }: HomeV2Props) {
@@ -110,6 +114,7 @@ export default function HomeV2({
     initialLoginHref,
     initialSignupHref,
   );
+  const offerPrices = offer?.variant === 'A' ? undefined : offer;
   const t = useTranslations('v2');
   const locale = useLocale();
   // Reais on the pt-BR page, dollars on the en-US one (same on the server).
@@ -270,76 +275,83 @@ export default function HomeV2({
               </h2>
               <p className={styles.leadInk}>{t('home.mobile.lead')}</p>
             </div>
-            <a href={appStoreHref} className={`${styles.darkButton} ${styles.storeButton}`}>
+            {!offerPrices && <a href={appStoreHref} className={`${styles.darkButton} ${styles.storeButton}`}>
               <img src={`${A}/icon-apple.svg`} alt="" width={20} height={20} />
               {t('home.mobile.appStore')}
-            </a>
+            </a>}
           </div>
         </section>
 
         {/* Planos */}
-        <section id="planos" className={styles.plans} aria-labelledby="planos-title">
+        <section id="planos" className={styles.plans} aria-labelledby="planos-title" data-offer={offer?.variant}>
           <div className={styles.sectionHeader}>
             <span className={styles.tag}>{t('home.plans.tag')}</span>
             <div className={styles.titleGroup}>
               <h2 id="planos-title" className={styles.h2}>
-                {t('plans.title')}
+                {t(offerPrices ? 'plans.experimentTitle' : 'plans.title')}
               </h2>
               <p className={`${styles.lead} ${styles.plansLead}`}>
-                {t.rich('home.plans.lead', { br })}
+                {offerPrices
+                  ? <ProOfferLead offer={offerPrices} />
+                  : t.rich('home.plans.lead', { br: offer ? () => ' ' : br })}
               </p>
             </div>
           </div>
-          <div className={styles.planCards}>
-            <article className={styles.planCard}>
-              <div className={styles.planTop}>
-                <h3 className={styles.planName}>{t('plans.free')}</h3>
-                <p className={styles.planDescription}>{t('home.plans.freeDescription')}</p>
-              </div>
-              <div className={styles.planBottom}>
-                <span className={styles.planPrice}>
-                  <span className={styles.planValue}>{money(0)}</span>
-                  <span className={styles.planNote}>{t('pricing.forever')}</span>
-                </span>
-                <Button className={`${styles.poppinsButton} ${styles.planDarkCta}`} href={signupHref} size="lg" onClick={(e) => goAttributed(e, 'plan_free')}>
-                  {t('plans.startFree')}
-                </Button>
-              </div>
-            </article>
-            <article className={`${styles.planCard} ${styles.planCardPro}`}>
-              <div className={styles.planTop}>
-                <div className={styles.planNameRow}>
-                  <h3 className={styles.planName}>{t('plans.pro')}</h3>
-                  <span className={styles.planChip}>{t('plans.trialChip')}</span>
+          {offerPrices ? (
+            <ProOfferCard offer={offerPrices} signupHref={signupHref} goAttributed={goAttributed} />
+          ) : (
+            <div className={styles.planCards}>
+              <article className={styles.planCard}>
+                <div className={styles.planTop}>
+                  <h3 className={styles.planName}>{t('plans.free')}</h3>
+                  <p className={styles.planDescription}>{t('home.plans.freeDescription')}</p>
                 </div>
-                <p className={styles.planDescription}>
-                  {t('home.plans.proDescription', { amount: money(prices.dailyUnder) })}
-                </p>
-              </div>
-              <div className={styles.planBottom}>
-                {/* The per-month figure is the yearly plan's: say what is charged. */}
-                <span className={styles.planPrice}>
-                  <span className={styles.planValueRow}>
-                    <span className={styles.planValue}>{money(prices.annualPerMonth)}</span>
-                    <span className={styles.planPeriod}>{t('plans.perMonth')}</span>
+                <div className={styles.planBottom}>
+                  <span className={styles.planPrice}>
+                    <span className={styles.planValue}>{money(0)}</span>
+                    <span className={styles.planNote}>{t('pricing.forever')}</span>
                   </span>
-                  <span className={styles.planNote}>
-                    {t('pricing.billedYearly', { amount: money(prices.annual) })}
+                  <Button className={`${styles.poppinsButton} ${styles.planDarkCta}`} href={signupHref} size="lg" onClick={(e) => goAttributed(e, 'plan_free')}>
+                    {t('plans.startFree')}
+                  </Button>
+                </div>
+              </article>
+              <article className={`${styles.planCard} ${styles.planCardPro}`}>
+                <div className={styles.planTop}>
+                  <div className={styles.planNameRow}>
+                    <h3 className={styles.planName}>{t('plans.pro')}</h3>
+                    <span className={styles.planChip}>{t('plans.trialChip')}</span>
+                  </div>
+                  <p className={styles.planDescription}>
+                    {t('home.plans.proDescription', { amount: money(prices.dailyUnder) })}
+                  </p>
+                </div>
+                <div className={styles.planBottom}>
+                  {/* The per-month figure is the yearly plan's: say what is charged. */}
+                  <span className={styles.planPrice}>
+                    <span className={styles.planValueRow}>
+                      <span className={styles.planValue}>{money(prices.annualPerMonth)}</span>
+                      <span className={styles.planPeriod}>{t('plans.perMonth')}</span>
+                    </span>
+                    <span className={styles.planNote}>
+                      {t('pricing.billedYearly', { amount: money(prices.annual) })}
+                    </span>
                   </span>
-                </span>
-                <Button className={styles.poppinsButton} href={signupHref} size="lg" onClick={(e) => goAttributed(e, 'plan_pro')}>
-                  {t('plans.tryPro')}
-                </Button>
-              </div>
-            </article>
-          </div>
+                  <Button className={styles.poppinsButton} href={signupHref} size="lg" onClick={(e) => goAttributed(e, 'plan_pro')}>
+                    {t('plans.tryPro')}
+                  </Button>
+                </div>
+              </article>
+            </div>
+          )}
           <Link href="/precos" className={styles.plansMore}>
-            {t('home.plans.more')}
+            {t(offerPrices?.official ? 'plans.moreSingle' : 'home.plans.more')}
           </Link>
         </section>
       </div>
 
-      <CtaFooter signupHref={signupHref} goAttributed={goAttributed} />
+      {/* The experiment keeps this call equal in every arm. The only offer says what comes next: a card. */}
+      <CtaFooter variant={offerPrices?.official ? offerPrices.variant : undefined} signupHref={signupHref} goAttributed={goAttributed} />
     </main>
   );
 }

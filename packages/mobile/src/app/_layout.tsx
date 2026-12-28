@@ -18,10 +18,13 @@ import { AppState, StyleSheet } from 'react-native';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 
 import { AuthProvider, useAuth } from '@/auth/auth-provider';
+import { offerGate } from '@/features/subscription/offer';
+import { TrialExpiredScreen } from '@/features/subscription/trial-expired-screen';
+import { useSubscription } from '@/features/subscription/use-subscription';
 import { ThemeProvider, useTheme } from '@/theme/theme-provider';
 import { fontFamily } from '@/theme/tokens';
 import { Screen } from '@/ui/screen';
-import { ErrorState } from '@/ui/states';
+import { ErrorState, LoadingState } from '@/ui/states';
 import { ToastProvider } from '@/ui/toast';
 
 void SplashScreen.preventAutoHideAsync();
@@ -34,6 +37,14 @@ focusManager.setEventListener((handleFocus) => {
 
 function RootNavigator() {
   const { status, user, retry } = useAuth();
+  const enrolled = !!user?.hasOffer;
+  const { data, isPending, isError, refetch } = useSubscription(enrolled);
+  useEffect(() => {
+    if (!enrolled || data?.offerState !== 'current' || data.status !== 'trialing' || !data.trialEndsAt) return;
+    const remaining = Date.parse(data.trialEndsAt) - Date.now();
+    const timer = setTimeout(() => void refetch(), Math.max(1000, remaining + 250));
+    return () => clearTimeout(timer);
+  }, [enrolled, data, refetch]);
   const { scheme, colors } = useTheme();
   const { t } = useTranslation();
 
@@ -51,6 +62,12 @@ function RootNavigator() {
   }
 
   const signedIn = status === 'signedIn';
+  // Also guard onboarding, before realtime, queues and product screens mount.
+  if (signedIn && enrolled) {
+    if (isPending) return <LoadingState />;
+    const gate = isError ? 'unavailable' : offerGate(enrolled, data);
+    if (gate) return <TrialExpiredScreen gate={gate} />;
+  }
   const onboarded = !!user?.onboardingCompletedAt;
   const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
 

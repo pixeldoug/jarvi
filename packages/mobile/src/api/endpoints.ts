@@ -144,6 +144,9 @@ export const usersApi = {
 
 export const subscriptionApi = {
   status: () => api.get<SubscriptionInfo>('/api/subscriptions/status'),
+  disconnect: (service: 'gmail' | 'calendar') =>
+    api.delete<unknown>(service === 'gmail' ? '/api/gmail/disconnect' : '/api/google-calendar/disconnect'),
+  cancelTrial: () => api.post<unknown>('/api/subscriptions/cancel'),
   extendTrial: () => api.post<unknown>('/api/subscriptions/extend-trial'),
 };
 

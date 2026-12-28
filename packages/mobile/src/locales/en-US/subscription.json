@@ -1,4 +1,13 @@
 {
+  "recovery": {
+    "gmail": "Disconnect Gmail",
+    "calendar": "Disconnect Google Calendar",
+    "gmailConfirm": "Jarvi will stop checking your Gmail. Disconnect?",
+    "calendarConfirm": "Unfinished imported events will be removed from your Jarvi list. Disconnect Google Calendar?",
+    "failed": "Could not disconnect. Please try again.",
+    "rejected": "The previous checkout was closed. Please try again.",
+    "credit": "The previous checkout was closed. Use a credit card to try Pro."
+  },
   "plan": {
     "loading": "…",
     "monthly": "Monthly",
@@ -19,5 +28,29 @@
     "notActiveYet": "We couldn't find an active subscription on this account yet.",
     "extendError": "Couldn't extend your trial.",
     "checkError": "Couldn't check your subscription."
+  },
+  "offer": {
+    "refresh": "Refresh access",
+    "unavailable": {
+      "title": "Couldn’t check your plan",
+      "body": "Check your connection and try again."
+    },
+    "beforeTrial": {
+      "title": "Your trial hasn’t started",
+      "body": "This account needs a confirmed credit card to start the 7-day Pro trial. There’s no charge during the trial."
+    },
+    "afterTrial": {
+      "title": "Your Pro trial has ended",
+      "body": "Your 7 days without a card are over. You weren’t charged automatically. Access requires an active subscription."
+    },
+    "inactive": {
+      "title": "Inactive subscription",
+      "body": "This account requires an active subscription to use Jarvi."
+    },
+    "cardEnds": "Your trial ends on {{date}}. Billing starts automatically afterward. Cancel before then to avoid the first charge.",
+    "noCardEnds": "Your trial ends on {{date}} with no automatic charge. After that, access requires an active subscription.",
+    "cancel": "Cancel trial",
+    "confirm": "Access ends immediately and you won’t be charged for the subscription. If you come back later, there won’t be another free trial. Cancel your trial?",
+    "cancelError": "Couldn’t cancel your trial."
   }
 }

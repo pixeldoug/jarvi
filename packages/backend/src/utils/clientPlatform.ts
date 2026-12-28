@@ -112,6 +112,10 @@ export const clientPlatformProperties = (
 
 const WEB_PLATFORMS: ReadonlySet<ClientPlatform> = new Set(['Desktop web', 'Android web', 'iOS web']);
 
+/** A web browser, not the native apps, a script or an empty User-Agent. */
+export const isWebBrowser = (userAgent: string | string[] | undefined): boolean =>
+  WEB_PLATFORMS.has(clientPlatformProperties(userAgent).platform);
+
 /**
  * Whether a sign-up may be reported to ad networks (Meta CAPI, OpenAI Ads).
  *
@@ -121,5 +125,4 @@ const WEB_PLATFORMS: ReadonlySet<ClientPlatform> = new Set(['Desktop web', 'Andr
  * Anything that is not a browser (the apps, scripts, an empty User-Agent)
  * is left out; product analytics (PostHog) is not affected.
  */
-export const allowsAdConversionEvents = (userAgent: string | string[] | undefined): boolean =>
-  WEB_PLATFORMS.has(clientPlatformProperties(userAgent).platform);
+export const allowsAdConversionEvents = isWebBrowser;

@@ -234,3 +234,22 @@
   }
 }
 
+
+.loginWrapper:has(.offer) {
+  overflow-y: auto;
+  justify-content: flex-start;
+  padding-top: var(--sizes-16);
+}
+
+.loginWrapper:has(.offer) .loginContent {
+  margin-block: auto;
+  min-width: 0;
+}
+
+.offer {
+  color: var(--semantic-content-primary);
+  font-size: var(--typography-label-sm-font-size);
+  line-height: var(--typography-label-sm-line-height);
+  text-align: center;
+  margin: 0;
+}

@@ -933,6 +933,10 @@ a.localeOption:focus-visible {
   max-width: 594px;
 }
 
+.plans[data-offer] .plansLead {
+  text-wrap: balance;
+}
+
 .planCards {
   display: flex;
   flex-wrap: wrap;
@@ -1502,6 +1506,14 @@ a.localeOption:focus-visible {
   .noteFeatures svg {
     width: 24px;
     height: 24px;
+  }
+
+  .plans[data-offer] {
+    scroll-margin-top: 86px;
+  }
+
+  .plans:is([data-offer='B'], [data-offer='C']) {
+    gap: 28px;
   }
 
   .planCard {

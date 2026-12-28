@@ -302,6 +302,12 @@
    PAYMENTS — "Seu Plano" current plan section
    ============================================================================ */
 
+.planActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sizes-2);
+}
+
 .planCurrentName {
   font-family: var(--typography-heading-md-font-family);
   font-size: var(--typography-heading-md-font-size);

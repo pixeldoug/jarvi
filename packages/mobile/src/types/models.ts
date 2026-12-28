@@ -102,6 +102,7 @@ export interface TaskList {
 export type AuthProvider = 'email' | 'google' | 'apple' | 'whatsapp';
 
 export interface User {
+  hasOffer?: boolean;
   id: string;
   email: string;
   name: string;
@@ -127,6 +128,10 @@ export interface AuthSession {
 export type SubscriptionStatus = 'none' | 'trialing' | 'active' | 'past_due' | 'canceled';
 
 export interface SubscriptionInfo {
+  integrations?: { gmail: boolean; calendar: boolean };
+  checkoutRejected?: boolean;
+  offerVariant?: 'A' | 'B' | 'C';
+  offerState?: 'pending' | 'current' | 'inactive';
   status: SubscriptionStatus;
   trialEndsAt: string | null;
   currentPeriodEnd: string | null;

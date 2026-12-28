@@ -54,6 +54,34 @@ const createTables = async (): Promise<void> => {
   const realType = isPostgres ? 'DECIMAL(10,2)' : 'REAL';
   
   const queries = [
+    `CREATE TABLE IF NOT EXISTS chatgpt_offer_v2_visits (
+      id TEXT PRIMARY KEY,
+      campaign TEXT NOT NULL,
+      variant TEXT NOT NULL CHECK (variant IN ('A','B','C')),
+      exposed_ms BIGINT NOT NULL,
+      checkout_attempt TEXT,
+      checkout_session TEXT UNIQUE
+    );`,
+    `CREATE TABLE IF NOT EXISTS chatgpt_offer_v2_cleanup (
+      visit_id TEXT NOT NULL REFERENCES chatgpt_offer_v2_visits(id),
+      owner_id TEXT NOT NULL,
+      session_id TEXT,
+      subscription_id TEXT,
+      reason TEXT NOT NULL CHECK (reason IN ('deletion','rejected')),
+      retry_ms BIGINT NOT NULL,
+      PRIMARY KEY (visit_id, reason)
+    );`,
+    `CREATE TABLE IF NOT EXISTS chatgpt_offer_v2_events (
+      visit_id TEXT NOT NULL REFERENCES chatgpt_offer_v2_visits(id),
+      kind TEXT NOT NULL,
+      source_id TEXT NOT NULL,
+      occurred_ms BIGINT NOT NULL,
+      amount_minor BIGINT,
+      currency TEXT,
+      PRIMARY KEY (visit_id, kind, source_id)
+    );`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS chatgpt_offer_v2_source
+      ON chatgpt_offer_v2_events(kind, source_id);`,
     `CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
       email TEXT UNIQUE NOT NULL,
@@ -1533,6 +1561,8 @@ const runMigrations = async (): Promise<void> => {
         }
       }
 
+      await client.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS offer_v2_visit_id TEXT');
+      await client.query('CREATE UNIQUE INDEX IF NOT EXISTS users_offer_v2_visit ON users(offer_v2_visit_id) WHERE offer_v2_visit_id IS NOT NULL');
       await client.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS signup_attribution_json TEXT');
       await client.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS onboarding_task_ids_json TEXT');
 
@@ -2113,11 +2143,13 @@ const runMigrations = async (): Promise<void> => {
     }
 
     const accountColumns = await db.all<{ name: string }[]>('PRAGMA table_info(users)');
-    for (const column of ['signup_attribution_json', 'onboarding_task_ids_json']) {
+    for (const column of ['signup_attribution_json', 'onboarding_task_ids_json', 'offer_v2_visit_id']) {
       if (!accountColumns.some((row) => row.name === column)) {
         await db.exec(`ALTER TABLE users ADD COLUMN ${column} TEXT`);
       }
     }
+
+    await db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_offer_v2_visit ON users(offer_v2_visit_id) WHERE offer_v2_visit_id IS NOT NULL');
 
     const openaiAdsUserMigrationsSqlite = [
       'ALTER TABLE users ADD COLUMN openai_oppref TEXT',

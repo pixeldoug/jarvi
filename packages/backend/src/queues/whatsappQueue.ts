@@ -5,6 +5,7 @@ import { downloadMedia, sendTextMessage } from '../services/whatsappService';
 import { runWhatsappAgent, isRateLimitError, isRequestTooLargeError } from '../services/agent';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
 import { isProUser } from '../services/planService';
+import { offerBlocksSync } from '../services/chatgptOffer';
 import { DEFAULT_LOCALE, getUserLocale, t, type Locale } from '../i18n';
 import { formatList } from '../i18n/format';
 
@@ -345,9 +346,10 @@ const isPdfMimeType = (mimeType: string): boolean =>
 // Core message processor
 // ---------------------------------------------------------------------------
 
-/** Reply to a Grátis user: the WhatsApp channel is in the Pro plan. */
-const whatsappProRequiredMessage = (locale: Locale): string => {
+/** Reply to a Grátis user (the WhatsApp channel is in the Pro plan), or to a single-plan account without access. */
+const whatsappProRequiredMessage = (locale: Locale, blocked: boolean): string => {
   const appUrl = (process.env.FRONTEND_URL || 'https://app.jarvi.life').split(',')[0].trim();
+  if (blocked) return t(locale, 'whatsapp.subscriptionRequired', { url: appUrl });
   return t(locale, 'whatsapp.proRequired', { url: `${appUrl}/?plano=pro` });
 };
 
@@ -372,7 +374,7 @@ const processAggregatedInboxPayload = async (
     // Tarefas pelo WhatsApp are Pro. Answered before any media is processed,
     // so a Grátis message costs nothing.
     if (!(await isProUser(user.id))) {
-      await sendTextMessage(from, whatsappProRequiredMessage(locale));
+      await sendTextMessage(from, whatsappProRequiredMessage(locale, await offerBlocksSync(user.id)));
       return;
     }
 

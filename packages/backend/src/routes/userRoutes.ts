@@ -8,7 +8,7 @@ import { sendEmailChangeConfirmation } from '../services/emailService';
 import { sendVerificationCode } from '../services/whatsappService';
 import { validatePasswordStrength } from '../utils/passwordValidator';
 import { cancelSubscriptionForDeletion } from '../services/stripeService';
-import { hasRealUserEmail, toPublicUser } from '../controllers/authController';
+import { hasRealUserEmail, sessionUser } from '../controllers/authController';
 import {
   getDailySummarySettings,
   parseDailySummaryTime,
@@ -1008,7 +1008,7 @@ router.delete('/whatsapp-link', authenticateToken, async (req: Request, res: Res
     res.json({
       success: true,
       message: t(req.locale, 'common.messages.account.whatsappUnlinked'),
-      user: toPublicUser(updatedUser),
+      user: await sessionUser(updatedUser),
     });
   } catch (error) {
     console.error('Error unlinking WhatsApp:', error);
@@ -1500,9 +1500,11 @@ router.delete('/me', authenticateToken, async (req: Request, res: Response) => {
 
     // 1. Cancel Stripe subscription if the user has one (best-effort — don't fail the deletion).
     try {
-      await cancelSubscriptionForDeletion(userId);
+      await cancelSubscriptionForDeletion(userId, !!req.user?.hasOffer);
     } catch (stripeErr) {
-      // Log but continue — the account must still be deleted even if Stripe call fails.
+      // A provider failure is already queued. If durable persistence itself
+      // failed, keep the local billing reference until deletion can be retried.
+      if (req.user?.hasOffer) throw stripeErr;
       console.error('Delete account: failed to cancel Stripe subscription (continuing):', stripeErr);
     }
 

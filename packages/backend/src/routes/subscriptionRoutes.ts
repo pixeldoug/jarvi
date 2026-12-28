@@ -1,3 +1,4 @@
+import { checkoutEnabled, linkedIntegrations, enrolling, expose, needsSubscription, officialToken, officialVariant, subscriptionEnded } from '../services/chatgptOffer';
 import { Router, Request, Response } from 'express';
 import { authenticateToken } from '../middleware/auth';
 import {
@@ -5,9 +6,11 @@ import {
   cancelSubscription,
   getSubscriptionStatus,
   extendTrial,
+  createCardSession,
   createPortalSession,
   createCheckoutSession,
   getPublicPrices,
+  offerPrices,
 } from '../services/stripeService';
 import { createCheckoutReference } from '../services/checkoutReference';
 import { FREE_LIMITS, USAGE_KINDS, getUsage, getUserPlan, usageResetsAt } from '../services/planService';
@@ -18,10 +21,52 @@ import { t } from '../i18n';
 
 const router = Router();
 
+// Public: what a new web account gets today, for the site and the sign-up
+// forms. 204 = the standard Grátis/Pro. Without a valid Stripe quote the
+// amounts are left out, and checkout stays closed until Stripe answers.
+router.get('/official-offer', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const variant = officialVariant();
+  if (!variant) return void res.sendStatus(204);
+  const quote = await offerPrices(req.query.locale === 'en-US' ? 'en-US' : 'pt-BR').catch(() => undefined);
+  res.json({
+    id: officialToken(variant), variant, currency: quote?.currency,
+    monthly: quote?.prices.find((p) => p.plan === 'monthly')?.amount,
+    annual: quote?.prices.find((p) => p.plan === 'annual')?.amount,
+  });
+});
+
+// Server-to-server only. The marketing proxy passes the three campaign fields
+// and an opaque cookie, never oppref, account details, or a requested arm.
+router.post('/offer', async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const key = process.env.JARVI_CHATGPT_PROXY_KEY;
+  if (!enrolling() || !key || req.get('authorization') !== 'Bearer ' + key) {
+    res.sendStatus(404);
+    return;
+  }
+  try {
+    const locale = req.body?.locale;
+    if (locale !== 'pt-BR' && locale !== 'en-US') return void res.sendStatus(400);
+    if (!req.body.visit && req.body.campaign !== process.env.JARVI_CHATGPT_CAMPAIGN) return void res.sendStatus(204);
+    const { prices, currency } = await offerPrices(locale);
+    const visit = await expose(req.body);
+    if (!visit) return void res.sendStatus(204);
+    res.json({
+      ...visit, currency, campaign: process.env.JARVI_CHATGPT_CAMPAIGN,
+      monthly: prices.find((p) => p.plan === 'monthly')!.amount,
+      annual: prices.find((p) => p.plan === 'annual')!.amount,
+    });
+  } catch {
+    res.sendStatus(503);
+  }
+});
+
 /**
  * GET /api/subscriptions/checkout-reference
- * Signed `client_reference_id` the web app appends to the Stripe Payment Link,
- * so the checkout webhook can trust which user it belongs to.
+ * Signed `client_reference_id` for the Stripe Payment Links, so the checkout
+ * webhook can trust which user it belongs to. The web app stopped using the
+ * links; this serves tabs still open on an older version.
  */
 router.get('/checkout-reference', authenticateToken, (req: Request, res: Response) => {
   if (!req.user?.id) {
@@ -45,7 +90,7 @@ router.get('/prices', authenticateToken, async (req: Request, res: Response) => 
   }
   try {
     const locale = await getUserLocale(req.user.id);
-    res.json(await getPublicPrices(locale));
+    res.json(await (req.singlePlanOffer ? offerPrices(locale) : getPublicPrices(locale)));
   } catch (error) {
     console.error('Get prices error:', error);
     sendError(res, req, 500, 'PRICES_FAILED', 'errors.subscription.loadPricesFailed', undefined, {
@@ -82,8 +127,8 @@ const safeAppUrl = (value: unknown, fallbackPath: string): string => {
 /**
  * POST /api/subscriptions/checkout  { plan: 'monthly'|'annual', successUrl?, cancelUrl? }
  * Stripe Checkout in the user's billing currency (USD for en-US when
- * configured) and language. Returns { url, currency }. Alternative to the
- * static Payment Links, which are fixed to one currency.
+ * configured) and language. Returns { url, currency }. Credit cards only,
+ * which the static Payment Links can't enforce.
  */
 router.post('/checkout', authenticateToken, async (req: Request, res: Response) => {
   const user = req.user;
@@ -101,6 +146,8 @@ router.post('/checkout', authenticateToken, async (req: Request, res: Response) 
       userId: user.id,
       plan,
       clientReferenceId: createCheckoutReference(user.id),
+      expectedVisit: req.singlePlanOffer?.id,
+      quote: { amount: req.body?.amount, currency: req.body?.currency },
       customerEmail: user.email && !isPlaceholderWhatsappEmail(user.email) ? user.email : undefined,
       uiLocale: req.locale,
       successUrl: safeAppUrl(req.body?.successUrl, '/?checkout=success'),
@@ -176,7 +223,7 @@ router.post('/cancel', authenticateToken, async (req: Request, res: Response) =>
       return;
     }
 
-    await cancelSubscription(user.id);
+    await cancelSubscription(user.id, !!req.singlePlanOffer);
 
     res.json({
       message: t(req.locale, 'common.messages.subscription.cancelled'),
@@ -209,19 +256,31 @@ router.get('/status', authenticateToken, async (req: Request, res: Response) => 
       getUsage(user.id),
     ]);
 
+    const offer = req.singlePlanOffer;
+    const now = offer && { ...offer, subscription_status: status.status, trial_ends_at: status.trialEndsAt };
+    const blocked = now && needsSubscription(now);
+    const offerState = !offer ? undefined : !blocked ? 'current'
+      : offer.stripe_subscription_id ? 'inactive' : 'pending';
+    res.setHeader('Cache-Control', 'private, no-store');
     res.json({
+      offerVariant: req.offerVariant,
+      offerState,
+      integrations: blocked ? await linkedIntegrations(user.id) : undefined,
+      // Ended for good: a new paid subscription, with no second trial.
+      canResubscribe: (now && blocked && subscriptionEnded(now) && checkoutEnabled()) || undefined,
+      checkoutRejected: offer?.checkout_attempt === 'rejected' || undefined,
       status: status.status,
       trialEndsAt: status.trialEndsAt?.toISOString() || null,
       currentPeriodEnd: status.currentPeriodEnd?.toISOString() || null,
-      isActive: ['trialing', 'active'].includes(status.status),
+      isActive: offer ? !blocked : ['trialing', 'active'].includes(status.status),
       trialExtended: status.trialExtended,
       planType: status.planType,
       // Grátis / Pro and what Grátis used this month (limits are null in Pro).
-      plan: plan.plan,
-      usage: Object.fromEntries(
+      plan: offer ? (blocked ? undefined : 'pro') : plan.plan,
+      usage: blocked ? undefined : Object.fromEntries(
         USAGE_KINDS.map((kind) => [
           kind,
-          { used: usage[kind], limit: plan.plan === 'pro' ? null : FREE_LIMITS[kind] },
+          { used: usage[kind], limit: offer || plan.plan === 'pro' ? null : FREE_LIMITS[kind] },
         ]),
       ),
       usageResetsAt: usageResetsAt(),
@@ -266,8 +325,33 @@ router.post('/extend-trial', authenticateToken, async (req: Request, res: Respon
 });
 
 /**
- * POST /api/subscriptions/portal
+ * POST /api/subscriptions/card
+ * Stripe page to change the card of the current subscription (credit only).
+ */
+router.post('/card', authenticateToken, async (req: Request, res: Response) => {
+  if (!req.user?.id) {
+    sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
+    return;
+  }
+  try {
+    res.json(await createCardSession(req.user.id, {
+      uiLocale: req.locale,
+      successUrl: safeAppUrl(undefined, '/?checkout=card'),
+      cancelUrl: safeAppUrl(undefined, '/'),
+    }));
+  } catch (error) {
+    console.error('Create card session error:', error);
+    sendError(res, req, 500, 'CARD_FAILED', 'errors.subscription.portalFailed', undefined, {
+      // Raw provider message for debugging; `error` is the text to show.
+      detail: error instanceof Error ? error.message : undefined,
+    });
+  }
+});
+
+/**
+ * POST /api/subscriptions/portal  { page?: 'plan' }
  * Create a Stripe Billing Portal session for the authenticated user.
+ * `page: 'plan'` opens only the monthly/annual switch.
  */
 router.post('/portal', authenticateToken, async (req: Request, res: Response) => {
   try {
@@ -278,8 +362,8 @@ router.post('/portal', authenticateToken, async (req: Request, res: Response) =>
       return;
     }
 
-    const returnUrl = (req.body.returnUrl as string) || process.env.APP_URL || 'http://localhost:3000';
-    const { url } = await createPortalSession(user.id, returnUrl, req.locale);
+    const returnUrl = req.singlePlanOffer ? safeAppUrl(undefined, '/') : (req.body.returnUrl as string) || process.env.APP_URL || 'http://localhost:3000';
+    const { url } = await createPortalSession(user.id, returnUrl, req.locale, req.body?.page === 'plan');
 
     res.json({ url });
   } catch (error) {

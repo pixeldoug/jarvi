@@ -1,3 +1,4 @@
+import { accountOffer, isSinglePlan, needsSubscription } from './chatgptOffer';
 import { Server as SocketIOServer } from 'socket.io';
 import { Server as HTTPServer } from 'http';
 import jwt from 'jsonwebtoken';
@@ -64,6 +65,19 @@ export class CollaborationService {
         }
         
         // Buscar dados do usuário no banco
+        const offer = decoded.hasOffer && await accountOffer(userIdFromToken);
+        if (decoded.hasOffer && (!offer || needsSubscription(offer))) return next(new Error('Subscription required'));
+        if (isSinglePlan(offer) && offer.subscription_status === 'trialing' && offer.trial_ends_at) {
+          // An open editor can outlive a trial. Recheck on the server even
+          // when the device was suspended across the deadline.
+          const ms = new Date(offer.trial_ends_at).getTime() - Date.now();
+          const expiry = setTimeout(async () => {
+            const latest = await accountOffer(userIdFromToken).catch(() => undefined);
+            if (!latest || needsSubscription(latest)) socket.disconnect(true);
+          }, Math.max(0, ms));
+          socket.once('disconnect', () => clearTimeout(expiry));
+        }
+
         let user;
         if (isPostgreSQL()) {
           const pool = getPool();

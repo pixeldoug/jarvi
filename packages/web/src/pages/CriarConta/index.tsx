@@ -341,8 +341,10 @@ export function CriarConta() {
   const isPreparingPreview = previewKind === 'preparing' || previewKind === 'preparing-page';
   const previewPace = getPreparingPreviewPace(searchParams.get('pace'));
   const queryClient = useQueryClient();
-  const { user, token, isLoading: authLoading, updateUser, register } = useAuth();
+  const { user, token, isLoading: authLoading, updateUser, register, signupVisit } = useAuth();
 
+  const visit = !user ? signupVisit : undefined;
+  const singlePlan = visit?.variant === 'B' || visit?.variant === 'C';
   const formRef = useRef<HTMLFormElement>(null);
   const resumeAppliedRef = useRef(false);
   const startedFor = useRef<string | null>(null);
@@ -1202,9 +1204,10 @@ export function CriarConta() {
           <div className={styles.form}>
             <div
               className={
-                step === 'email' ? `${styles.stepContent} ${styles.stepContentScroll}` : styles.stepContent
+                step === 'email' || singlePlan ? `${styles.stepContent} ${styles.stepContentScroll}` : styles.stepContent
               }
             >
+              {singlePlan && <p className={styles.stepSubtitle}>{t(visit?.variant === 'B' ? 'noCard.intro' : 'card.intro', { ns: 'subscription' })}</p>}
               {step === 'email' ? renderEmailStep() : renderWhatsappStep()}
             </div>
             <StepperDots totalSteps={flowSteps.length} currentStep={currentStepIndex} />

@@ -277,6 +277,7 @@ const errors = {
   },
 
   subscription: {
+    offerChanged: 'Esta oferta não está mais disponível. Confira as condições antes de tentar de novo.',
     required: 'É preciso uma assinatura ativa para acessar isso.',
     requiredAny: 'É preciso uma assinatura para acessar isso.',
     verifyFailed: 'Não foi possível verificar sua assinatura.',
@@ -342,6 +343,8 @@ const errors = {
       'O plano Grátis permite {{limit}} tarefas novas por mês e o limite deste mês acabou. Avise o usuário com gentileza, sem criar a tarefa: ele pode excluir uma tarefa criada neste mês para liberar espaço, assinar o Pro (sem limite) ou esperar o próximo mês.',
     assistantsProRequired:
       'Usar a Jarvi pelo ChatGPT ou pelo Claude faz parte do plano Pro. A pessoa continua usando a Jarvi de graça no app e pode assinar o Pro em app.jarvi.life.',
+    assistantsSubscriptionRequired:
+      'Para usar a Jarvi pelo ChatGPT ou pelo Claude, a conta precisa de um teste ou de uma assinatura do Pro em dia. A pessoa pode ver isso em app.jarvi.life.',
   },
 };
 

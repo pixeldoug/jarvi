@@ -6,7 +6,9 @@
  * States:
  *  - Trial (Pro for 7 days) / Grátis / Canceled: plan name, this month's
  *    Grátis usage, annual + monthly cards with "Assinar" CTA
- *  - Active: shows current plan name + "Gerenciar Plano" button (Stripe portal).
+ *  - Past due: "Trocar cartão" instead of the cards (the subscription exists).
+ *  - Active: shows current plan name + "Gerenciar Plano" (Stripe portal),
+ *            "Trocar de plano" and "Trocar cartão" buttons.
  *            Plan changes are handled entirely via the Stripe Billing Portal
  *            to avoid creating duplicate subscriptions.
  *
@@ -14,33 +16,19 @@
  * Node: 40001319-31767 (active/paid state)
  */
 
+import { captureProductEvent } from '../../../../../lib/productAnalytics';
+import { ManageOffer } from '../../../subscription/OfferGate';
 import { Lightning } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../../../../contexts/AuthContext';
 import { useSubscription } from '../../../../../contexts/SubscriptionContext';
 import { Button, Chip, Divider } from '../../../../ui';
 import styles from '../SettingsDialog.module.css';
-import { useCheckoutReference } from '../../../../../hooks/useCheckoutReference';
+import { paymentDue, SubscriptionActions } from '../../../subscription/SubscriptionActions';
 import { usePlanOptions } from '../../../subscription/usePlanOptions';
+import { useStripePage } from '../../../subscription/useStripePage';
 import type { UsageKind } from '../../../../../lib/plans';
 import { useFormat } from '../../../../../i18n';
-import type { Locale } from '@jarvi/shared';
-
-const BILLING_PORTAL_URL =
-  import.meta.env.VITE_STRIPE_BILLING_PORTAL_URL ||
-  'https://billing.stripe.com/p/login/4gw8xg46U6RdaRO288?locale=pt-br';
-
-/** Stripe portal in the UI language (pt-BR keeps the URL exactly as configured). */
-function billingPortalUrl(locale: Locale): string {
-  if (locale === 'pt-BR') return BILLING_PORTAL_URL;
-  try {
-    const url = new URL(BILLING_PORTAL_URL);
-    url.searchParams.set('locale', 'en');
-    return url.toString();
-  } catch {
-    return BILLING_PORTAL_URL;
-  }
-}
 
 const USAGE_ORDER: UsageKind[] = ['task', 'note', 'recording', 'conversation'];
 
@@ -54,25 +42,16 @@ export interface PaymentsPageProps {
 
 export function PaymentsPage({ onClose: _onClose }: PaymentsPageProps) {
   const { t } = useTranslation('subscription');
-  const { locale, formatDate } = useFormat();
+  const { formatDate } = useFormat();
   const { user } = useAuth();
   const { subscription, hasActiveSubscription, plan, usage, usageResetsAt } = useSubscription();
   const isActive = hasActiveSubscription && subscription?.status === 'active';
-  const plans = usePlanOptions(Boolean(user?.id) && !isActive);
+  const plans = usePlanOptions(Boolean(user?.id) && !isActive && !subscription?.offerState);
 
-  const {
-    reference: checkoutReference,
-    status: checkoutStatus,
-    retry: retryCheckoutReference,
-  } = useCheckoutReference(Boolean(user?.id));
+  const { open, opening } = useStripePage();
 
-  const buildPaymentUrl = (baseUrl: string) => {
-    if (!baseUrl) return baseUrl;
-    const url = new URL(baseUrl);
-    if (checkoutReference) url.searchParams.set('client_reference_id', checkoutReference);
-    if (user?.email) url.searchParams.set('prefilled_email', user.email);
-    return url.toString();
-  };
+  if (subscription?.offerState) return <ManageOffer />;
+
   const formatBillingDate = (dateString: string | null | undefined) => {
     if (!dateString) return null;
     return formatDate(dateString, 'longDate') || null;
@@ -100,14 +79,16 @@ export function PaymentsPage({ onClose: _onClose }: PaymentsPageProps) {
           </p>
         )}
 
-        <div>
+        <div className={styles.planActions}>
           <Button
             variant="secondary"
             size="small"
-            onClick={() => window.open(billingPortalUrl(locale), '_blank', 'noopener,noreferrer')}
+            disabled={opening}
+            onClick={() => void open('portal')}
           >
             {t('payments.managePlan')}
           </Button>
+          {planType !== 'lifetime' && <SubscriptionActions size="small" />}
         </div>
       </div>
     );
@@ -175,6 +156,12 @@ export function PaymentsPage({ onClose: _onClose }: PaymentsPageProps) {
 
       <Divider />
 
+      {paymentDue(subscription?.status) ? (
+        <div className={styles.section}>
+          <SubscriptionActions />
+          <Button variant="secondary" disabled={opening} onClick={() => void open('portal')}>{t('payments.managePlan')}</Button>
+        </div>
+      ) : <>
       {/* Upgrade section */}
       <p className={styles.upgradeTitle}>{t('payments.upgradeTitle')}</p>
 
@@ -206,19 +193,18 @@ export function PaymentsPage({ onClose: _onClose }: PaymentsPageProps) {
               icon={Lightning}
               iconPosition="left"
               fullWidth
-              // No Payment Link configured: nothing to open.
-              disabled={checkoutStatus === 'loading' || !plan.paymentUrl}
-              onClick={() =>
-                checkoutStatus === 'error'
-                  ? retryCheckoutReference()
-                  : window.open(buildPaymentUrl(plan.paymentUrl), '_blank', 'noopener,noreferrer')
-              }
+              disabled={opening}
+              onClick={() => {
+                if (subscription?.offerVariant === 'A') captureProductEvent('offer_checkout_clicked', { chatgpt_pro_v2: 'A', plan: plan.id });
+                void open('checkout', { plan: plan.id });
+              }}
             >
-              {checkoutStatus === 'error' ? t('actions.retry', { ns: 'common' }) : t('plans.subscribe')}
+              {t('plans.subscribe')}
             </Button>
           </div>
         ))}
       </div>
+      </>}
     </>
   );
 }

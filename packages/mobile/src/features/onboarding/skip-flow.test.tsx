@@ -1,19 +1,31 @@
-import { render, screen, fireEvent } from '@testing-library/react-native';
+import { act, render, screen, fireEvent } from '@testing-library/react-native';
+import { Alert } from 'react-native';
 import OnboardingScreen from '@/app/onboarding';
-import { onboardingApi } from '@/api/endpoints';
+import { onboardingApi, subscriptionApi } from '@/api/endpoints';
+
+let mockArm: 'B' | 'C' | undefined;
+const mockRefresh = jest.fn();
+jest.mock('@/features/subscription/use-subscription', () => ({
+  useSubscription: () => ({
+    data: { offerVariant: mockArm, offerState: 'current', status: 'trialing', isActive: true },
+    refresh: mockRefresh,
+  }),
+}));
 
 const mockUpdate = jest.fn();
 let mockScheme: 'light' | 'dark' = 'light';
 
 beforeEach(() => {
+  mockArm = undefined;
   jest.clearAllMocks();
 });
 
 jest.mock('@/auth/auth-provider', () => ({
   useAuth: () => ({ updateUser: mockUpdate }),
-  useCurrentUser: () => ({ name: 'Ana' }),
+  useCurrentUser: () => ({ name: 'Ana', hasOffer: !!mockArm }),
 }));
 jest.mock('@/api/endpoints', () => ({
+  subscriptionApi: { cancelTrial: jest.fn(async () => ({})) },
   onboardingApi: {
     recordStep: jest.fn(async () => ({})),
     complete: jest.fn(async () => ({ onboardingCompletedAt: '2026-12-16T11:00:00Z' })),
@@ -79,4 +91,25 @@ it('goes back to answer a skipped question and saves both task rows', async () =
       skippedSteps: ['tracking', 'pain', 'open'],
     }),
   );
+});
+
+it.each(['light', 'dark'] as const)('allows cancellation before onboarding only for C (%s)', async (scheme) => {
+  mockScheme = scheme;
+  mockArm = 'B';
+  await render(<OnboardingScreen />);
+  expect(screen.queryByText('Cancelar teste')).toBeNull();
+  await screen.unmount();
+  mockArm = 'C';
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  try {
+    await render(<OnboardingScreen />);
+    await press('Cancelar teste');
+    expect(subscriptionApi.cancelTrial).not.toHaveBeenCalled();
+    const confirm = alert.mock.calls[0]?.[2]?.find((button) => button.style === 'destructive');
+    await act(async () => { confirm?.onPress?.(); });
+    expect(subscriptionApi.cancelTrial).toHaveBeenCalledTimes(1);
+    expect(onboardingApi.complete).not.toHaveBeenCalled();
+  } finally {
+    alert.mockRestore();
+  }
 });
