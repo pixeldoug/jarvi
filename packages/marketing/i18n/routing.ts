@@ -33,6 +33,10 @@ export const routing = defineRouting({
     },
     // First home page, archived for internal reference (noindex, not in the sitemap).
     '/v1': '/v1',
+    // The two home pages, each at its own address (noindex, not in the sitemap):
+    // `/` chooses between them, see app/[locale]/(site)/page.tsx.
+    '/v3': '/v3',
+    '/home-v2': '/home-v2',
   },
   // The URL alone decides the language here: next-intl never reads or writes
   // the `jarvi_locale` cookie and never redirects by Accept-Language. proxy.ts

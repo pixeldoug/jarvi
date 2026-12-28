@@ -539,5 +539,260 @@
         "watchUpcoming": "Próximas"
       }
     }
+  },
+  "v3": {
+    "nav": {
+      "ariaLabel": "Principal",
+      "home": "Jarvi, página inicial",
+      "pricing": "Preço",
+      "login": "Entrar"
+    },
+    "cta": "Testar 7 dias grátis",
+    "hero": {
+      "title": "Esvazie a cabeça",
+      "fieldLabel": "O que está na sua cabeça?",
+      "send": "Tirar da cabeça",
+      "guarantee": "Anote suas tarefas em segundos,\norganize com calma. Teste 7 dias grátis.",
+      "thrown": "Saiu da cabeça.",
+      "thrownCta": "Guardar na Jarvi",
+      "examples": {
+        "grandma": "Ligar pra vó todo domingo às 10h",
+        "bill": "Pagar a luz amanhã cedo",
+        "gift": "Comprar o presente da Bia",
+        "dentist": "Dentista terça às 9h"
+      }
+    },
+    "problem": {
+      "title": "Sua cabeça não é uma lista de tarefas."
+    },
+    "product": {
+      "title": "A Jarvi é.",
+      "text": "Fácil de anotar, simples\u00a0de\u00a0organizar. Cada\u00a0tarefa\u00a0concluída, uma\u00a0sensação\u00a0de\u00a0alívio.",
+      "window": "Tela de tarefas da Jarvi. Toque numa tarefa para marcar como feita.",
+      "user": "Marina",
+      "plan": "Plano Pro",
+      "tasks": "Tarefas",
+      "notes": "Notas",
+      "apps": "Apps",
+      "search": "Buscar",
+      "chats": "Chats",
+      "categories": "Categorias",
+      "lightMode": "Modo Claro",
+      "filter": "Filtrar",
+      "list": "Lista",
+      "source": "Origem",
+      "today": "Hoje",
+      "tomorrow": "Amanhã",
+      "restOfWeek": "Restante da semana",
+      "prompt": "O que você tem em mente?",
+      "cat": {
+        "home": "Casa",
+        "personal": "Pessoal",
+        "health": "Saúde",
+        "work": "Trabalho"
+      },
+      "items": {
+        "meeting": "Reunião com o time de marketing",
+        "school": "Pagar a matrícula da escola",
+        "coffee": "Comprar pó de café",
+        "cleaning": "Fazer o Pix da faxina",
+        "dentist": "Dentista",
+        "yeast": "Comprar fermento biológico",
+        "insurance": "Renovar o seguro do carro",
+        "technician": "Receber o técnico do ar-condicionado"
+      },
+      "when": {
+        "meeting": "15:00",
+        "dentist": "13 Jan, 09:00",
+        "yeast": "13 Jan",
+        "insurance": "Quinta",
+        "technician": "Sexta, 14:00"
+      }
+    },
+    "apps": {
+      "title": "Vários apps.\nUma lista só.",
+      "text": "Conecte os apps que você já usa. A\u00a0Jarvi\u00a0reúne\u00a0suas\u00a0tarefas sem\u00a0perder\u00a0o\u00a0contexto.",
+      "art": "Um polvo segura WhatsApp, Google Agenda, ChatGPT e Claude e, embaixo, uma lista só.",
+      "items": {
+        "dentist": "Dentista",
+        "food": "Comprar ração",
+        "bill": "Pagar a fatura do cartão",
+        "passport": "Renovar o passaporte",
+        "contract": "Mandar o contrato"
+      },
+      "dentistTime": "09:30",
+      "more": "E muitos outros apps chegando pra você integrar."
+    },
+    "devices": {
+      "title": "3h da manhã e você\nlembrou do boleto",
+      "text": "Celular ou relógio, o\u00a0que\u00a0estiver\u00a0mais\u00a0perto.\nFala, vira pro lado e dorme.",
+      "note": "boleto",
+      "task": "Pagar o boleto",
+      "taskTime": "Amanhã, 9:00",
+      "where": "Anotou em um, aparece no outro."
+    },
+    "voice": {
+      "title": "Fala que\neu anoto",
+      "text": "Pode falar à vontade, sem\u00a0roteiro\u00a0e\u00a0sem\u00a0ordem.\nA Jarvi te escuta, resume e\u00a0sugere tarefas.",
+      "generated": "Gerado agora mesmo",
+      "regenerate": "Gerar novamente",
+      "sync": "Sincronizar com tarefas",
+      "prompt": "Pergunte algo sobre esta nota…",
+      "record": "Gravar",
+      "transcriptTab": "Transcrição",
+      "listening": "Ouvindo…",
+      "generating": "Gerando resumo…",
+      "stop": "Parar",
+      "spokenAt": "21:14",
+      "said1": "Nossa, a semana voou. Ainda não marquei o dentista, tenho que ligar hoje.",
+      "said2": "Ah, e o presente da minha mãe! Preciso comprar até amanhã.",
+      "said3": "E a bicicleta da minha filha, que tá quebrada faz um tempão. Sábado eu conserto.",
+      "window": "Nota na Jarvi com as pendências da semana, com resumo e próximos passos.",
+      "noteTitle": "Pendências da semana",
+      "noteDate": "26 Nov",
+      "summary": "A semana voou e ainda não marquei o dentista, comprei o presente da minha mãe nem consertei a bicicleta da minha filha.",
+      "step1": "Marcar dentista",
+      "step1When": "Hoje",
+      "step2": "Comprar presente da minha mãe",
+      "step2When": "Amanhã",
+      "step3": "Consertar a bicicleta da minha filha",
+      "step3When": "Sábado"
+    },
+    "agents": {
+      "title": "Feita pra gente.\nE pra agente.",
+      "text": "Conecte sua IA favorita à\u00a0Jarvi. O\u00a0que surgir nas suas conversas pode virar tarefa, sem sair do\u00a0chat.",
+      "note": "agendar\nvistoria",
+      "more": "e mais",
+      "open": "A\u00a0Jarvi tem integração oficial via\u00a0MCP com os agentes de\u00a0IA que você já\u00a0usa.",
+      "tools": "Algumas das ferramentas",
+      "agentsLabel": "Assistentes que funcionam com a Jarvi",
+      "chatWindow": "Conversa com o ChatGPT",
+      "ask": "Resuma nossa conversa sobre a transferência do carro e adicione as pendências à minha Jarvi.",
+      "answer": "A documentação no cartório já está resolvida. Agora, faltam duas etapas para concluir a transferência do veículo.",
+      "tasksTitle": "2 tarefas adicionadas à Jarvi",
+      "task1": "Agendar a vistoria do veículo",
+      "task2": "Concluir a transferência no Detran-SP",
+      "done": "Pronto! Você já pode acompanhar essas pendências pela Jarvi."
+    },
+    "cases": {
+      "title": "Qual deles\né você?",
+      "previous": "Ver anteriores",
+      "next": "Ver próximos",
+      "listLabel": "Cartazes",
+      "pick": "Escolhe um. A gente já deixa a tarefa pronta.",
+      "elephant": {
+        "title": "A tarefa que você finge que não vê",
+        "task": "Agendar check\u2060-\u2060up\u00a0anual",
+        "when": "Hoje"
+      },
+      "dog": {
+        "title": "O cachorro comeu a lista",
+        "task": "Comprar ração",
+        "when": "Sábado, 10:00"
+      },
+      "snail": {
+        "title": "Já respondo.",
+        "task": "Responder cliente",
+        "when": "Hoje, 14:00"
+      },
+      "cake": {
+        "title": "Foi ontem.",
+        "task": "Ligar para dar parabéns pra\u00a0minha\u00a0mãe",
+        "when": "12 de março, 9:00"
+      },
+      "ostrich": {
+        "title": "Se eu não vejo, não venceu",
+        "task": "Pagar fatura do cartão",
+        "when": "Hoje, 19:00"
+      },
+      "fish": {
+        "title": "Memória de peixe?",
+        "task": "Buscar o bolo",
+        "when": "Sábado, 10:00"
+      },
+      "hamster": {
+        "title": "Correu o dia inteiro. E aí?",
+        "task": "Terminar o relatório",
+        "when": "Hoje, 10:00"
+      },
+      "cow": {
+        "title": "Esqueceu o leite de novo?",
+        "task": "Comprar leite",
+        "when": "Hoje, 18:30"
+      },
+      "cat": {
+        "title": "Empurrando com a pata",
+        "task": "Finalizar projeto",
+        "when": "Hoje, 18:00"
+      },
+      "capybara": {
+        "title": "A mala fechou. Faltou o quê?",
+        "task": "Pegar carregador",
+        "when": "Amanhã, 6:00"
+      },
+      "brain": {
+        "title": "Sua cabeça, de férias",
+        "task": "Fazer as malas",
+        "when": "Sexta, 20:00"
+      },
+      "skeleton": {
+        "title": "Só mais 5 minutinhos",
+        "task": "Enviar a proposta",
+        "when": "Hoje, 10:00"
+      }
+    },
+    "pricing": {
+      "title": "Guardar tudo\nna cabeça\nsai caro",
+      "billingLabel": "Forma de pagamento",
+      "monthly": "Mensal",
+      "annual": "Anual, {discount} a menos",
+      "perMonth": "/mês",
+      "billedAnnual": "Cobrança anual de {total} ou {monthly} no plano mensal.",
+      "billedMonthly": "No plano anual, sai por {annual} por mês.",
+      "card": "Cadastre seu cartão e teste por 7\u00a0dias sem\u00a0pagar\u00a0nada.",
+      "stripe": "Pagamento seguro, intermediado pelo",
+      "f1": "Crie tarefas e notas sem limites",
+      "f2": "Grave e deixe a IA transcrever e resumir",
+      "f3": "Organize seu dia conversando com a Jarvi",
+      "f4": "Conecte os apps e agentes de IA que já usa",
+      "f5": "Acesse pelo navegador, iPhone ou Apple\u00a0Watch",
+      "receipt": {
+        "name": "CABEÇA CHEIA LTDA",
+        "l1": "Assinatura não cancelada",
+        "v1": "R$ 47,90",
+        "l2": "Boleto esquecido",
+        "v2": "juros e multa",
+        "l3": "Cliente sem retorno",
+        "v3": "venda perdida",
+        "l4": "Reembolso não solicitado",
+        "v4": "prejuízo",
+        "l5": "Consulta esquecida",
+        "v5": "mais 30 dias",
+        "total": "TOTAL",
+        "totalValue": "caro demais",
+        "jarvi": "Com a Jarvi",
+        "jarviValue": "{price}/mês",
+        "jarviPlan": "no plano anual"
+      }
+    },
+    "faq": {
+      "title": "Perguntas que você ia esquecer de fazer",
+      "card": {
+        "q": "Preciso de cartão pra testar?",
+        "a": "Precisa, e tem que ser de crédito. São 7 dias sem cobrança. Se você não cancelar nesse prazo, a assinatura começa sozinha no plano que escolheu."
+      },
+      "cancel": {
+        "q": "E se eu não gostar?",
+        "a": "Cancele em Gerenciar Plano durante o teste e nada é cobrado. O acesso termina na hora."
+      },
+      "noAi": {
+        "q": "Dá pra usar sem IA?",
+        "a": "Dá. Você cria, edita e organiza tudo à mão. A IA fica ali pra quando quiser uma mãozinha."
+      },
+      "devices": {
+        "q": "Funciona em quais aparelhos?",
+        "a": "iPhone, Apple Watch e navegador, com a mesma lista. No Android, use pelo WhatsApp e pelo navegador."
+      }
+    }
   }
 }

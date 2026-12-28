@@ -119,11 +119,23 @@ try {
     assert.doesNotMatch(text, /Começar grátis|Para sempre|Plano Grátis|de graça|sem pagar|Baixar na App Store/i);
   };
 
+  const checkV3 = async () => {
+    await page.getByText(/Cadastre seu cartão e teste por 7\s?dias sem\s?pagar\s?nada/).waitFor();
+    assert.equal(await page.locator('#planos').count(), 0);
+    assert.doesNotMatch(await page.locator('main').innerText(), /Começar grátis|Para sempre|Plano Grátis|sem cartão/i);
+    assert.equal(await page.locator('meta[name="robots"]').count(), 0, 'the home page stays in search');
+  };
+
   // Every origin sees the same offer: direct, an old experiment visit, any campaign.
   for (const [width, from] of [[390, '/'], [1280, '/?utm_source=chatgpt&utm_medium=cpc&utm_campaign=synthetic']]) {
     await page.setViewportSize({ width, height: 900 });
     if (width === 1280) await page.context().addCookies([{ name: COOKIE, value: visit + '.A.synthetic', url: site }]);
+    // The home page is v3, whose copy says that the trial takes a card.
     await page.goto(site + from);
+    await checkV3();
+    await shot('home-v3-' + width);
+    // The previous one keeps its own address and shows the same offer.
+    await page.goto(site + from.replace('/', '/home-v2'));
     const card = await checkCard(page.locator('#planos'), { home: true });
     await noFreePlan();
     await page.getByRole('link', { name: /Veja tudo o que vem no Pro/ }).waitFor();
@@ -156,15 +168,27 @@ try {
 
   // API down: same offer from the price table. API says Grátis/Pro: the standard site.
   await page.goto(offline + '/');
+  await checkV3();
+  await page.goto(offline + '/home-v2');
   await checkCard(page.locator('#planos'), { home: true });
   await page.goto(standard + '/');
   await page.getByText('Começar grátis').first().waitFor();
+  assert.equal(await page.getByText(/Cadastre seu cartão/).count(), 0, 'v3 is not the home page without the card offer');
   assert.equal(await page.locator('#planos article').count(), 2);
   await page.getByText(/Cobrado R\$\s298,80 por ano/).first().waitFor();
   await page.goto(standard + '/precos');
   await page.getByText('Para sempre').first().waitFor();
   await page.getByText('Como funciona o plano Grátis?').waitFor();
   assert.equal(await page.getByRole('radio', { name: 'Anual' }).getAttribute('aria-checked'), 'true');
+
+  // Both home pages answer at their own addresses, out of search.
+  for (const path of ['/v3', '/en/v3', '/home-v2', '/en/home-v2']) {
+    const response = await page.goto(standard + path);
+    assert.equal(response.status(), 200);
+    assert.equal(response.headers()['x-robots-tag'], 'noindex, nofollow');
+    assert.match(await page.locator('meta[name="robots"]').getAttribute('content'), /noindex/);
+    assert.equal(await page.locator('link[rel="canonical"]').count(), 0);
+  }
 
   // Sign-up opened directly, with no link or cookie from the site.
   await page.setViewportSize({ width: 390, height: 844 });

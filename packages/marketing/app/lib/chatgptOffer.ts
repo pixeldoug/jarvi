@@ -4,7 +4,7 @@ import type { Locale } from '../../i18n/locale';
 
 export const OFFER_COOKIE = 'jarvi_chatgpt_pro_v2';
 export const OFFER_HEADER = 'x-jarvi-offer-prices';
-export const OFFER_PATHS = ['/', '/en', '/precos', '/en/pricing'];
+export const OFFER_PATHS = ['/', '/en', '/precos', '/en/pricing', '/home-v2', '/en/home-v2'];
 export type OfferPrices = {
   variant: 'B' | 'C'; monthly: number; annual: number; currency: 'USD' | 'BRL';
   /** The only offer on the site, not an arm of the experiment. */
