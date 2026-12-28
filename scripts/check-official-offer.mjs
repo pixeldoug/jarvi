@@ -217,7 +217,10 @@ try {
 
   // What was written in the opening goes with the sign-up link, in the fragment only:
   // not in the address that servers and analytics read, and not with the sign-in link.
-  for (const [cta, tasks] of [['Guardar na Jarvi', ['Pagar a luz & água', 'Dentista']], ['Entrar', []]]) {
+  // A poster adds its own task.
+  const poster = 'Começar com a tarefa: Comprar ração';
+  for (const [cta, tasks] of [['Guardar na Jarvi', ['Pagar a luz & água', 'Dentista']], ['Entrar', []],
+    [poster, ['Pagar a luz & água', 'Dentista', 'Comprar ração']]]) {
     await page.goto(site + '/?utm_source=synthetic');
     for (const text of ['Pagar a luz & água', 'Dentista']) {
       await page.locator('#v3-field').fill(text);

@@ -36,13 +36,15 @@ if (posthogKey) {
     before_send: dropInAppBrowserExceptions,
     // The browser's own record of this page load keeps the first address, tasks
     // included, and session replays read it. Only here: a mask of our own turns
-    // off PostHog's scrubbing of bodies, so they go too.
+    // off PostHog's scrubbing, so nothing but the clean address and the timings stay.
     ...(broughtTasks && {
       session_recording: {
         maskCapturedNetworkRequestFn: (request) => ({
           ...request,
           name: request.name?.split('#')[0],
+          requestHeaders: undefined,
           requestBody: undefined,
+          responseHeaders: undefined,
           responseBody: undefined,
         }),
       },

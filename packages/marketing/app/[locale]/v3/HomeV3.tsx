@@ -264,7 +264,8 @@ function Scene({ links, onThrow }: { links: Links; onThrow: (note: ThrownNote) =
               <PostIt key={note.img} note={note} className={styles.inside} />
             ))}
             {thrown.map((note) => (
-              <span key={note.id} className={styles.thrown}>
+              // Session replays leave out what the person wrote.
+              <span key={note.id} className={`${styles.thrown} ph-no-capture`}>
                 <span>{note.text}</span>
               </span>
             ))}
@@ -534,6 +535,12 @@ function Cases({ links }: { links: Links }) {
                 </small>
               </span>
             </div>
+            <a
+              href={links.signupHref}
+              aria-label={t('start', { task: t(`${key}.task`) })}
+              // Without the word joiners that keep the poster's text on one line.
+              onClick={(event) => links.goAttributed(event, 'cta_section', [t(`${key}.task`).replace(/\u2060/g, '')])}
+            />
           </li>
         ))}
       </ul>
@@ -663,13 +670,14 @@ type HomeV3Props = {
 export default function HomeV3({ initialLoginHref, initialSignupHref, offer, voiceSide }: HomeV3Props) {
   const attributed = useAttributedLinks('home_v3', initialLoginHref, initialSignupHref);
   // What was written goes to the sign-up with any link of the page, so it is not
-  // lost. An example goes only with the link that offers to keep it.
+  // lost. An example goes only with the link that offers to keep it, and a poster
+  // takes its own task.
   const thrown = useRef<ThrownNote[]>([]);
   const links: Links = {
     ...attributed,
-    goAttributed: (event, location) => {
+    goAttributed: (event, location, tasks = []) => {
       const notes = location === 'login' ? [] : thrown.current.filter((note) => location === 'hero' || !note.example);
-      attributed.goAttributed(event, location, notes.map((note) => note.text));
+      attributed.goAttributed(event, location, [...notes.map((note) => note.text), ...tasks]);
     },
   };
   return (

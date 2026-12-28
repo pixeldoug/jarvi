@@ -1284,6 +1284,18 @@
   transform: scale(1.035);
 }
 
+.posters li > a {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+}
+
+/* The poster clips what is outside it. */
+.page .posters li > a:focus-visible {
+  outline-offset: calc(-6 * var(--u));
+}
+
 .posters h3 {
   position: relative;
   padding: calc(26 * var(--u)) calc(18 * var(--u)) 0 calc(20 * var(--u));

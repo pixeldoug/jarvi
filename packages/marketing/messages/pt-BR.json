@@ -679,6 +679,7 @@
       "next": "Ver próximos",
       "listLabel": "Cartazes",
       "pick": "Escolhe um. A gente já deixa a tarefa pronta.",
+      "start": "Começar com a tarefa: {task}",
       "elephant": {
         "title": "A tarefa que você finge que não vê",
         "task": "Agendar check\u2060-\u2060up\u00a0anual",

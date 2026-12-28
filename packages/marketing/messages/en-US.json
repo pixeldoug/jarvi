@@ -679,6 +679,7 @@
       "next": "See next",
       "listLabel": "Posters",
       "pick": "Pick one. We'll have the task ready.",
+      "start": "Start with the task: {task}",
       "elephant": {
         "title": "The task you keep not seeing",
         "task": "Book annual check\u2060-\u2060up",
