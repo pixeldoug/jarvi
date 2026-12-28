@@ -4,6 +4,7 @@ import { trackRegistrationCompleted } from '../lib/openaiPixel';
 import { shouldEmitProductAnalytics, shouldTrackProductUser } from '../lib/productAnalytics';
 import { getFbCookies } from '../lib/metaPixel';
 import { clearOnboardingChatSeed } from '../lib/onboardingChatSeed';
+import { clearSignupTasks } from '../lib/signupTasks';
 import { fetchOfficialOffer, pauseOfferVisit, readOpenAiAdsContext, readOfferVisit, type OfferVisit } from '../lib/attribution';
 import { isLocale } from '@jarvi/shared';
 import { applyLocale, getCurrentLocale, i18n } from '../i18n';
@@ -377,6 +378,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     setToken(null);
     localStorage.removeItem('jarvi_token');
     clearOnboardingChatSeed();
+    clearSignupTasks();
     window.location.href = '/login';
   };
 

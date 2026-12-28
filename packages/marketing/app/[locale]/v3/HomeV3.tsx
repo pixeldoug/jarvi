@@ -26,8 +26,8 @@ import {
 
 import styles from './HomeV3.module.css';
 import type { Locale } from '../../../i18n/locale';
-import { Link } from '../../../i18n/navigation';
 import { SiteFooter } from '../../components/SiteFooter/SiteFooter';
+import { SiteNav } from '../../components/SiteNav/SiteNav';
 import type { OfferPrices } from '../../lib/chatgptOffer';
 import { useAttributedLinks, type CtaLocation } from '../(site)/SiteChrome';
 import { PRICES, currencyForLocale, formatMoney, type Billing } from '../(site)/precos/pricingData';
@@ -150,6 +150,9 @@ function useTypedExample(phrases: string[], idle: boolean) {
 
 type Links = ReturnType<typeof useAttributedLinks>;
 
+/** What left the head in the opening: written by the person, or one of the examples. */
+type ThrownNote = { text: string; example: boolean };
+
 function Cta({ links, location, className = '' }: { links: Links; location: CtaLocation; className?: string }) {
   const t = useTranslations('v3');
   return (
@@ -159,9 +162,9 @@ function Cta({ links, location, className = '' }: { links: Links; location: CtaL
   );
 }
 
-/** Loose on the sky at the top of the page; a glass pill once it scrolls. */
+/** The site's menu, loose on the sky at the top of the page; a glass pill once it scrolls. */
 function Nav({ links }: { links: Links }) {
-  const t = useTranslations('v3.nav');
+  const t = useTranslations('v3');
   const top = useRef<HTMLSpanElement>(null);
   const [stuck, setStuck] = useState(false);
 
@@ -175,25 +178,29 @@ function Nav({ links }: { links: Links }) {
   return (
     <>
       <span ref={top} className={styles.navTop} aria-hidden="true" />
-      <nav className={`${styles.nav} ${stuck ? styles.navStuck : ''}`} aria-label={t('ariaLabel')}>
-        <Link href="/" className={styles.brand} aria-label={t('home')}>
-          <img src="/assets/v2/jarvi-mark.svg" alt="" width={22} height={25} />
-          <span>Jarvi</span>
-        </Link>
-        <a href="#v3-pricing" className={`${styles.navLink} ${styles.navPricing}`}>
-          {t('pricing')}
-        </a>
-        <a href={links.loginHref} className={styles.navLink} onClick={(e) => links.goAttributed(e, 'login')}>
-          {t('login')}
-        </a>
-        <Cta links={links} location="navbar" className={styles.navButton} />
-      </nav>
+      <SiteNav
+        classes={{
+          navBar: `${styles.nav} ${stuck ? styles.navStuck : ''}`,
+          brandRow: styles.brand,
+          navActions: styles.navActions,
+          link: styles.navLink,
+          pricing: styles.navPricing,
+          signup: `${styles.button} ${styles.navButton}`,
+        }}
+        labels={{ login: t('nav.login'), signup: t('cta') }}
+        loginHref={links.loginHref}
+        signupHref={links.signupHref}
+        pricingHref="#v3-pricing"
+        onLoginClick={(event) => links.goAttributed(event, 'login')}
+        onSignupClick={(event) => links.goAttributed(event, 'navbar')}
+        brandLinksHome
+      />
     </>
   );
 }
 
 /** Sections 01 and 02: one sky, joined by a band of clouds. */
-function Scene({ links }: { links: Links }) {
+function Scene({ links, onThrow }: { links: Links; onThrow: (note: ThrownNote) => void }) {
   const t = useTranslations('v3');
   const [value, setValue] = useState('');
   const [focused, setFocused] = useState(false);
@@ -204,8 +211,11 @@ function Scene({ links }: { links: Links }) {
   // What was written leaves the head as a post-it.
   const throwNote = (event: FormEvent) => {
     event.preventDefault();
-    const text = value.trim() || typed.trim() || phrases[0];
+    const written = value.trim();
+    // An empty field throws the whole example, even when it is half typed.
+    const text = written || phrases.find((phrase) => typed && phrase.startsWith(typed)) || phrases[0];
     setThrown((notes) => [...notes.slice(-3), { id: Date.now(), text }]);
+    onThrow({ text, example: !written });
     setValue('');
   };
 
@@ -651,11 +661,26 @@ type HomeV3Props = {
 };
 
 export default function HomeV3({ initialLoginHref, initialSignupHref, offer, voiceSide }: HomeV3Props) {
-  const links = useAttributedLinks('home_v3', initialLoginHref, initialSignupHref);
+  const attributed = useAttributedLinks('home_v3', initialLoginHref, initialSignupHref);
+  // What was written goes to the sign-up with any link of the page, so it is not
+  // lost. An example goes only with the link that offers to keep it.
+  const thrown = useRef<ThrownNote[]>([]);
+  const links: Links = {
+    ...attributed,
+    goAttributed: (event, location) => {
+      const notes = location === 'login' ? [] : thrown.current.filter((note) => location === 'hero' || !note.example);
+      attributed.goAttributed(event, location, notes.map((note) => note.text));
+    },
+  };
   return (
     <main className={`${styles.page} ${poppins.variable} ${kalam.variable} ${dmMono.variable}`}>
       <Nav links={links} />
-      <Scene links={links} />
+      <Scene
+        links={links}
+        onThrow={(note) => {
+          thrown.current = [...thrown.current, note].slice(-10);
+        }}
+      />
       <Product />
       <Apps />
       <Devices />

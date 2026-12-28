@@ -20,10 +20,12 @@
     }
   },
   "nav": {
+    "ariaLabel": "Principal",
     "homeAriaLabel": "Jarvi – página inicial",
     "manifesto": "Manifesto",
     "login": "Login",
-    "signup": "Criar conta"
+    "signup": "Criar conta",
+    "pricing": "Preço"
   },
   "landing": {
     "betaTag": "VERSÃO BETA",
@@ -542,9 +544,6 @@
   },
   "v3": {
     "nav": {
-      "ariaLabel": "Principal",
-      "home": "Jarvi, página inicial",
-      "pricing": "Preço",
       "login": "Entrar"
     },
     "cta": "Testar 7 dias grátis",

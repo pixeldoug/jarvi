@@ -1,4 +1,4 @@
-import type { MouseEvent as ReactMouseEvent } from 'react';
+import type { AnchorHTMLAttributes, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 
 import { getPathname, Link } from '../../../i18n/navigation';
@@ -11,6 +11,10 @@ export type SiteNavClasses = {
   navActions: string;
   /** Optional wrapper around the ghost buttons (landing hides them on mobile). */
   ghostGroup?: string;
+  /** The page's own look for the links and for the sign-up button, instead of the shared Button. */
+  link?: string;
+  pricing?: string;
+  signup?: string;
 };
 
 type AnchorClick = (event: ReactMouseEvent<HTMLAnchorElement>) => void;
@@ -21,6 +25,10 @@ type SiteNavProps = {
   signupHref: string;
   onLoginClick: AnchorClick;
   onSignupClick: AnchorClick;
+  /** Prices on this same page, in place of Manifesto (home v3). */
+  pricingHref?: string;
+  /** The page's own words, when they differ from the `nav` messages. */
+  labels?: { login?: string; signup?: string };
   /** Brand links back home (manifesto); on the landing it is plain text. */
   brandLinksHome?: boolean;
   current?: 'manifesto';
@@ -28,12 +36,25 @@ type SiteNavProps = {
 
 const LOGO_SRC = '/assets/icons/logo-icon.svg';
 
+type NavItemProps = AnchorHTMLAttributes<HTMLAnchorElement> & {
+  href: string;
+  variant: 'ghost' | 'primary';
+  children: ReactNode;
+};
+
+/** The shared Button, or a plain link when the page brings its own class. */
+function NavItem({ variant, className, ...link }: NavItemProps) {
+  return className ? <a className={className} {...link} /> : <Button variant={variant} size="default" {...link} />;
+}
+
 export function SiteNav({
   classes,
   loginHref,
   signupHref,
   onLoginClick,
   onSignupClick,
+  pricingHref,
+  labels,
   brandLinksHome = false,
   current,
 }: SiteNavProps) {
@@ -49,22 +70,28 @@ export function SiteNav({
 
   const ghostButtons = (
     <>
-      <Button
-        href={getPathname({ locale, href: '/manifesto' })}
-        variant="ghost"
-        size="default"
-        aria-current={current === 'manifesto' ? 'page' : undefined}
-      >
-        {t('manifesto')}
-      </Button>
-      <Button href={loginHref} variant="ghost" size="default" onClick={onLoginClick}>
-        {t('login')}
-      </Button>
+      {pricingHref ? (
+        <NavItem href={pricingHref} variant="ghost" className={[classes.link, classes.pricing].filter(Boolean).join(' ')}>
+          {t('pricing')}
+        </NavItem>
+      ) : (
+        <NavItem
+          href={getPathname({ locale, href: '/manifesto' })}
+          variant="ghost"
+          className={classes.link}
+          aria-current={current === 'manifesto' ? 'page' : undefined}
+        >
+          {t('manifesto')}
+        </NavItem>
+      )}
+      <NavItem href={loginHref} variant="ghost" className={classes.link} onClick={onLoginClick}>
+        {labels?.login ?? t('login')}
+      </NavItem>
     </>
   );
 
   return (
-    <nav className={classes.navBar}>
+    <nav className={classes.navBar} aria-label={t('ariaLabel')}>
       {brandLinksHome ? (
         <Link href="/" className={classes.brandRow} aria-label={t('homeAriaLabel')}>
           {brand}
@@ -78,9 +105,9 @@ export function SiteNav({
         ) : (
           ghostButtons
         )}
-        <Button href={signupHref} variant="primary" size="default" onClick={onSignupClick}>
-          {t('signup')}
-        </Button>
+        <NavItem href={signupHref} variant="primary" className={classes.signup} onClick={onSignupClick}>
+          {labels?.signup ?? t('signup')}
+        </NavItem>
       </div>
     </nav>
   );

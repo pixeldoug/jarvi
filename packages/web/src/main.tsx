@@ -11,11 +11,14 @@ import { restoreAttributionToUrl } from './lib/attribution';
 import { initMetaPixel } from './lib/metaPixel';
 import { initOpenAiPixel } from './lib/openaiPixel';
 import { dropInAppBrowserExceptions } from './lib/dropInAppBrowserExceptions';
+import { takeSignupTasks } from './lib/signupTasks';
 import { takeUrlSecrets } from './lib/urlSecrets';
 
 // Before any analytics init: reset/verification tokens and the Gmail OAuth
-// handoff must not be captured with the page URL.
+// handoff must not be captured with the page URL, nor what the person wrote on
+// the site before signing up.
 takeUrlSecrets();
+takeSignupTasks();
 restoreAttributionToUrl();
 
 const posthogKey = import.meta.env.VITE_PUBLIC_POSTHOG_KEY;

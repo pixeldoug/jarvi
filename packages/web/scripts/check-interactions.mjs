@@ -335,6 +335,22 @@ async function checkOnboarding(browser) {
   await page.getByText('Nenhuma tarefa', { exact: true }).waitFor();
   await page.getByText('Crie sua primeira tarefa.', { exact: true }).waitFor();
 
+  // Written on the site before signing up: out of the address at once, kept while
+  // the person leaves and comes back, editable on the last step, then forgotten.
+  const written = ['Pagar a luz & água #1', 'Ligar pra vó às 10h'];
+  const handedOver = new URLSearchParams([...written, ' ligar pra VÓ às 10h ', '  '].map(task => ['task', task]));
+  await Promise.all([waitStep(), page.goto(origin + '/criar-conta#' + handedOver)]);
+  assert.ok(!page.url().includes('#'));
+  assert.ok(!steps.some(step => /luz|vó/i.test(JSON.stringify(step))));
+  await start();
+  const rows = page.locator('input[name="draftTask"]');
+  assert.deepEqual(await rows.evaluateAll(fields => fields.map(field => field.value)), written);
+  await input.fill('Comprar leite');
+  await finish(() => create.click(), [...written, 'Comprar leite']);
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('jarvi:signup-tasks')), null);
+  await start();
+  assert.equal(await rows.count(), 0);
+
   // An ad-only redirect must not erase acquisition, even on the following visit.
   await Promise.all([waitStep(), page.goto(origin + '/criar-conta?ad_id=creative')]);
   assertCampaign(steps.at(-1));

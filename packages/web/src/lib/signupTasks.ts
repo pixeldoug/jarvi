@@ -1,0 +1,49 @@
+/**
+ * Tasks written on the home page before signing up ("Guardar na Jarvi"). The
+ * site hands them over in the URL fragment (`/criar-conta#task=…&task=…`, see
+ * `withSignupTasks` in packages/marketing/app/lib/appLinks.ts): a fragment never
+ * reaches a server. main.tsx moves them out of the address before any analytics
+ * loads, and this tab keeps them until the last step of the sign-up, where they
+ * show up as editable first tasks. Nothing is created without the person.
+ */
+const PARAM = 'task';
+const STORAGE_KEY = 'jarvi:signup-tasks';
+const MAX_TASKS = 10;
+const MAX_LENGTH = 200;
+
+const clean = (values: unknown[]): string[] =>
+  values
+    .filter((value): value is string => typeof value === 'string')
+    .map((value) => value.replace(/\s+/g, ' ').trim().slice(0, MAX_LENGTH))
+    .filter(Boolean)
+    .slice(0, MAX_TASKS);
+
+export function takeSignupTasks(): void {
+  const url = new URL(window.location.href);
+  const params = new URLSearchParams(url.hash.slice(1));
+  if (url.pathname !== '/criar-conta' || !params.has(PARAM)) return;
+  try {
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(clean(params.getAll(PARAM))));
+  } catch {
+    // Blocked storage: the sign-up starts without them.
+  }
+  url.hash = '';
+  window.history.replaceState(window.history.state, '', url.toString());
+}
+
+export function readSignupTasks(): string[] {
+  try {
+    const stored: unknown = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? '[]');
+    return Array.isArray(stored) ? clean(stored) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function clearSignupTasks(): void {
+  try {
+    sessionStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Nothing was stored.
+  }
+}

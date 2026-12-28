@@ -154,6 +154,11 @@
   content: '';
 }
 
+.navActions {
+  display: flex;
+  align-items: center;
+}
+
 .navLink {
   display: flex;
   align-items: center;

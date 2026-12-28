@@ -215,6 +215,30 @@ try {
     await reads(['Anual, 29% a menos', 'R$ 24,90 /mês', 'Cobrança anual de R$ 298,80 ou R$ 34,90 no plano mensal.']);
   }
 
+  // What was written in the opening goes with the sign-up link, in the fragment only:
+  // not in the address that servers and analytics read, and not with the sign-in link.
+  for (const [cta, tasks] of [['Guardar na Jarvi', ['Pagar a luz & água', 'Dentista']], ['Entrar', []]]) {
+    await page.goto(site + '/?utm_source=synthetic');
+    for (const text of ['Pagar a luz & água', 'Dentista']) {
+      await page.locator('#v3-field').fill(text);
+      await page.locator('#v3-field').press('Enter');
+    }
+    const link = page.getByRole('link', { name: cta, exact: true }).first();
+    assert.ok(!(await link.getAttribute('href')).includes('#'));
+    // The app of the build is another address: a blank page stands in for it.
+    const href = new URL(await link.getAttribute('href'));
+    const blank = route => route.fulfill({ contentType: 'text/html', body: '' });
+    await page.route(href.origin + '/**', blank);
+    await link.click();
+    await page.waitForURL(target => target.origin === href.origin);
+    const url = new URL(page.url());
+    assert.equal(url.pathname, href.pathname);
+    await page.unroute(href.origin + '/**', blank);
+    assert.equal(url.searchParams.get('utm_source'), 'synthetic');
+    assert.doesNotMatch(url.search, /luz|Dentista/);
+    assert.deepEqual(new URLSearchParams(url.hash.slice(1)).getAll('task'), tasks);
+  }
+
   // Both home pages answer at their own addresses, out of search.
   for (const path of ['/v3', '/en/v3', '/home-v2', '/en/home-v2']) {
     const response = await page.goto(standard + path);
