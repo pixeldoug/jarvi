@@ -15,6 +15,9 @@ type SceneOptions = {
   reset: () => void;
 };
 
+/** How often to look while the trigger comes into view. */
+const STEPS = Array.from({ length: 20 }, (_, i) => (i + 1) / 20);
+
 /**
  * Plays a scene when the visitor scrolls to it, and again on a later visit.
  * Returns `take`: the visitor touched the piece, so it is theirs from then on.
@@ -36,11 +39,13 @@ export function useScene(options: SceneOptions) {
 
     const arriving = new IntersectionObserver(
       ([entry]) => {
-        // Some browsers call this as soon as the trigger shows, under the threshold.
-        if (entry.intersectionRatio < threshold || stop.current || taken.current) return;
+        // On a short screen (a phone on its side) the trigger may never show that much.
+        const most = (entry.rootBounds?.height ?? window.innerHeight) / entry.boundingClientRect.height;
+        const enough = entry.intersectionRatio >= Math.min(threshold, most * 0.8);
+        if (!entry.isIntersecting || !enough || stop.current || taken.current) return;
         stop.current = latest.current.play();
       },
-      { rootMargin: '-10% 0px -16% 0px', threshold },
+      { rootMargin: '-10% 0px -16% 0px', threshold: STEPS.map((step) => step * threshold) },
     );
     const leaving = new IntersectionObserver(([entry]) => {
       if (entry.isIntersecting || !stop.current || taken.current) return;
