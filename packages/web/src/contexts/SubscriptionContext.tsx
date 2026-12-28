@@ -64,6 +64,9 @@ const defaultSubscription: SubscriptionStatus = {
   planType: null,
 };
 
+/** setTimeout can't wait longer than about 24 days. */
+const DAY_MS = 86_400_000;
+
 const SubscriptionContext = createContext<SubscriptionContextType | null>(null);
 
 interface SubscriptionProviderProps {
@@ -115,7 +118,7 @@ export function SubscriptionProvider({ children }: SubscriptionProviderProps) {
     placeholderData: hasToken ? undefined : defaultSubscription,
   });
 
-  const { data: subscription, isLoading, error: queryError } = query;
+  const { data: subscription, dataUpdatedAt, isLoading, error: queryError } = query;
 
   const error = queryError ? (queryError instanceof Error ? queryError.message : i18n.t('subscription:paymentForm.errors.unknown')) : null;
 
@@ -161,9 +164,10 @@ export function SubscriptionProvider({ children }: SubscriptionProviderProps) {
   useEffect(() => {
     if (subscription?.offerState !== 'current' || subscription.status !== 'trialing' || !subscription.trialEndsAt) return;
     const remaining = Date.parse(subscription.trialEndsAt) - Date.now();
-    const timer = setTimeout(() => void refreshSubscription(), Math.max(1000, remaining + 250));
+    // Ended for this clock but not for the server's: ask again (dataUpdatedAt re-arms it).
+    const timer = setTimeout(() => void refreshSubscription(), remaining > 0 ? Math.min(remaining + 250, DAY_MS) : 5000);
     return () => clearTimeout(timer);
-  }, [subscription?.offerState, subscription?.status, subscription?.trialEndsAt, refreshSubscription]);
+  }, [subscription?.offerState, subscription?.status, subscription?.trialEndsAt, dataUpdatedAt, refreshSubscription]);
 
   const daysLeftInTrial = (() => {
     if (!subscription?.trialEndsAt || subscription.status !== 'trialing') return null;

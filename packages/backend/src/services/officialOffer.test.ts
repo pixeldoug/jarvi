@@ -65,7 +65,7 @@ it('gives every new web account the official offer, with no draw, and can be swa
   let request!: Stripe.Checkout.SessionCreateParams;
   let options: Stripe.RequestOptions | undefined;
   let sessions = 0;
-  t.mock.method(Object.getPrototypeOf(sdk.checkout.sessions), 'create', async (params: Stripe.Checkout.SessionCreateParams, opts?: Stripe.RequestOptions) => {
+  const create = t.mock.method(Object.getPrototypeOf(sdk.checkout.sessions), 'create', async (params: Stripe.Checkout.SessionCreateParams, opts?: Stripe.RequestOptions) => {
     request = params;
     options = opts;
     return { id: 'cs_' + ++sessions, url: 'https://example.test/checkout' };
@@ -389,6 +389,53 @@ it('gives every new web account the official offer, with no draw, and can be swa
   assert.equal(canceled.mock.calls.at(-1)?.arguments[0], 'sub_4');
   assert.equal((await visitForSubscription('sub_4'))?.id, direct.offer_v2_visit_id);
   await assert.rejects(again()); // Fenced by the deletion.
+
+  // Stripe made the session but its answer was lost. Choosing the other plan
+  // reuses the attempt, so Stripe refuses it: the lost page is found and replaced.
+  const lost = await signup('lost@jarvi.test', terms);
+  const visitOf = () => db.get('SELECT * FROM chatgpt_offer_v2_visits WHERE id = ?', [lost.offer_v2_visit_id]);
+  create.mock.mockImplementationOnce(async (params: Stripe.Checkout.SessionCreateParams) => { request = params; throw new Error('Connection lost'); });
+  await assert.rejects(checkout(lost, 'monthly', 3490), /Connection lost/);
+  assert.equal((await visitOf()).checkout_session, null);
+  lastSession = { ...paidSession(), id: 'cs_lost', status: 'open' };
+  const refusal = Object.assign(new Error('Keys for idempotent requests'), { type: 'StripeIdempotencyError' });
+  create.mock.mockImplementationOnce(async () => { throw refusal; });
+  let listed: unknown[] = [{ id: 'cs_someone', client_reference_id: createCheckoutReference(other.id) }];
+  t.mock.method(Object.getPrototypeOf(sdk.checkout.sessions), 'list', async function* () { yield* listed; });
+  await assert.rejects(checkout(lost, 'annual', 29880), refusal);
+  create.mock.mockImplementationOnce(async () => { throw refusal; });
+  listed = [...listed, lastSession];
+  await checkout(lost, 'annual', 29880);
+  assert.equal(expired.mock.calls.at(-1)?.arguments[0], 'cs_lost');
+  assert.equal(request.line_items?.[0].price, 'price_year');
+  assert.equal((await visitOf()).checkout_session, 'cs_' + sessions);
+
+  const offers = await import('./chatgptOffer');
+  const link = (id: string, status: string) => db.run(
+    "UPDATE users SET stripe_customer_id = 'cus_race', stripe_subscription_id = ?, subscription_status = ? WHERE id = ?", [id, status, lost.id]);
+  // The end of a subscription, while the next one is being linked, does not close the next one.
+  await link('sub_race', 'active');
+  const { recordOfferEvent, fenceDeletion } = offers;
+  await recordOfferEvent(lost.offer_v2_visit_id, 'checkout_completed', 'sub_race', Date.now());
+  const record = t.mock.method(offers, 'recordOfferEvent', async (...args: Parameters<typeof recordOfferEvent>) => {
+    await link('sub_next', 'active');
+    return recordOfferEvent(...args);
+  });
+  assert.equal(await deliver('evt_race', 'customer.subscription.deleted', { id: 'sub_race', customer: 'cus_race', metadata: request.metadata }), 200);
+  record.mock.restore();
+  assert.equal((await accountOffer(lost.id))?.subscription_status, 'active');
+
+  // Another tab cancels and opens a new checkout just before the deletion: that page is closed too.
+  const fence = t.mock.method(offers, 'fenceDeletion', async (visit: string) => {
+    await link('sub_next', 'canceled');
+    await db.run("UPDATE chatgpt_offer_v2_visits SET checkout_session = 'cs_other_tab' WHERE id = ?", [visit]);
+    return fenceDeletion(visit);
+  });
+  lastSession = { ...paidSession(), id: 'cs_other_tab', status: 'open' };
+  await cancelSubscriptionForDeletion(lost.id, true);
+  fence.mock.restore();
+  assert.equal(expired.mock.calls.at(-1)?.arguments[0], 'cs_other_tab');
+  assert.equal((await db.get('SELECT COUNT(*) AS n FROM chatgpt_offer_v2_cleanup')).n, 0);
 
   // Swap to B, then to A: only the next accounts change.
   process.env.JARVI_OFFICIAL_OFFER = 'B';

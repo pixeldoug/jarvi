@@ -68,8 +68,9 @@ try {
   let official = { id: 'official:C', variant: 'C' };
   let registration;
   let whatsapp;
+  let newUser = true;
   // Like the API: new accounts need the terms of today, and none when there are none.
-  const refused = body => (official ? body.offerVisit !== official.id : !!body.offerVisit);
+  const refused = body => newUser && (official ? body.offerVisit !== official.id : !!body.offerVisit);
   const changed = { status: 409, json: { code: 'OFFER_CHANGED', error: 'A oferta mudou. Confira as condições e tente de novo.' } };
   let checkout;
   let account = { offerState: 'pending', status: 'none' };
@@ -94,7 +95,7 @@ try {
       if (path === '/api/onboarding/whatsapp/verify') {
         whatsapp = req.postDataJSON();
         return route.fulfill(refused(whatsapp) ? changed
-          : { json: { token: 'local-test', isNewUser: true, user: { id: 'synthetic', name: 'Ana', authProvider: 'whatsapp', hasOffer: true, locale: 'pt-BR' } } });
+          : { json: { token: 'local-test', isNewUser: newUser, user: { id: 'synthetic', name: 'Ana', authProvider: 'whatsapp', hasOffer: true, locale: 'pt-BR' } } });
       }
       if (path === '/api/subscriptions/checkout') {
         checkout = req.postDataJSON();
@@ -282,8 +283,24 @@ try {
   await page.waitForFunction(() => localStorage.getItem('jarvi_token'));
   assert.deepEqual([whatsapp.offerVisit, whatsapp.code], ['official:C', '123456']);
   await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
-  // Grátis/Pro again: no card terms on the form.
+  // Someone who already has an account signs in even if the visit was used in another tab.
   official = null;
+  newUser = false;
+  await page.context().addCookies([{ name: COOKIE, value: visit + '.C.synthetic', url: app }]);
+  await page.goto(app + '/login/whatsapp?utm_source=chatgpt&utm_medium=cpc&utm_campaign=synthetic');
+  await page.getByText(/teste de 7 dias exige cartão de crédito/).waitFor();
+  await page.locator('#whatsapp-phone').fill('11999990000');
+  await page.locator('form button[type="submit"]').click();
+  await digit.waitFor();
+  await page.context().addCookies([{ name: COOKIE, value: visit + '.paused', url: app }]);
+  await digit.click();
+  await page.keyboard.type('123456');
+  await page.waitForFunction(() => localStorage.getItem('jarvi_token'));
+  assert.equal(whatsapp.offerVisit, visit, 'the terms on screen');
+  newUser = true;
+  await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+  await page.context().clearCookies();
+  // Grátis/Pro again: no card terms on the form.
   await page.goto(app + '/criar-conta');
   await page.locator('#account-email').waitFor();
   await page.waitForLoadState('networkidle');
@@ -306,6 +323,18 @@ try {
   await page.getByRole('button', { name: 'Continuar no Stripe' }).nth(1).click();
   await page.getByText(/Aguardando confirmação/).waitFor();
   assert.deepEqual(checkout, prices[1]);
+
+  // The trial ends for this clock before the server's: the app asks again until it closes.
+  account = { offerState: 'current', status: 'trialing', isActive: true, trialEndsAt: new Date(Date.now() + 2500).toISOString() };
+  let asked = 0;
+  const count = req => { if (req.url().endsWith('/api/subscriptions/status')) asked++; };
+  await page.goto(app + '/tasks');
+  await page.getByText(/Continuar no Stripe|Assinar no Stripe/).first().waitFor({ state: 'detached' });
+  page.on('request', count);
+  while (asked < 2) await page.waitForRequest('**/api/subscriptions/status', { timeout: 12000 });
+  account = { offerState: 'inactive', status: 'none', canResubscribe: true };
+  await page.getByRole('heading', { name: 'Assine o Pro de novo' }).waitFor({ timeout: 12000 });
+  page.off('request', count);
 
   // Canceled: the same account can subscribe again, told that it pays today.
   account = { offerState: 'inactive', status: 'canceled', canResubscribe: true };

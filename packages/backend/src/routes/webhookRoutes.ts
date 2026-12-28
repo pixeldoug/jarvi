@@ -568,9 +568,11 @@ async function handleSubscriptionDeleted(subscription: Stripe.Subscription, crea
 
   console.log(`🗑️ Subscription cancelled for user ${user.email}`);
 
-  // Update subscription status to canceled
+  // Update subscription status to canceled. A new subscription may have been
+  // linked since the user was read: the write must not close that one.
   await updateUserSubscription(user.id, {
     subscriptionStatus: 'canceled',
+    expectedSubscriptionId: user.stripe_subscription_id === subscription.id ? subscription.id : undefined,
   });
 
   // TODO: Send cancellation confirmation email

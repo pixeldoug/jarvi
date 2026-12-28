@@ -401,6 +401,14 @@ it('isolates new accounts, gates C on verified checkout and reports mature expos
     C.scheduled_cancellations, C.payers_per_visitor], [c.length - 1, 1, 1, 100, 1, 1, 1 / (c.length - 1)]);
   assert.equal(C.payment_failures, 1);
   assert.equal(B.payment_failures, 1);
+  // The official offer only has rows of accounts: no visitors, so no rate per visitor.
+  await db.run("INSERT INTO chatgpt_offer_v2_visits (id, campaign, variant, exposed_ms) VALUES ('official-row', 'official', 'C', ?)", [Date.now() - 1000]);
+  await recordOfferEvent('official-row', 'payment', 'in_official', Date.now(), 3490, 'BRL');
+  const official = (await db.all(sql, { ':as_of_ms': cut })).find((row) => row.campaign === 'official');
+  assert.deepEqual([official.visitors, official.payers_per_visitor, official.brl_minor_per_visitor], [null, null, null]);
+  assert.deepEqual([official.payers, official.gross_brl_minor], [1, 3490]);
+  await db.run("DELETE FROM chatgpt_offer_v2_events WHERE visit_id = 'official-row'");
+  await db.run("DELETE FROM chatgpt_offer_v2_visits WHERE id = 'official-row'");
   // A second C account cancels during the trial. The existing cancellation
   // method acts immediately. The account can come back, paying at once, but cannot restart the trial.
   const { updateUserSubscription } = await import('./stripeService');
