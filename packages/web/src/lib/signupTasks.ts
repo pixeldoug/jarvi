@@ -18,10 +18,11 @@ const clean = (values: unknown[]): string[] =>
     .filter(Boolean)
     .slice(0, MAX_TASKS);
 
-export function takeSignupTasks(): void {
+/** True when this address brought tasks. */
+export function takeSignupTasks(): boolean {
   const url = new URL(window.location.href);
   const params = new URLSearchParams(url.hash.slice(1));
-  if (url.pathname !== '/criar-conta' || !params.has(PARAM)) return;
+  if (url.pathname !== '/criar-conta' || !params.has(PARAM)) return false;
   try {
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(clean(params.getAll(PARAM))));
   } catch {
@@ -29,6 +30,7 @@ export function takeSignupTasks(): void {
   }
   url.hash = '';
   window.history.replaceState(window.history.state, '', url.toString());
+  return true;
 }
 
 export function readSignupTasks(): string[] {

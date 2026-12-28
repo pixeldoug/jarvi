@@ -18,7 +18,7 @@ import { takeUrlSecrets } from './lib/urlSecrets';
 // handoff must not be captured with the page URL, nor what the person wrote on
 // the site before signing up.
 takeUrlSecrets();
-takeSignupTasks();
+const broughtTasks = takeSignupTasks();
 restoreAttributionToUrl();
 
 const posthogKey = import.meta.env.VITE_PUBLIC_POSTHOG_KEY;
@@ -34,6 +34,19 @@ if (posthogKey) {
     persistence: 'localStorage+cookie',
     cross_subdomain_cookie: true,
     before_send: dropInAppBrowserExceptions,
+    // The browser's own record of this page load keeps the first address, tasks
+    // included, and session replays read it. Only here: a mask of our own turns
+    // off PostHog's scrubbing of bodies, so they go too.
+    ...(broughtTasks && {
+      session_recording: {
+        maskCapturedNetworkRequestFn: (request) => ({
+          ...request,
+          name: request.name?.split('#')[0],
+          requestBody: undefined,
+          responseBody: undefined,
+        }),
+      },
+    }),
   });
   posthog.register({ platform: 'app' });
   // i18n starts before PostHog; later changes register it on their own.
