@@ -337,7 +337,7 @@ async function checkOnboarding(browser) {
 
   // Written on the site before signing up: out of the address at once, kept while
   // the person leaves and comes back, editable on the last step, then forgotten.
-  const written = ['Pagar a luz & água #1', 'Ligar pra vó às 10h'];
+  const written = ['Pagar a luz & água #1', 'Ligar pra vó às 10h', ...Array.from({ length: 9 }, (_, i) => 'Item ' + i)];
   const handedOver = new URLSearchParams([...written, ' ligar pra VÓ às 10h ', '  '].map(task => ['task', task]));
   await Promise.all([waitStep(), page.goto(origin + '/criar-conta#' + handedOver)]);
   assert.ok(!page.url().includes('#'));

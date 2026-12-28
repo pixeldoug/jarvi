@@ -8,7 +8,8 @@
  */
 const PARAM = 'task';
 const STORAGE_KEY = 'jarvi:signup-tasks';
-const MAX_TASKS = 10;
+/** The site sends up to 10 notes and the task of a poster. */
+const MAX_TASKS = 11;
 const MAX_LENGTH = 200;
 
 const clean = (values: unknown[]): string[] =>
