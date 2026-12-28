@@ -1,4 +1,5 @@
 import { checkoutEnabled, linkedIntegrations, enrolling, expose, needsSubscription, officialToken, officialVariant, subscriptionEnded } from '../services/chatgptOffer';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { Router, Request, Response } from 'express';
 import { authenticateToken } from '../middleware/auth';
 import {
@@ -36,12 +37,18 @@ router.get('/official-offer', async (req, res) => {
   });
 });
 
+/** Compares digests, so the time taken says nothing about the key or its length. */
+const sameSecret = (sent: string, expected: string): boolean => {
+  const digest = (value: string) => createHash('sha256').update(value).digest();
+  return timingSafeEqual(digest(sent), digest(expected));
+};
+
 // Server-to-server only. The marketing proxy passes the three campaign fields
 // and an opaque cookie, never oppref, account details, or a requested arm.
 router.post('/offer', async (req, res) => {
   res.setHeader('Cache-Control', 'private, no-store');
   const key = process.env.JARVI_CHATGPT_PROXY_KEY;
-  if (!enrolling() || !key || req.get('authorization') !== 'Bearer ' + key) {
+  if (!enrolling() || !key || !sameSecret(req.get('authorization') ?? '', 'Bearer ' + key)) {
     res.sendStatus(404);
     return;
   }
@@ -100,12 +107,16 @@ router.get('/prices', authenticateToken, async (req: Request, res: Response) => 
   }
 });
 
+/**
+ * Where Stripe sends the person back. Production without APP_URL returns to the
+ * published app (as the e-mails do), never to localhost. An APP_URL that is not
+ * a valid HTTPS address throws, so the route fails before anyone gets to pay.
+ */
 const appOrigin = (): string => {
-  try {
-    return new URL(process.env.APP_URL || 'http://localhost:3000').origin;
-  } catch {
-    return 'http://localhost:3000';
-  }
+  const production = process.env.NODE_ENV === 'production';
+  const url = new URL(process.env.APP_URL?.trim() || (production ? 'https://app.jarvi.life' : 'http://localhost:3000'));
+  if (production && url.protocol !== 'https:') throw new Error('APP_URL must be an HTTPS address');
+  return url.origin;
 };
 
 /** A client-sent redirect URL, only when it points back to the app. */
@@ -362,7 +373,7 @@ router.post('/portal', authenticateToken, async (req: Request, res: Response) =>
       return;
     }
 
-    const returnUrl = req.singlePlanOffer ? safeAppUrl(undefined, '/') : (req.body.returnUrl as string) || process.env.APP_URL || 'http://localhost:3000';
+    const returnUrl = safeAppUrl(req.singlePlanOffer ? undefined : req.body?.returnUrl, '/');
     const { url } = await createPortalSession(user.id, returnUrl, req.locale, req.body?.page === 'plan');
 
     res.json({ url });

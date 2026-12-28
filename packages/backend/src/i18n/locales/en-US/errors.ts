@@ -271,7 +271,7 @@ const errors = {
   },
 
   subscription: {
-    offerChanged: 'This offer is no longer available. Check the terms before trying again.',
+    offerChanged: 'The terms for new accounts changed. Check them before trying again. If you don\'t see them, reload the page.',
     required: 'You need an active subscription to access this.',
     requiredAny: 'You need a subscription to access this.',
     verifyFailed: "We couldn't verify your subscription.",

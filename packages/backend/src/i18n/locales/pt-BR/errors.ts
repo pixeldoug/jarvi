@@ -277,7 +277,7 @@ const errors = {
   },
 
   subscription: {
-    offerChanged: 'Esta oferta não está mais disponível. Confira as condições antes de tentar de novo.',
+    offerChanged: 'As condições para contas novas mudaram. Confira antes de tentar de novo. Se elas não aparecerem, recarregue a página.',
     required: 'É preciso uma assinatura ativa para acessar isso.',
     requiredAny: 'É preciso uma assinatura para acessar isso.',
     verifyFailed: 'Não foi possível verificar sua assinatura.',

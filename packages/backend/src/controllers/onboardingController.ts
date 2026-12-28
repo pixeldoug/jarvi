@@ -1027,11 +1027,13 @@ export const verifyOnboardingWhatsapp = async (req: Request, res: Response): Pro
       return;
     }
 
-    await deleteOnboardingOtp(phone);
-
     const optionalUserId = readOptionalUserId(req);
     await releaseUnverifiedPhoneClaim(phone);
     const existingByPhone = await getUserByPhone(phone);
+    // A new account can still be refused below, when the offer changed while the
+    // form was open. Its code is used up only once the account exists, so the
+    // person confirms the new terms and sends the same code again.
+    if (optionalUserId || existingByPhone) await deleteOnboardingOtp(phone);
     let user = existingByPhone;
     let isNewUser = false;
 
@@ -1047,6 +1049,7 @@ export const verifyOnboardingWhatsapp = async (req: Request, res: Response): Pro
       user = await getUserById(existingByPhone.id);
     } else {
       user = await createWhatsappUser(phone, signupLocale(req), signupAttributionJson(req.body), req);
+      await deleteOnboardingOtp(phone);
       isNewUser = true;
     }
 

@@ -125,10 +125,11 @@ it('gives every new web account the official offer, with no draw, and can be swa
     authenticateToken(req, res as unknown as Response, err => err ? reject(err) : resolve(200));
   });
 
-  // Any origin gets it: direct, another campaign, or a form that named the terms.
-  const direct = await signup('direct@jarvi.test');
-  const other = await signup('other@jarvi.test', { utmSource: 'instagram', utmMedium: 'paid', utmCampaign: 'stories' });
-  const named = await signup('named@jarvi.test', { offerVisit: 'official:C' });
+  // Any origin gets it, once the form showed the terms: direct or another campaign.
+  const terms = { offerVisit: 'official:C' };
+  const direct = await signup('direct@jarvi.test', terms);
+  const other = await signup('other@jarvi.test', { ...terms, utmSource: 'instagram', utmMedium: 'paid', utmCampaign: 'stories' });
+  const named = await signup('named@jarvi.test', terms);
   for (const row of [direct, other, named]) {
     assert.equal(row.subscription_status, 'none');
     assert.equal(row.trial_ends_at, null);
@@ -142,6 +143,7 @@ it('gives every new web account the official offer, with no draw, and can be swa
   }
   assert.equal((await db.get("SELECT COUNT(DISTINCT offer_v2_visit_id) AS n FROM users")).n, 3);
   // Terms the person did not see never open an account.
+  assert.equal(await signup('open-before-the-offer@jarvi.test', {}, 409), undefined);
   assert.equal(await signup('stale-b@jarvi.test', { offerVisit: 'official:B' }, 409), undefined);
   assert.equal(await signup('stale-visit@jarvi.test', { offerVisit: drawn.id }, 409), undefined);
   assert.equal(await signup('forged@jarvi.test', { offerVisit: randomUUID() }, 409), undefined);
@@ -157,20 +159,44 @@ it('gives every new web account the official offer, with no draw, and can be swa
   t.mock.method(OAuth2Client.prototype, 'verifyIdToken', async () => ({
     getPayload: () => ({ email: 'google@jarvi.test', email_verified: true, name: 'Teste' }),
   }));
-  const google = () => googleAuth({ headers: { 'user-agent': browser }, body: { idToken: 'local' } } as unknown as Request,
-    { json() {} } as unknown as Response);
-  await google();
+  const reply = () => {
+    const result = { status: 200, code: undefined as string | undefined };
+    const res = { status(code: number) { result.status = code; return this; }, json(body: { code?: string }) { result.code = body.code; } };
+    return { result, res: res as unknown as Response };
+  };
+  const google = async (extra: Record<string, unknown> = {}) => {
+    const { result, res } = reply();
+    await googleAuth({ headers: { 'user-agent': browser }, body: { idToken: 'local', ...extra } } as unknown as Request, res);
+    return result;
+  };
+  assert.deepEqual(await google(), { status: 409, code: 'OFFER_CHANGED' });
+  assert.equal(await db.get("SELECT id FROM users WHERE email = 'google@jarvi.test'"), undefined);
+  await google(terms);
   const provider = await db.get("SELECT * FROM users WHERE email = 'google@jarvi.test'");
   assert.equal((await accountOffer(provider.id))?.variant, 'C');
-  await google(); // Signing in again changes nothing.
+  assert.equal((await google()).status, 200); // Signing in again asks and changes nothing.
   assert.equal((await db.get("SELECT offer_v2_visit_id AS id FROM users WHERE email = 'google@jarvi.test'")).id, provider.offer_v2_visit_id);
   const phone = '+15550108888';
   const now = new Date().toISOString();
-  await db.run(`INSERT INTO onboarding_whatsapp_otps
+  const sendCode = () => db.run(`INSERT INTO onboarding_whatsapp_otps
     (phone, code, expires_at, attempt_count, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?)`,
     [phone, '123456', new Date(Date.now() + 60000).toISOString(), now, now]);
-  await verifyOnboardingWhatsapp({ body: { phone, code: '123456' }, headers: { 'user-agent': browser } } as unknown as Request,
-    { json() {} } as unknown as Response);
+  const whatsapp = async (extra: Record<string, unknown> = {}) => {
+    const { result, res } = reply();
+    await verifyOnboardingWhatsapp({ body: { phone, code: '123456', ...extra }, headers: { 'user-agent': browser } } as unknown as Request, res);
+    return result;
+  };
+  await sendCode();
+  // Refused for the terms, not for the code: the same code works after confirming.
+  assert.deepEqual(await whatsapp({ offerVisit: 'official:B' }), { status: 409, code: 'OFFER_CHANGED' });
+  assert.deepEqual(await whatsapp(), { status: 409, code: 'OFFER_CHANGED' });
+  assert.equal(await db.get('SELECT id FROM users WHERE whatsapp_phone = ?', [phone]), undefined);
+  assert.equal((await whatsapp(terms)).status, 200);
+  // Used once, for the new account and for the next sign-in.
+  assert.deepEqual(await whatsapp(terms), { status: 400, code: 'CODE_NOT_FOUND' });
+  await sendCode();
+  assert.equal((await whatsapp()).status, 200);
+  assert.equal((await whatsapp()).code, 'CODE_NOT_FOUND');
   const wa = await db.get('SELECT * FROM users WHERE whatsapp_phone = ?', [phone]);
   assert.equal((await accountOffer(wa.id))?.variant, 'C');
   assert.equal(await access(wa), 403);
