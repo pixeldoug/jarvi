@@ -328,7 +328,7 @@ export function NoteCard({ className = '' }: { className?: string }) {
       className={`${styles.note} ${className}`}
       role="group"
       aria-label={t('window')}
-      onClickCapture={stage === 'ready' ? undefined : skip}
+      onClickCapture={skip}
     >
       <div className={styles.noteTop} aria-hidden="true">
         <i><ArrowLeft /></i>

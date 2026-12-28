@@ -124,7 +124,8 @@ function TaskRow({
   const dateLabel = formatDraftDate(dueDate, time, locale);
 
   return (
-    <div className={styles.row}>
+    // The label repeats the title, so session replays leave out the rows already written.
+    <div className={`${styles.row} ${autoFocus ? '' : 'ph-no-capture'}`}>
       <div className={styles.content}>
         {!simple && (
           <TaskCheckbox

@@ -36,7 +36,8 @@ export function useScene(options: SceneOptions) {
 
     const arriving = new IntersectionObserver(
       ([entry]) => {
-        if (!entry.isIntersecting || stop.current || taken.current) return;
+        // Some browsers call this as soon as the trigger shows, under the threshold.
+        if (entry.intersectionRatio < threshold || stop.current || taken.current) return;
         stop.current = latest.current.play();
       },
       { rootMargin: '-10% 0px -16% 0px', threshold },

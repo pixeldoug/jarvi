@@ -70,13 +70,10 @@ export function useAttributedLinks(
     const target = withSignupTasks(url, tasks);
     link.href = url;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
-      if (target === url) return;
-      // The browser opens the new tab right after this. The link then goes back,
-      // because analytics read the address of the links that are clicked.
-      link.href = target;
-      window.setTimeout(() => {
-        link.href = url;
-      });
+      if (target === url || event.altKey) return;
+      // Not through the link: session replays record its address.
+      event.preventDefault();
+      window.open(target, '_blank', 'noopener');
       return;
     }
     event.preventDefault();

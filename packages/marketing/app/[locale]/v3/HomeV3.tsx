@@ -28,6 +28,7 @@ import styles from './HomeV3.module.css';
 import type { Locale } from '../../../i18n/locale';
 import { SiteFooter } from '../../components/SiteFooter/SiteFooter';
 import { SiteNav } from '../../components/SiteNav/SiteNav';
+import { linkClicks } from '../../lib/linkClicks';
 import type { OfferPrices } from '../../lib/chatgptOffer';
 import { useAttributedLinks, type CtaLocation } from '../(site)/SiteChrome';
 import { PRICES, currencyForLocale, formatMoney, type Billing } from '../(site)/precos/pricingData';
@@ -156,7 +157,7 @@ type ThrownNote = { text: string; example: boolean };
 function Cta({ links, location, className = '' }: { links: Links; location: CtaLocation; className?: string }) {
   const t = useTranslations('v3');
   return (
-    <a href={links.signupHref} className={`${styles.button} ${className}`} onClick={(e) => links.goAttributed(e, location)}>
+    <a href={links.signupHref} className={`${styles.button} ${className}`} {...linkClicks((e) => links.goAttributed(e, location))}>
       {t('cta')}
     </a>
   );
@@ -249,7 +250,7 @@ function Scene({ links, onThrow }: { links: Links; onThrow: (note: ThrownNote) =
           {thrown.length ? (
             <>
               {t('hero.thrown')}{' '}
-              <a href={links.signupHref} onClick={(e) => links.goAttributed(e, 'hero')}>
+              <a href={links.signupHref} {...linkClicks((e) => links.goAttributed(e, 'hero'))}>
                 {t('hero.thrownCta')}
               </a>
             </>
@@ -539,7 +540,7 @@ function Cases({ links }: { links: Links }) {
               href={links.signupHref}
               aria-label={t('start', { task: t(`${key}.task`) })}
               // Without the word joiners that keep the poster's text on one line.
-              onClick={(event) => links.goAttributed(event, 'cta_section', [t(`${key}.task`).replace(/\u2060/g, '')])}
+              {...linkClicks((e) => links.goAttributed(e, 'cta_section', [t(`${key}.task`).replace(/\u2060/g, '')]))}
             />
           </li>
         ))}

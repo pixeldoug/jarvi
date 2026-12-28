@@ -345,6 +345,7 @@ async function checkOnboarding(browser) {
   await start();
   const rows = page.locator('input[name="draftTask"]');
   assert.deepEqual(await rows.evaluateAll(fields => fields.map(field => field.value)), written);
+  assert.equal(await page.locator('.ph-no-capture input[name="draftTask"]').count(), written.length, 'out of session replays');
   await input.fill('Comprar leite');
   await finish(() => create.click(), [...written, 'Comprar leite']);
   assert.equal(await page.evaluate(() => sessionStorage.getItem('jarvi:signup-tasks')), null);

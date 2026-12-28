@@ -232,8 +232,16 @@ try {
     const href = new URL(await link.getAttribute('href'));
     const blank = route => route.fulfill({ contentType: 'text/html', body: '' });
     await page.route(href.origin + '/**', blank);
+    // The middle button opens the same address in a new tab.
+    await page.context().route(href.origin + '/**', blank);
+    const [tab] = await Promise.all([page.context().waitForEvent('page'), link.click({ button: 'middle' })]);
+    await tab.waitForURL(target => target.origin === href.origin);
+    assert.ok(!(await link.getAttribute('href')).includes('#'));
     await link.click();
     await page.waitForURL(target => target.origin === href.origin);
+    assert.equal(tab.url(), page.url());
+    await tab.close();
+    await page.context().unroute(href.origin + '/**', blank);
     const url = new URL(page.url());
     assert.equal(url.pathname, href.pathname);
     await page.unroute(href.origin + '/**', blank);

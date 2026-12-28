@@ -3,6 +3,7 @@ import { useLocale, useTranslations } from 'next-intl';
 
 import { getPathname, Link } from '../../../i18n/navigation';
 import { Button } from '../Button/Button';
+import { linkClicks } from '../../lib/linkClicks';
 
 /** Class names from the host page's CSS module (landing / manifesto). */
 export type SiteNavClasses = {
@@ -43,7 +44,8 @@ type NavItemProps = AnchorHTMLAttributes<HTMLAnchorElement> & {
 };
 
 /** The shared Button, or a plain link when the page brings its own class. */
-function NavItem({ variant, className, ...link }: NavItemProps) {
+function NavItem({ variant, className, onClick, ...props }: NavItemProps) {
+  const link = { ...props, ...linkClicks(onClick) };
   return className ? <a className={className} {...link} /> : <Button variant={variant} size="default" {...link} />;
 }
 
