@@ -117,11 +117,13 @@ export async function signupOffer(token: unknown, internalEnd: string, attrs?: {
 }, userAgent?: string | string[]) {
   const official = officialVariant();
   if (official) {
-    // The form showed other terms (an old tab, or a visit from the experiment).
-    if (token && token !== officialToken(official)) throw new OfferChanged();
+    const web = isWebBrowser(userAgent);
+    // The form showed other terms (an old tab, or a visit from the experiment) or
+    // none: it was open before the offer was turned on. Ask for a new confirmation.
+    if (token ? token !== officialToken(official) : web) throw new OfferChanged();
     // The native apps cannot sell a subscription: accounts created there keep
     // Grátis/Pro instead of being locked out with no way to add a card.
-    if (!isWebBrowser(userAgent)) return { id: null, status: 'trialing', trialEndsAt: internalEnd };
+    if (!web) return { id: null, status: 'trialing', trialEndsAt: internalEnd };
     // One row per account, not per visitor. It fixes the terms of this account.
     const row = await one<Visit>(
       'INSERT INTO chatgpt_offer_v2_visits (id, campaign, variant, exposed_ms) VALUES (?, ?, ?, ?) RETURNING id, variant',

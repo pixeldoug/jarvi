@@ -61,6 +61,10 @@ try {
 
   let official = { id: 'official:C', variant: 'C' };
   let registration;
+  let whatsapp;
+  // Like the API: new accounts need the terms of today, and none when there are none.
+  const refused = body => (official ? body.offerVisit !== official.id : !!body.offerVisit);
+  const changed = { status: 409, json: { code: 'OFFER_CHANGED', error: 'A oferta mudou. Confira as condições e tente de novo.' } };
   let checkout;
   let account = { offerState: 'pending', status: 'none' };
   const prices = [
@@ -78,10 +82,13 @@ try {
       }
       if (path === '/api/auth/register') {
         registration = req.postDataJSON();
-        if (registration.offerVisit && registration.offerVisit !== official?.id) {
-          return route.fulfill({ status: 409, json: { code: 'OFFER_CHANGED', error: 'A oferta mudou. Confira as condições e tente de novo.' } });
-        }
-        return route.fulfill({ json: { pendingVerification: true } });
+        return route.fulfill(refused(registration) ? changed : { json: { pendingVerification: true } });
+      }
+      if (path === '/api/onboarding/whatsapp/request') return route.fulfill({ json: { success: true } });
+      if (path === '/api/onboarding/whatsapp/verify') {
+        whatsapp = req.postDataJSON();
+        return route.fulfill(refused(whatsapp) ? changed
+          : { json: { token: 'local-test', isNewUser: true, user: { id: 'synthetic', name: 'Ana', authProvider: 'whatsapp', hasOffer: true, locale: 'pt-BR' } } });
       }
       if (path === '/api/subscriptions/checkout') {
         checkout = req.postDataJSON();
@@ -219,6 +226,36 @@ try {
   await submit('new@jarvi.test');
   await page.waitForURL('**/verify-pending*');
   assert.equal(registration.offerVisit, 'official:C');
+  // The offer is turned on while the form is open: no account before the terms show.
+  official = null;
+  await page.goto(app + '/criar-conta');
+  await page.locator('#account-email').waitFor();
+  await page.waitForLoadState('networkidle');
+  official = { id: 'official:C', variant: 'C' };
+  await submit('early@jarvi.test');
+  await page.getByText(/teste de 7 dias exige cartão de crédito/).waitFor();
+  assert.equal(registration.offerVisit, undefined);
+  await submit('early@jarvi.test');
+  await page.waitForURL('**/verify-pending*');
+  assert.equal(registration.offerVisit, 'official:C');
+  // Same on WhatsApp, where the code on screen goes again without asking for another.
+  official = null;
+  await page.goto(app + '/login/whatsapp');
+  await page.locator('#whatsapp-phone').fill('11999990000');
+  await page.waitForLoadState('networkidle');
+  await page.locator('form button[type="submit"]').click();
+  const digit = page.locator('input[autocomplete="one-time-code"]').first();
+  await digit.waitFor();
+  official = { id: 'official:C', variant: 'C' };
+  await digit.click();
+  await page.keyboard.type('123456');
+  await page.getByText(/teste de 7 dias exige cartão de crédito/).waitFor();
+  assert.equal(whatsapp.offerVisit, undefined);
+  await shot('whatsapp-condicoes-390');
+  await page.getByRole('button', { name: 'Continuar', exact: true }).click();
+  await page.waitForFunction(() => localStorage.getItem('jarvi_token'));
+  assert.deepEqual([whatsapp.offerVisit, whatsapp.code], ['official:C', '123456']);
+  await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
   // Grátis/Pro again: no card terms on the form.
   official = null;
   await page.goto(app + '/criar-conta');
