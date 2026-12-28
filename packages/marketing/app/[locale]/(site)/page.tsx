@@ -45,6 +45,6 @@ export default async function Page({ params, searchParams }: PageProps) {
   // HomeV3 says that the trial takes a card, so it is the home page only while
   // that is the offer sign-up gives everyone (JARVI_OFFICIAL_OFFER=C, confirmed
   // by the API). With any other offer the previous home page tells the truth.
-  if (offer?.variant === 'C' && offer.official) return <HomeV3 {...links} />;
+  if (offer?.variant === 'C' && offer.official) return <HomeV3 offer={offer} {...links} />;
   return <HomeV2 offer={offer} {...links} />;
 }

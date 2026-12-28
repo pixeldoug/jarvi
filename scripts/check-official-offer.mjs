@@ -20,7 +20,12 @@ const api = createServer((req, res) => {
     ...(english ? { currency: 'USD', monthly: 600, annual: 4800 } : { currency: 'BRL', monthly: 3490, annual: 29880 }) }));
 });
 const standardApi = createServer((_req, res) => res.writeHead(204).end());
-for (const server of [api, standardApi]) {
+// Other amounts, and reais on every page: Stripe without the prices in dollars.
+const repricedApi = createServer((_req, res) => {
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ id: 'official:C', variant: 'C', currency: 'BRL', monthly: 3990, annual: 35880 }));
+});
+for (const server of [api, standardApi, repricedApi]) {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
 }
@@ -44,10 +49,11 @@ async function startSite(port, origin) {
 const app = 'http://localhost:39198';
 let browser;
 try {
-  const [site, offline, standard] = await Promise.all([
+  const [site, offline, standard, repriced] = await Promise.all([
     startSite(39191, 'http://127.0.0.1:' + api.address().port),
     startSite(39192, 'http://127.0.0.1:9'), // Nothing listens here.
     startSite(39193, 'http://127.0.0.1:' + standardApi.address().port),
+    startSite(39194, 'http://127.0.0.1:' + repricedApi.address().port),
   ]);
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   const page = await browser.newPage({ locale: 'pt-BR', reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
@@ -75,7 +81,7 @@ try {
     const req = route.request();
     const url = new URL(req.url());
     const path = url.pathname;
-    if ([site, offline, standard].includes(url.origin) && !path.startsWith('/ingest')) return route.continue();
+    if ([site, offline, standard, repriced].includes(url.origin) && !path.startsWith('/ingest')) return route.continue();
     if (path.startsWith('/api/')) {
       if (path === '/api/subscriptions/official-offer') {
         return official ? route.fulfill({ json: official }) : route.fulfill({ status: 204 });
@@ -187,6 +193,26 @@ try {
   await page.getByText('Para sempre').first().waitFor();
   await page.getByText('Como funciona o plano Grátis?').waitFor();
   assert.equal(await page.getByRole('radio', { name: 'Anual' }).getAttribute('aria-checked'), 'true');
+
+  // The new home page shows what Stripe charges today, in its currency.
+  const plan = page.locator('#v3-pricing');
+  const reads = async expected => {
+    const copy = (await plan.innerText()).replace(/\s+/g, ' ');
+    for (const text of expected) assert.ok(copy.includes(text), text + ' not in: ' + copy);
+  };
+  await page.goto(repriced + '/en');
+  await reads(['Yearly, 25% off', 'R$29.90 /month', 'Billed yearly at R$358.80, or R$39.90 on the monthly plan.', 'R$29.90/month']);
+  await plan.getByRole('button', { name: 'Monthly' }).click();
+  await reads(['R$39.90 /month', 'On the yearly plan, it is R$29.90 a month.']);
+  await page.goto(repriced + '/');
+  await reads(['Anual, 25% a menos', 'R$ 29,90 /mês', 'Cobrança anual de R$ 358,80 ou R$ 39,90 no plano mensal.']);
+  await page.goto(site + '/en');
+  await reads(['Yearly, 33% off', '$4 /month', 'Billed yearly at $48, or $6 on the monthly plan.']);
+  // With no answer, and at its own address, the published table.
+  for (const address of [offline + '/', standard + '/v3']) {
+    await page.goto(address);
+    await reads(['Anual, 29% a menos', 'R$ 24,90 /mês', 'Cobrança anual de R$ 298,80 ou R$ 34,90 no plano mensal.']);
+  }
 
   // Both home pages answer at their own addresses, out of search.
   for (const path of ['/v3', '/en/v3', '/home-v2', '/en/home-v2']) {
@@ -310,4 +336,5 @@ try {
   for (const child of children) child.kill();
   api.close();
   standardApi.close();
+  repricedApi.close();
 }

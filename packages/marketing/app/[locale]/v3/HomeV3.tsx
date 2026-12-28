@@ -28,6 +28,7 @@ import styles from './HomeV3.module.css';
 import type { Locale } from '../../../i18n/locale';
 import { Link } from '../../../i18n/navigation';
 import { SiteFooter } from '../../components/SiteFooter/SiteFooter';
+import type { OfferPrices } from '../../lib/chatgptOffer';
 import { useAttributedLinks, type CtaLocation } from '../(site)/SiteChrome';
 import { PRICES, currencyForLocale, formatMoney, type Billing } from '../(site)/precos/pricingData';
 import { AgentChat } from './AgentChat';
@@ -530,16 +531,19 @@ function Cases({ links }: { links: Links }) {
   );
 }
 
-function Pricing({ links }: { links: Links }) {
+/** Prices come from the API (Stripe), so they match the checkout; without an answer, from the published table. */
+function Pricing({ links, offer }: { links: Links; offer?: OfferPrices }) {
   const t = useTranslations('v3.pricing');
   const locale = useLocale() as Locale;
   const [billing, setBilling] = useState<Billing>('annual');
-  const currency = currencyForLocale(locale);
-  const prices = PRICES[currency];
+  const currency = offer?.currency ?? currencyForLocale(locale);
   const money = (amount: number) => formatMoney(amount, currency, locale);
-  const monthly = money(prices.monthly);
+  const monthlyPrice = offer ? offer.monthly / 100 : PRICES[currency].monthly;
+  const annualPrice = offer ? offer.annual / 100 : PRICES[currency].annual;
+  const discount = Math.round((1 - annualPrice / (monthlyPrice * 12)) * 100) + '%';
+  const monthly = money(monthlyPrice);
   // The receipt always compares with this one, the lowest, and says which plan it is.
-  const annualPerMonth = money(prices.annualPerMonth);
+  const annualPerMonth = money(Math.round((annualPrice * 100) / 12) / 100);
   const lines = [1, 2, 3, 4, 5] as const;
 
   return (
@@ -552,7 +556,7 @@ function Pricing({ links }: { links: Links }) {
           <div className={styles.billing} role="group" aria-label={t('billingLabel')}>
             {(['annual', 'monthly'] as const).map((option) => (
               <button key={option} type="button" aria-pressed={billing === option} onClick={() => setBilling(option)}>
-                {option === 'monthly' ? t('monthly') : t('annual', { discount: prices.annualDiscount.replace('−', '') })}
+                {option === 'monthly' ? t('monthly') : t('annual', { discount })}
               </button>
             ))}
           </div>
@@ -562,7 +566,7 @@ function Pricing({ links }: { links: Links }) {
             </p>
             <p className={styles.billed}>
               {billing === 'annual'
-                ? t('billedAnnual', { total: money(prices.annual), monthly })
+                ? t('billedAnnual', { total: money(annualPrice), monthly })
                 : t('billedMonthly', { annual: annualPerMonth })}
             </p>
           </div>
@@ -638,11 +642,15 @@ function Faq() {
   );
 }
 
-type HomeV3Props = { initialLoginHref: string; initialSignupHref: string   /** Trial layout of section 06, to compare: `?voz=lado`. */
+type HomeV3Props = {
+  initialLoginHref: string;
+  initialSignupHref: string;
+  offer?: OfferPrices;
+  /** Trial layout of section 06, to compare: `?voz=lado`. */
   voiceSide?: boolean;
 };
 
-export default function HomeV3({ initialLoginHref, initialSignupHref, voiceSide }: HomeV3Props) {
+export default function HomeV3({ initialLoginHref, initialSignupHref, offer, voiceSide }: HomeV3Props) {
   const links = useAttributedLinks('home_v3', initialLoginHref, initialSignupHref);
   return (
     <main className={`${styles.page} ${poppins.variable} ${kalam.variable} ${dmMono.variable}`}>
@@ -654,7 +662,7 @@ export default function HomeV3({ initialLoginHref, initialSignupHref, voiceSide 
       <Voice side={voiceSide} />
       <Agents />
       <Cases links={links} />
-      <Pricing links={links} />
+      <Pricing links={links} offer={offer} />
       <Faq />
     </main>
   );
