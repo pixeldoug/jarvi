@@ -35,6 +35,12 @@ const nextConfig = {
         destination: 'https://us-assets.i.posthog.com/static/:path*',
       },
       {
+        // Remote config (/array/<key>/config and config.js): posthog-js loads
+        // it from the assets host, like /static, not from the ingestion host.
+        source: '/ingest/array/:path*',
+        destination: 'https://us-assets.i.posthog.com/array/:path*',
+      },
+      {
         source: '/ingest/:path*',
         destination: 'https://us.i.posthog.com/:path*',
       },
