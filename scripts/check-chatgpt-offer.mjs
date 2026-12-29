@@ -220,7 +220,18 @@ try {
   assert.deepEqual(checkout, quote);
   assert.equal(tasks, 0);
   state = 'current';
-  await page.reload();
+  // The plan screen opens over the sign-up. What was written there stays.
+  await page.goto(app + '/criar-conta');
+  const draft = page.getByRole('textbox', { name: 'Nova tarefa', exact: true });
+  for (let step = 0; step < 4; step += 1) {
+    await page.getByRole('button', { name: 'Pular', exact: true }).click();
+    await page.waitForTimeout(400);
+  }
+  await draft.fill('Comprar ração');
+  await page.getByRole('button', { name: 'Gerenciar Plano' }).click();
+  await draft.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: 'Voltar', exact: true }).click();
+  assert.equal(await draft.inputValue(), 'Comprar ração');
   await page.getByRole('button', { name: 'Gerenciar Plano' }).click();
   await page.getByRole('button', { name: 'Cancelar teste' }).click();
   await switchBeforeClick('Cancelar teste', 'changed-before-cancel');

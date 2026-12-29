@@ -154,6 +154,14 @@
   width: min(100%, 640px);
 }
 
+.page {
+  display: contents;
+}
+
+.pageBehind {
+  display: none;
+}
+
 .manageOffer {
   position: fixed;
   top: var(--sizes-4);

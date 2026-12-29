@@ -245,7 +245,7 @@ router.post('/stripe', async (req: Request, res: Response) => {
 async function handleCheckoutSessionCompleted(
   session: Stripe.Checkout.Session, created: number, failed = false
 ): Promise<void> {
-  if (session.mode === 'setup') return applyNewCard(session);
+  if (session.mode === 'setup') return applyNewCard(session, created);
   const customerId =
     typeof session.customer === 'string' ? session.customer : session.customer?.id;
   const subscriptionId =

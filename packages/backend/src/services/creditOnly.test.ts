@@ -31,7 +31,10 @@ test('every way to put a card on Stripe is credit only', async (t) => {
   t.mock.method(Object.getPrototypeOf(sdk.paymentMethods), 'retrieve', async () => method);
   t.mock.method(Object.getPrototypeOf(sdk.subscriptions), 'retrieve', async () => sub);
   const customers = t.mock.method(Object.getPrototypeOf(sdk.customers), 'create', async () => ({ id: 'cus_direct' }));
-  const update = t.mock.method(Object.getPrototypeOf(sdk.subscriptions), 'update', async (_id: string, _params: unknown) => sub);
+  const update = t.mock.method(Object.getPrototypeOf(sdk.subscriptions), 'update', async (_id: string, params: { metadata?: object }) => {
+    sub = { ...sub, metadata: { ...(sub.metadata as object), ...params.metadata } };
+    return sub;
+  });
   let decline: { statusCode: number } | undefined;
   const pay = t.mock.method(Object.getPrototypeOf(sdk.invoices), 'pay', async (_id: string, _params: unknown) => {
     if (decline) throw Object.assign(new Error('synthetic decline'), decline);
@@ -41,8 +44,8 @@ test('every way to put a card on Stripe is credit only', async (t) => {
   const { createCardSession, createCheckoutSession, createCustomerWithSubscription } = await import('./stripeService');
   const { default: webhook } = await import('../routes/webhookRoutes');
   let events = 0;
-  const deliver = (session: Record<string, unknown>, id = 'evt_' + ++events, type = 'checkout.session.completed') => new Promise<number>((resolve, reject) => {
-    const body = JSON.stringify({ id, object: 'event', type, created: 1, data: { object: session } });
+  const deliver = (session: Record<string, unknown>, id = 'evt_' + ++events, type = 'checkout.session.completed', created = 1) => new Promise<number>((resolve, reject) => {
+    const body = JSON.stringify({ id, object: 'event', type, created, data: { object: session } });
     const stamp = Math.floor(Date.now() / 1000);
     const signature = createHmac('sha256', 'whsec_local').update(stamp + '.' + body).digest('hex');
     const req = { method: 'POST', url: '/stripe', headers: { 'stripe-signature': `t=${stamp},v1=${signature}` }, body: Buffer.from(body) };
@@ -96,7 +99,7 @@ test('every way to put a card on Stripe is credit only', async (t) => {
   assert.equal(await deliver(done, 'evt_card'), 200);
   assert.equal(await deliver(done, 'evt_card'), 200); // The same notice twice.
   assert.equal(update.mock.callCount(), 1);
-  assert.deepEqual(update.mock.calls[0].arguments.slice(0, 2), ['sub_1', { default_payment_method: 'pm_new' }]);
+  assert.deepEqual(update.mock.calls[0].arguments.slice(0, 2), ['sub_1', { default_payment_method: 'pm_new', metadata: { card_saved_at: '1' } }]);
   assert.equal(pay.mock.callCount(), 0);
 
   // Past due: the open charge is paid with the new card. A decline is an answer, an outage is retried.
@@ -106,7 +109,17 @@ test('every way to put a card on Stripe is credit only', async (t) => {
   decline = { statusCode: 402 };
   assert.equal(await deliver(done), 200);
   decline = { statusCode: 500 };
-  assert.equal(await deliver(done), 500);
+  assert.equal(await deliver(done, 'evt_old'), 500);
+
+  // Another card is saved before that retry: it stays, and pays the open charge.
+  decline = undefined;
+  method = { id: 'pm_newer', type: 'card', card: { funding: 'credit' } };
+  assert.equal(await deliver({ ...done, id: 'cs_2' }, 'evt_newer', undefined, 2), 200);
+  assert.deepEqual(pay.mock.calls.at(-1)!.arguments.slice(0, 2), ['in_2', { payment_method: 'pm_newer' }]);
+  const [saved, paid] = [update.mock.callCount(), pay.mock.callCount()];
+  method = { id: 'pm_new', type: 'card', card: { funding: 'credit' } };
+  assert.equal(await deliver(done, 'evt_old'), 200);
+  assert.deepEqual([update.mock.callCount(), pay.mock.callCount()], [saved, paid]);
 
   // A failed plan switch does not take away the plan already paid; a failed renewal does.
   const status = async () => (await db.get("SELECT subscription_status AS s FROM users WHERE id = 'free'")).s;

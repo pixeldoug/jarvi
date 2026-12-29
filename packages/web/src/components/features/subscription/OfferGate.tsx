@@ -194,19 +194,8 @@ export function OfferGate({ children }: { children: ReactNode }) {
 
   if (!user?.hasOffer || variant === 'A') return <>{children}</>;
   const singlePlan = variant === 'B' || variant === 'C';
-  if (singlePlan && state === 'current' && !manage) {
-    return (
-      <>
-        {children}
-        {!user.onboardingCompletedAt && (
-          <div className={styles.manageOffer}>
-            <Button variant="secondary" size="small" onClick={() => setManage(true)}>{t('payments.managePlan')}</Button>
-          </div>
-        )}
-      </>
-    );
-  }
-  return (
+  const open = singlePlan && state === 'current';
+  const gate = (
     <main className={styles.offerScreen}>
       <section className={styles.body}>
         <Logo />
@@ -227,5 +216,16 @@ export function OfferGate({ children }: { children: ReactNode }) {
         {deleting && <DeleteAccountDialog isOpen onClose={() => setDeleting(false)} onDeleted={logout} />}
       </section>
     </main>
+  );
+  return (
+    <>
+      {/* Hidden, not removed: the sign-up keeps the answers behind the plan screen. */}
+      {open && <div className={manage ? styles.pageBehind : styles.page}>{children}</div>}
+      {!open || manage ? gate : !user.onboardingCompletedAt && (
+        <div className={styles.manageOffer}>
+          <Button variant="secondary" size="small" onClick={() => setManage(true)}>{t('payments.managePlan')}</Button>
+        </div>
+      )}
+    </>
   );
 }

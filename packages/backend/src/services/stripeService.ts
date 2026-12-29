@@ -922,8 +922,12 @@ export async function createCardSession(
   return { url: session.url };
 }
 
-/** checkout.session.completed of createCardSession: charge this card from now on. */
-export async function applyNewCard(session: Stripe.Checkout.Session): Promise<void> {
+/**
+ * checkout.session.completed of createCardSession: charge this card from now on.
+ * `savedAt` is when the customer saved it (event time, in seconds): an older
+ * event that arrives or is retried late never replaces a card saved after it.
+ */
+export async function applyNewCard(session: Stripe.Checkout.Session, savedAt: number): Promise<void> {
   const { userId, card_for: subscriptionId } = session.metadata ?? {};
   const intentId = typeof session.setup_intent === 'string' ? session.setup_intent : session.setup_intent?.id;
   if (!stripe || !userId || !subscriptionId || !intentId) return;
@@ -939,7 +943,10 @@ export async function applyNewCard(session: Stripe.Checkout.Session): Promise<vo
   }
   const sub = await stripe.subscriptions.retrieve(subscriptionId, { expand: ['latest_invoice'] });
   if (!LIVE_SUBSCRIPTION.includes(sub.status)) return;
-  await stripe.subscriptions.update(subscriptionId, { default_payment_method: method.id });
+  if (Number(sub.metadata?.card_saved_at ?? 0) > savedAt) return;
+  await stripe.subscriptions.update(subscriptionId, {
+    default_payment_method: method.id, metadata: { card_saved_at: String(savedAt) },
+  });
   // The charge that failed on the old card doesn't wait for Stripe's next attempt.
   const invoice = sub.latest_invoice;
   if (!['past_due', 'unpaid'].includes(sub.status) || !invoice || typeof invoice === 'string' || invoice.status !== 'open') return;
