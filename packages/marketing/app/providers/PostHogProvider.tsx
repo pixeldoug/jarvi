@@ -19,6 +19,9 @@ function PostHogPageView() {
       skippedInitial.current = true;
       return;
     }
+    // Before the visitor accepts, PostHog is not started: nothing to send. When
+    // it starts later, its `loaded` callback records the page shown then.
+    if (!ph.__loaded) return;
     let url = window.origin + pathname;
     if (searchParams?.toString()) {
       url += `?${searchParams.toString()}`;

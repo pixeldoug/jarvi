@@ -85,5 +85,13 @@
       "cardTitle": "Controle Financeiro",
       "body": "Seus dados financeiros aparecerão aqui. Funcionalidade em desenvolvimento."
     }
+  },
+  "consent": {
+    "label": "Aviso de cookies",
+    "text": "Usamos cookies e ferramentas de terceiros (PostHog, Meta e OpenAI) para medir o uso do app e o resultado dos nossos anúncios. Elas só são ativadas se você aceitar. Saiba mais na <privacy>Política de Privacidade</privacy>.",
+    "accept": "Aceitar",
+    "decline": "Recusar",
+    "settingLabel": "Permitir cookies de medição e anúncios",
+    "settingHint": "PostHog, Meta e OpenAI medem o uso do app e o resultado dos nossos anúncios. Ao desligar, o app recarrega sem eles. Saiba mais na <privacy>Política de Privacidade</privacy>."
   }
 }

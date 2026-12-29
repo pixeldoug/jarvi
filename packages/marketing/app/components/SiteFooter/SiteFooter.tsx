@@ -1,6 +1,7 @@
 import { useTranslations } from 'next-intl';
 
 import { Link } from '../../../i18n/navigation';
+import { ConsentPreferencesButton } from '../ConsentBanner/ConsentPreferencesButton';
 import { LanguageSwitcher } from '../LanguageSwitcher/LanguageSwitcher';
 
 /**
@@ -60,6 +61,7 @@ export function SiteFooter({ classes, className, current }: SiteFooterProps) {
       <Link href="/politica-de-privacidade" className={classes.link}>
         {t('privacy')}
       </Link>
+      <ConsentPreferencesButton className={classes.link} />
       <LanguageSwitcher linkClassName={classes.link} />
     </>
   );

@@ -10,6 +10,8 @@
  * on another device.
  */
 
+import { hasTrackingConsent } from './consent';
+
 type FbqFn = ((...args: unknown[]) => void) & {
   queue?: unknown[];
   loaded?: boolean;
@@ -59,7 +61,8 @@ export interface FbCookies {
  * same click ids. Safe to call more than once.
  */
 function ensureMetaCookies(): FbCookies {
-  if (typeof window === 'undefined') return {};
+  // No Meta cookies (and nothing to forward to the API) without an opt-in.
+  if (typeof window === 'undefined' || !hasTrackingConsent()) return {};
 
   let fbc = getCookie('_fbc');
   let fbp = getCookie('_fbp');
@@ -143,6 +146,7 @@ export function trackPixel(eventName: string, options: TrackOptions = {}): void 
 /**
  * Reads the Meta first-party cookies. If `_fbc` is missing but the URL carries
  * an `fbclid`, reconstructs the `fbc` value and persists it on `.jarvi.life`.
+ * Empty without the person's opt-in (lib/consent).
  */
 export function getFbCookies(): FbCookies {
   return ensureMetaCookies();

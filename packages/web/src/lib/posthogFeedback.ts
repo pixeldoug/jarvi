@@ -1,4 +1,4 @@
-import type { PostHog } from 'posthog-js';
+import { PostHog } from 'posthog-js';
 
 export const POSTHOG_SURVEY_REPORT_PROBLEM = '01a01cc5-ac23-0000-6eec-2a9f49fd77f1';
 export const POSTHOG_SURVEY_SUGGEST_IDEAS = '01a01cc5-ac8c-0000-4aa9-8bad04a47643';
@@ -85,6 +85,39 @@ export function captureFeedbackDismissed(
   });
 }
 
+let feedbackOnly: PostHog | undefined;
+
+/**
+ * A message the person chose to send still reaches us when the trackers are
+ * off (no consent, lib/consent): a separate PostHog instance that sends only
+ * this event, keeps nothing (memory persistence, no cookies), captures no
+ * pageviews or clicks and loads no flags, surveys or recordings.
+ */
+function feedbackOnlyClient(): PostHog | undefined {
+  const key = import.meta.env.VITE_PUBLIC_POSTHOG_KEY;
+  if (!key) return undefined;
+  if (feedbackOnly) return feedbackOnly;
+  // A separate instance, not `posthog.init(key, config, name)`: that one
+  // needs the main instance started, which it is not without consent.
+  feedbackOnly = new PostHog();
+  feedbackOnly.init(key, {
+    api_host: '/ingest',
+    persistence: 'memory',
+    autocapture: false,
+    capture_pageview: false,
+    capture_pageleave: false,
+    capture_heatmaps: false,
+    capture_dead_clicks: false,
+    rageclick: false,
+    disable_session_recording: true,
+    disable_surveys: true,
+    disable_web_experiments: true,
+    advanced_disable_flags: true,
+    disable_external_dependency_loading: true,
+  });
+  return feedbackOnly;
+}
+
 export function captureFeedbackSent(
   posthog: PostHog | undefined,
   config: FeedbackSurveyConfig,
@@ -105,5 +138,8 @@ export function captureFeedbackSent(
     properties[`$survey_response_${config.questions[1].id}`] = secondary.trim();
   }
 
-  posthog?.capture('survey sent', properties);
+  // "Shown" / "dismissed" are analytics and stay off without consent; the
+  // message itself is what the person asked to send.
+  const client = posthog?.__loaded ? posthog : feedbackOnlyClient();
+  client?.capture('survey sent', properties, { send_instantly: true });
 }

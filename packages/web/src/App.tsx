@@ -21,6 +21,7 @@ import { Login } from './pages/Login';
 import { WhatsAppLogin } from './pages/Login/WhatsAppLogin';
 import { OAuthConsentPage } from './pages/OAuthConsent';
 import { UpgradeDialog } from './components/features/subscription/UpgradeDialog/UpgradeDialog';
+import { ConsentBanner } from './components/features/consent/ConsentBanner';
 
 // Lazy load pages
 const VerifyPendingPage = lazy(() => import('./pages/VerifyPending'));
@@ -227,6 +228,7 @@ function App() {
               <TaskProvider>
                 <ToastProvider>
                   <AppRoutes />
+                  <ConsentBanner />
                 </ToastProvider>
               </TaskProvider>
             </CategoryProvider>

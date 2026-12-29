@@ -1,0 +1,38 @@
+/* Bottom card above the app, under dialogs (z-index 1000): not a modal. */
+.banner {
+  position: fixed;
+  z-index: 900;
+  left: 50%;
+  bottom: var(--sizes-4);
+  transform: translateX(-50%);
+  width: min(520px, calc(100% - 2 * var(--sizes-4)));
+  display: flex;
+  flex-direction: column;
+  gap: var(--sizes-3);
+  padding: var(--sizes-4);
+  border: 1px solid var(--semantic-border-primary);
+  border-radius: var(--radius-lg);
+  background: var(--semantic-surface-primary);
+  box-shadow: 0 8px 24px var(--semantic-elevation-first-level);
+}
+
+.text {
+  margin: 0;
+  font-family: var(--typography-body-md-font-family);
+  font-size: var(--typography-body-md-font-size);
+  font-weight: var(--typography-body-md-font-weight);
+  line-height: var(--typography-body-md-line-height);
+  letter-spacing: var(--typography-body-md-letter-spacing);
+  color: var(--semantic-content-secondary);
+}
+
+.link {
+  color: var(--semantic-content-primary);
+  text-decoration: underline;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sizes-2);
+}

@@ -3,6 +3,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import type { ReactNode } from 'react';
 
 import type { Locale } from '../../../i18n/locale';
+import { CONSENT_GRANTED_CHECK } from '../../lib/consent';
 import { plusJakartaSans } from '../../lib/fonts';
 import { getMetaPixelBootstrapScript } from '../../lib/metaPixelBootstrap';
 import {
@@ -11,6 +12,7 @@ import {
 } from '../../lib/openaiPixelBootstrap';
 import { MetaPixelProvider } from '../../providers/MetaPixelProvider';
 import { PostHogProvider } from '../../providers/PostHogProvider';
+import { ConsentBanner } from '../ConsentBanner/ConsentBanner';
 
 const META_PIXEL_ID = process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim();
 const metaPixelBootstrap =
@@ -21,6 +23,10 @@ const metaPixelBootstrap =
 const OPENAI_PIXEL_ID =
   process.env.NEXT_PUBLIC_OPENAI_PIXEL_ID?.trim() || DEFAULT_OPENAI_PIXEL_ID;
 const openaiPixelBootstrap = getOpenAiPixelBootstrapScript(OPENAI_PIXEL_ID);
+
+/** Runs a bootstrap before hydration only for a visitor who already accepted. */
+const onlyWithConsent = (code: string) => `if(${CONSENT_GRANTED_CHECK}){${code}}`;
+const pixelBootstraps = [metaPixelBootstrap, openaiPixelBootstrap].filter(Boolean);
 
 type SiteDocumentProps = {
   locale: Locale;
@@ -36,31 +42,24 @@ export function SiteDocument({ locale, children }: SiteDocumentProps) {
   return (
     <html lang={locale}>
       <body className={plusJakartaSans.className}>
+        {/* Pixels run only after an opt-in (lib/consent): here for a visitor who
+            already accepted, otherwise from the ConsentBanner. No <noscript>
+            pixel: without JavaScript nobody can accept. */}
         {metaPixelBootstrap ? (
-          <>
-            <Script id="meta-pixel" strategy="beforeInteractive">
-              {metaPixelBootstrap}
-            </Script>
-            <noscript>
-              <img
-                height={1}
-                width={1}
-                style={{ display: 'none' }}
-                src={`https://www.facebook.com/tr?id=${META_PIXEL_ID}&ev=PageView&noscript=1`}
-                alt=""
-              />
-            </noscript>
-          </>
+          <Script id="meta-pixel" strategy="beforeInteractive">
+            {onlyWithConsent(metaPixelBootstrap)}
+          </Script>
         ) : null}
         {openaiPixelBootstrap ? (
           <Script id="openai-pixel" strategy="beforeInteractive">
-            {openaiPixelBootstrap}
+            {onlyWithConsent(openaiPixelBootstrap)}
           </Script>
         ) : null}
         <NextIntlClientProvider locale={locale}>
           <MetaPixelProvider>
             <PostHogProvider>{children}</PostHogProvider>
           </MetaPixelProvider>
+          <ConsentBanner bootstraps={pixelBootstraps} />
         </NextIntlClientProvider>
       </body>
     </html>
