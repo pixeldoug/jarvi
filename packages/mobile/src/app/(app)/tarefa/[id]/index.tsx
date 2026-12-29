@@ -6,15 +6,14 @@ import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { errorMessage } from '@/api/client';
-import { draftFromTask, remindersChanged, updateInput, type TaskDraft } from '@/features/tasks/task-draft';
+import { useTaskEditor } from '@/features/tasks/use-task-editor';
 import { TaskForm } from '@/features/tasks/task-form';
 import { displayTitle } from '@/features/tasks/task-row';
 import {
   useDeleteTask,
-  useReplaceReminders,
+  useOpeningTaskSave,
   useTaskReminders,
   useTasks,
-  useUpdateTask,
 } from '@/features/tasks/use-tasks';
 import { useConfirmDiscard } from '@/features/tasks/use-confirm-discard';
 import { useToggleWithFeedback } from '@/features/tasks/use-toggle-with-feedback';
@@ -27,7 +26,6 @@ import { ModalHeader } from '@/ui/modal-header';
 import { EmptyState, ErrorState, LoadingState } from '@/ui/states';
 import { TaskCheckbox } from '@/ui/task-checkbox';
 import { Text } from '@/ui/text';
-import { useToast } from '@/ui/toast';
 import type { Task } from '@/types/models';
 
 /** What the task list's ⋮ menu asked to edit: `?campo=date` (Reagendar) or `?campo=title` (Editar título). */
@@ -38,6 +36,7 @@ export default function TaskDetailScreen() {
   const focus: Focus = campo === 'date' || campo === 'title' ? campo : undefined;
   const { colors } = useTheme();
   const { t } = useTranslation('tasks');
+  const waitingForSave = useOpeningTaskSave(id);
   const tasks = useTasks();
   const live = tasks.data?.find((t) => t.id === id);
   // Keep showing the task while the modal closes after a delete.
@@ -45,8 +44,9 @@ export default function TaskDetailScreen() {
   if (live && live !== lastSeen) setLastSeen(live);
   const task = live ?? lastSeen;
   const reminders = useTaskReminders(id);
+  const [editing, setEditing] = useState(false);
 
-  if (!task && tasks.isPending) return <LoadingState />;
+  if (waitingForSave || (!task && tasks.isPending)) return <LoadingState />;
 
   if (!task) {
     return (
@@ -59,17 +59,20 @@ export default function TaskDetailScreen() {
 
   if (reminders.isPending) return <LoadingState />;
 
-  // Saving replaces every reminder, so never start editing from a failed load.
-  if (reminders.isError) {
+  // Do not initialize a new draft from a failed reconciliation. Once a
+  // draft is open, background refresh failures must not discard the edits.
+  const failed = tasks.isError ? tasks : reminders.isError ? reminders : null;
+  if ((!editing && failed) || reminders.data === undefined) {
     return (
       <SafeAreaView style={[styles.root, { backgroundColor: colors.surfaceGrouped }]}>
         <ModalHeader title={t('detail.title')} onCancel={() => router.back()} />
-        <ErrorState message={errorMessage(reminders.error)} onRetry={() => void reminders.refetch()} />
+        <ErrorState message={errorMessage(failed?.error)} onRetry={() => void (failed ?? reminders).refetch()} />
       </SafeAreaView>
     );
   }
 
-  return <TaskEditor task={task} reminders={reminders.data} focus={focus} />;
+  if (!editing) setEditing(true);
+  return <TaskEditor key={task.id} task={task} reminders={reminders.data} focus={focus} />;
 }
 
 /**
@@ -79,36 +82,10 @@ export default function TaskDetailScreen() {
 function TaskEditor({ task, reminders, focus }: { task: Task; reminders: ConfiguredReminder[]; focus: Focus }) {
   const { colors } = useTheme();
   const { t } = useTranslation(['tasks', 'common']);
-  const update = useUpdateTask();
-  const replaceReminders = useReplaceReminders(task.id);
-  const { remove, restore } = useDeleteTask();
+  const { remove } = useDeleteTask();
   const toggle = useToggleWithFeedback();
-  const toast = useToast();
-  const [original] = useState<TaskDraft>(() => draftFromTask(task, reminders));
-  const [draft, setDraft] = useState<TaskDraft>(original);
-  const [saving, setSaving] = useState(false);
-
-  const input = updateInput(original, draft);
-  const reminderChange = remindersChanged(original.reminders, draft.reminders);
-  const dirty = Object.keys(input).length > 0 || reminderChange;
+  const { draft, setDraft, dirty, saving, save, dismiss } = useTaskEditor(task, reminders);
   const leave = useConfirmDiscard(dirty && !saving);
-
-  const save = async () => {
-    if (!draft.title.trim()) {
-      Alert.alert(t('tasks:detail.titleRequired'));
-      return;
-    }
-    setSaving(true);
-    try {
-      if (Object.keys(input).length > 0) await update.mutateAsync({ id: task.id, input });
-      if (reminderChange) await replaceReminders.mutateAsync(draft.reminders);
-      leave();
-    } catch (error) {
-      Alert.alert(t('tasks:detail.saveFailed'), errorMessage(error));
-    } finally {
-      setSaving(false);
-    }
-  };
 
   const confirmDelete = () =>
     Alert.alert(t('tasks:detail.deleteConfirmTitle'), displayTitle(task.title), [
@@ -118,13 +95,9 @@ function TaskEditor({ task, reminders, focus }: { task: Task; reminders: Configu
         style: 'destructive',
         onPress: () => {
           // Failures are reported by the mutation itself: this screen is gone by then.
+          dismiss();
           remove.mutate(task);
           leave();
-          toast({
-            message: t('tasks:detail.deleted'),
-            actionLabel: t('common:actions.undo'),
-            onAction: () => restore.mutate(task),
-          });
         },
       },
     ]);
@@ -133,8 +106,11 @@ function TaskEditor({ task, reminders, focus }: { task: Task; reminders: Configu
     <SafeAreaView edges={['bottom']} style={[styles.root, { backgroundColor: colors.surfaceGrouped }]}>
       <ModalHeader
         title={t('tasks:detail.title')}
-        onCancel={() => router.back()}
-        onConfirm={() => void save()}
+        onCancel={() => {
+          if (saving) dismiss();
+          router.back();
+        }}
+        onConfirm={() => void save(leave)}
         confirmDisabled={!dirty}
         busy={saving}
       />
@@ -146,6 +122,7 @@ function TaskEditor({ task, reminders, focus }: { task: Task; reminders: Configu
       >
         <TaskForm
           draft={draft}
+          saving={saving}
           onChange={setDraft}
           autoFocusTitle={focus === 'title'}
           initialField={focus === 'date' ? 'date' : undefined}

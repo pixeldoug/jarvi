@@ -5,7 +5,7 @@ import { it } from 'node:test';
 import * as database from '../../database';
 import * as ioManager from '../../utils/ioManager';
 import { commitImport, type ImportLease } from './importQueue';
-import { calendarTransaction, deleteConnection, getConnection, insertImportedTask, saveConnection } from './store';
+import { calendarTransaction, deleteConnection, getConnection, insertImportedTask } from './store';
 import { disableCalendarImports } from './sync';
 import { listenForCalendarTasks, retryCalendarTaskNotifications } from './taskNotifications';
 
@@ -36,7 +36,7 @@ it('rolls back the cursor when pg_notify fails and emits only once after a succe
     to: (room: string) => ({ emit: (event: string) => log.push(room + ' ' + event) }),
   }));
   const lease: ImportLease = {
-    user_id: 'ana', lease_id: 'lease', connected_at: 'grant', revision: 1,
+    user_id: 'ana', connection_id: 'primary', lease_id: 'lease', connected_at: 'grant', revision: 1,
     attempts: 0, full_run: false, sync_token: null, window_key: null, watch_due: 0,
   };
   const importBatch = (ids: string[]) => calendarTransaction('ana', async () => {
@@ -57,7 +57,7 @@ it('rolls back the cursor when pg_notify fails and emits only once after a succe
   assert.deepEqual(log, ['BEGIN', 'lock', 'cursor', 'COMMIT', 'release']);
 });
 
-for (const action of ['opt-out', 'disconnect', 'account replacement']) {
+for (const action of ['opt-out', 'disconnect']) {
   it(`commits ${action} and refreshes local tasks even if PostgreSQL cannot publish`, async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const log: string[] = [];
@@ -79,9 +79,8 @@ for (const action of ['opt-out', 'disconnect', 'account replacement']) {
         if (sql.includes('DELETE FROM tasks')) log.push('cleanup');
         if (sql.includes('DELETE FROM google_calendar_connections')) log.push('disconnect');
         if (sql.includes('SET import_events')) log.push('opt-out');
-        if (sql.includes('INSERT INTO google_calendar_connections')) log.push('account replacement');
-        const rows = sql.includes('SELECT c.*')
-          ? [{ user_id: 'ana', connected_at: 'grant', google_email: 'original@example.test' }]
+        const rows = sql.includes('SELECT c.user_id, c.connection_id')
+          ? [{ user_id: 'ana', connection_id: 'primary', connected_at: 'grant', google_email: 'original@example.test' }]
           : [];
         return { rowCount: 1, rows };
       },
@@ -97,11 +96,7 @@ for (const action of ['opt-out', 'disconnect', 'account replacement']) {
     assert.ok(connection);
     let removed: number | null;
     if (action === 'opt-out') removed = await disableCalendarImports(connection);
-    else if (action === 'disconnect') removed = await deleteConnection('ana', connection.connectedAt);
-    else {
-      process.env.JWT_SECRET ??= 'a'.repeat(64);
-      removed = await saveConnection('ana', { accessToken: 'new', refreshToken: 'new-r' }, 'other@example.test');
-    }
+    else removed = await deleteConnection('ana', connection.connectedAt);
     assert.equal(removed, 1);
     assert.deepEqual(log, [
       ...(action === 'opt-out' ? [action, 'cleanup'] : ['cleanup', action]),

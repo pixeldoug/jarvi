@@ -472,9 +472,6 @@ export function Tasks() {
           setSelectedTaskId(null);
         }
         
-        // Store reference to deleted task for use in callbacks
-        const taskToRestore = deletedTask;
-        
         // Show toast with undo button
         toast.success(t('page.toast.deleted'), {
           hasButton: true,
@@ -482,8 +479,7 @@ export function Tasks() {
             label: t('common:actions.undo'),
             onClick: async () => {
               try {
-                // The restored task is a new one, with its own id
-                const restoredTask = await undoDeleteTask(taskToRestore.id);
+                const restoredTask = await undoDeleteTask(deletedTask);
                 if (restoredTask) {
                   // Show toast with view button
                   toast.success(t('page.toast.restored'), {
@@ -996,6 +992,7 @@ export function Tasks() {
         dueDate: taskData.dueDate || '',
         important: false,
         time: taskData.time || '',
+        calendar_export: taskData.calendar_export,
         recurrence_type: taskData.recurrence_type,
         recurrence_config: taskData.recurrence_config,
         recurrence_until: taskData.recurrence_until,

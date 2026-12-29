@@ -35,7 +35,6 @@ import {
 import { NavButton } from '@/ui/nav-button';
 import { EmptyState, ErrorState, LoadingState } from '@/ui/states';
 import { Text } from '@/ui/text';
-import { useToast } from '@/ui/toast';
 import type { Task } from '@/types/models';
 
 export default function TasksScreen() {
@@ -46,9 +45,8 @@ export default function TasksScreen() {
   const lists = useLists();
   const categories = useCategoryNames();
   const toggle = useToggleWithFeedback();
-  const { remove, restore } = useDeleteTask();
+  const { remove } = useDeleteTask();
   const { view, setView } = useTaskView();
-  const toast = useToast();
   const showMenu = useMenu();
   const optionsButton = useRef<ViewInstance>(null);
   const bottomSpace = usePromptBarSpace();
@@ -95,11 +93,6 @@ export default function TasksScreen() {
         style: 'destructive',
         onPress: () => {
           remove.mutate(task);
-          toast({
-            message: t('detail.deleted'),
-            actionLabel: t('common:actions.undo'),
-            onAction: () => restore.mutate(task),
-          });
         },
       },
     ]);

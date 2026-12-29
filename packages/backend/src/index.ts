@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { JSON_BODY_LIMIT } from './config/requestLimits';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -189,7 +190,7 @@ app.use(
 app.use('/api/webhooks/whatsapp', express.urlencoded({ extended: false }), whatsappRoutes);
 app.use('/api/webhooks/voice', express.urlencoded({ extended: false }), voiceRoutes);
 
-app.use(express.json({ limit: '75mb' }));
+app.use(express.json({ limit: JSON_BODY_LIMIT }));
 app.use(limiter);
 
 // Health check

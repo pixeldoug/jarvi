@@ -17,12 +17,13 @@ import type {
   TaskReminderSchedule,
 } from '../types/reminder';
 import { getDatabase, getPool, isPostgreSQL } from '../database';
+import { withSqliteTransaction } from '../database/sqliteWrites';
 import { getDateTimeForTimezone } from './agent/core/time';
 import { resolveReminderTemplateLocale, sendReminderTemplateMessage } from './whatsappService';
 import { initiateReminderCall } from './voiceService';
 import { sanitizeTimeString } from '../utils/taskTime';
 import { isProUser } from './planService';
-import { DEFAULT_LOCALE, getUserLocale, t, type Locale } from '../i18n';
+import { DEFAULT_LOCALE, getUserLocale, normalizeLocale, t, type Locale } from '../i18n';
 import { formatClockString, formatDate, formatMonth } from '../i18n/format';
 
 const FALLBACK_TIMEZONE = 'America/Sao_Paulo';
@@ -472,7 +473,7 @@ const computeRecurringTriggerAt = (
   timezone: string,
   now: Date = new Date(),
 ): string | null => {
-  const { isoDate } = getDateTimeForTimezone(timezone);
+  const { isoDate } = getDateTimeForTimezone(timezone, now);
 
   if (schedule.frequency === 'daily') {
     const todayTrigger = localWallClockToUtcIso(isoDate, schedule.time, timezone);
@@ -625,13 +626,50 @@ export async function listRemindersForTask(
   return rows.map(rowToReminder).filter((r): r is TaskReminder => r !== null);
 }
 
+type ReminderQuery = <T>(sql: string, params: unknown[]) => Promise<T[]>;
+
+// Undo can reuse a task ID. Lock the owned row on the first read and keep
+// it locked through the entire batch, including replacement deletions.
+async function withReminderTask(
+  taskId: string, userId: string,
+  work: (query: ReminderQuery, task: ReminderTaskRow, timezone: string) => Promise<TaskReminder[]>,
+): Promise<TaskReminder[]> {
+  const run = async (query: ReminderQuery) => {
+    const [task] = await query<ReminderTaskRow & { timezone: string | null }>(
+      `SELECT t.id, t.user_id, t.title, CAST(t.due_date AS TEXT) AS due_date, t.time, t.completed, u.timezone
+       FROM tasks t JOIN users u ON u.id = t.user_id
+       WHERE t.id = $1 AND t.user_id = $2 ${isPostgreSQL() ? 'FOR UPDATE OF t' : ''}`,
+      [taskId, userId],
+    );
+    if (!task) throw new Error('Task not found');
+    return work(query, task, task.timezone || FALLBACK_TIMEZONE);
+  };
+
+  if (!isPostgreSQL()) {
+    return withSqliteTransaction(db => run(<T>(sql: string, params: unknown[]) =>
+      db.all<T[]>(sql.replace(/\$\d+/g, '?'), params)));
+  }
+  const client = await getPool().connect();
+  try {
+    await client.query('BEGIN');
+    const result = await run(async (sql, params) => (await client.query(sql, params)).rows);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 const insertReminder = async (
-  taskId: string,
-  userId: string,
+  query: ReminderQuery,
   input: CreateTaskReminderInput,
   timezone: string,
   task: ReminderTaskRow,
 ): Promise<TaskReminder> => {
+  const { id: taskId, user_id: userId } = task;
   const id = uuidv4();
   const now = new Date().toISOString();
   const { scheduleType, config } = scheduleToStorage(input);
@@ -650,21 +688,12 @@ const insertReminder = async (
   const triggerAt = computeTriggerAt(schedule, task, timezone);
   const status: ReminderStatus = triggerAt ? 'scheduled' : 'pending';
 
-  if (isPostgreSQL()) {
-    await getPool().query(
-      `INSERT INTO task_reminders
-       (id, task_id, user_id, channel, schedule_type, config, timezone, trigger_at, status, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-      [id, taskId, userId, input.channel, scheduleType, config, timezone, triggerAt, status, now, now],
-    );
-  } else {
-    await getDatabase().run(
-      `INSERT INTO task_reminders
-       (id, task_id, user_id, channel, schedule_type, config, timezone, trigger_at, status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, taskId, userId, input.channel, scheduleType, config, timezone, triggerAt, status, now, now],
-    );
-  }
+  await query(
+    `INSERT INTO task_reminders
+     (id, task_id, user_id, channel, schedule_type, config, timezone, trigger_at, status, created_at, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+    [id, taskId, userId, input.channel, scheduleType, config, timezone, triggerAt, status, now, now],
+  );
 
   return {
     id,
@@ -688,26 +717,14 @@ export async function createRemindersForTask(
 ): Promise<TaskReminder[]> {
   if (inputs.length === 0) return [];
 
-  const task = await fetchTaskForUser(taskId, userId);
-  if (!task) throw new Error('Task not found');
-
-  const timezone = await getUserTimezone(userId);
-  const created: TaskReminder[] = [];
-
-  for (const input of inputs) {
-    created.push(await insertReminder(taskId, userId, input, timezone, task));
-  }
-
-  return created;
+  return withReminderTask(taskId, userId, async (query, task, timezone) => {
+    const created: TaskReminder[] = [];
+    for (const input of inputs) {
+      created.push(await insertReminder(query, input, timezone, task));
+    }
+    return created;
+  });
 }
-
-const deleteReminderById = async (reminderId: string): Promise<void> => {
-  if (isPostgreSQL()) {
-    await getPool().query('DELETE FROM task_reminders WHERE id = $1', [reminderId]);
-  } else {
-    await getDatabase().run('DELETE FROM task_reminders WHERE id = ?', [reminderId]);
-  }
-};
 
 /**
  * Reconciles the stored reminders against the list the client just submitted.
@@ -724,43 +741,43 @@ export async function replaceRemindersForTask(
   userId: string,
   inputs: CreateTaskReminderInput[],
 ): Promise<TaskReminder[]> {
-  const task = await fetchTaskForUser(taskId, userId);
-  if (!task) throw new Error('Task not found');
+  return withReminderTask(taskId, userId, async (query, task, timezone) => {
+    const read = () => query<ReminderRow>(
+      'SELECT * FROM task_reminders WHERE task_id = $1 AND user_id = $2 ORDER BY created_at ASC',
+      [taskId, userId],
+    );
+    const existingRows = await read();
 
-  const existingRows = await fetchReminderRowsForTask(taskId, userId);
-
-  // Several rows can share one identity (the same reminder added twice), so
-  // each incoming input consumes at most one of them.
-  const survivorsByKey = new Map<string, ReminderRow[]>();
-  for (const row of existingRows) {
-    const key = rowIdentityKey(row);
-    if (!key) continue;
-    const bucket = survivorsByKey.get(key);
-    if (bucket) bucket.push(row);
-    else survivorsByKey.set(key, [row]);
-  }
-
-  const keptRowIds = new Set<string>();
-  const toInsert: CreateTaskReminderInput[] = [];
-
-  for (const input of inputs) {
-    const match = survivorsByKey.get(inputIdentityKey(input))?.shift();
-    if (match) keptRowIds.add(match.id);
-    else toInsert.push(input);
-  }
-
-  for (const row of existingRows) {
-    if (!keptRowIds.has(row.id)) await deleteReminderById(row.id);
-  }
-
-  if (toInsert.length > 0) {
-    const timezone = await getUserTimezone(userId);
-    for (const input of toInsert) {
-      await insertReminder(taskId, userId, input, timezone, task);
+    // Several rows can share one identity (the same reminder added twice), so
+    // each incoming input consumes at most one of them.
+    const survivorsByKey = new Map<string, ReminderRow[]>();
+    for (const row of existingRows) {
+      const key = rowIdentityKey(row);
+      if (!key) continue;
+      const bucket = survivorsByKey.get(key);
+      if (bucket) bucket.push(row);
+      else survivorsByKey.set(key, [row]);
     }
-  }
 
-  return listRemindersForTask(taskId, userId);
+    const keptRowIds = new Set<string>();
+    const toInsert: CreateTaskReminderInput[] = [];
+
+    for (const input of inputs) {
+      const match = survivorsByKey.get(inputIdentityKey(input))?.shift();
+      if (match) keptRowIds.add(match.id);
+      else toInsert.push(input);
+    }
+
+    for (const row of existingRows) {
+      if (!keptRowIds.has(row.id)) {
+        await query('DELETE FROM task_reminders WHERE id = $1 AND task_id = $2 AND user_id = $3', [row.id, taskId, userId]);
+      }
+    }
+    for (const input of toInsert) {
+      await insertReminder(query, input, timezone, task);
+    }
+    return (await read()).map(rowToReminder).filter((r): r is TaskReminder => r !== null);
+  });
 }
 
 export async function deleteReminder(
@@ -820,6 +837,51 @@ interface ReminderTransaction {
   };
 }
 
+export type UndoReminder = Pick<ReminderRow,
+  'channel' | 'schedule_type' | 'config' | 'timezone' | 'trigger_at' | 'status' | 'attempt_count'>;
+
+export async function restoreTaskReminders(
+  db: ReminderTransaction['db'], userId: string, taskId: string, reminders: UndoReminder[],
+): Promise<void> {
+  let currentTimezone: string | null | undefined;
+  for (const row of reminders) {
+    const schedule = parseScheduleConfig(row.schedule_type, row.config);
+    if (!schedule) continue;
+    let timezone = row.timezone;
+    let trigger = row.trigger_at;
+    let attempts = row.attempt_count ?? 0;
+    // PostgreSQL stores UTC in a timestamp without zone. Never interpret a
+    // saved trigger in the worker's local timezone or replay an old delivery.
+    const now = new Date(Date.now());
+    const utc = trigger && isPostgreSQL() ? trigger.replace(' ', 'T') + 'Z' : trigger;
+    const future = utc && Date.parse(utc) > now.getTime();
+    if (!future) {
+      if (schedule.type === 'recurring') {
+        // Only a new occurrence follows a timezone change. Preserve all
+        // future instants exactly as they were before deletion.
+        if (currentTimezone === undefined) {
+          const owner = await db.one<{ timezone: string | null }>('SELECT timezone FROM users WHERE id = $1', [userId]);
+          currentTimezone = owner?.timezone || null;
+        }
+        timezone = currentTimezone || row.timezone || FALLBACK_TIMEZONE;
+        trigger = computeRecurringTriggerAt(schedule, timezone, now);
+        if (!trigger) continue;
+        attempts = 0;
+      } else if (trigger || row.status !== 'pending' || schedule.type !== 'relative') {
+        continue;
+      }
+    }
+    // An in-flight provider callback may still hold the deleted ID.
+    await db.exec(
+      `INSERT INTO task_reminders
+       (id, user_id, task_id, channel, schedule_type, config, timezone, trigger_at, status, attempt_count, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      [uuidv4(), userId, taskId, row.channel, row.schedule_type, row.config, timezone, trigger,
+        trigger ? 'scheduled' : 'pending', attempts, now.toISOString(), now.toISOString()],
+    );
+  }
+}
+
 export async function rescheduleRemindersForTask(taskId: string, tx?: ReminderTransaction): Promise<void> {
   const task = tx
     ? await tx.db.one<ReminderTaskRow>(
@@ -875,24 +937,20 @@ export async function rescheduleRemindersForTask(taskId: string, tx?: ReminderTr
   }
 }
 
-export async function cancelPendingRemindersForTask(taskId: string): Promise<void> {
-  const now = new Date().toISOString();
-
-  if (isPostgreSQL()) {
-    await getPool().query(
-      `UPDATE task_reminders
-       SET status = 'cancelled', updated_at = $1
-       WHERE task_id = $2 AND status IN ('pending', 'scheduled')`,
-      [now, taskId],
-    );
-  } else {
-    await getDatabase().run(
-      `UPDATE task_reminders
-       SET status = 'cancelled', updated_at = ?
-       WHERE task_id = ? AND status IN ('pending', 'scheduled')`,
-      [now, taskId],
-    );
-  }
+export async function cancelPendingRemindersForTask(
+  taskId: string, userId: string, reason: 'completed' | 'deleting' = 'completed',
+): Promise<void> {
+  // A completion can resume after recurrence generation, by which time the
+  // task may have been restored and reopened. Check at the write itself.
+  const completed = reason === 'completed' ? `AND EXISTS (
+    SELECT 1 FROM tasks t WHERE t.id = task_reminders.task_id
+      AND t.user_id = task_reminders.user_id AND t.completed = TRUE
+  )` : '';
+  const sql = `UPDATE task_reminders SET status = 'cancelled', updated_at = $1
+    WHERE task_id = $2 AND user_id = $3 AND status IN ('pending', 'scheduled') ${completed}`;
+  const params = [new Date().toISOString(), taskId, userId];
+  if (isPostgreSQL()) await getPool().query(sql, params);
+  else await getDatabase().run(sql.replace(/\$\d+/g, '?'), params);
 }
 
 // ---------------------------------------------------------------------------
@@ -985,13 +1043,18 @@ export interface ReminderCallMessage {
  * Twilio's request signature.
  */
 export async function getReminderCallMessage(reminderId: string): Promise<ReminderCallMessage | null> {
-  const reminder = await fetchReminderRowById(reminderId);
-  if (!reminder) return null;
-
-  const task = await fetchTaskById(reminder.task_id);
+  // Read the exact call and its task in one snapshot. Undo reuses task IDs.
+  type CallTask = ReminderTaskRow & { locale: string | null };
+  const query = `SELECT t.id, t.user_id, t.title, t.due_date, t.time, t.completed, u.locale
+    FROM task_reminders r JOIN tasks t ON t.id = r.task_id AND t.user_id = r.user_id
+    JOIN users u ON u.id = r.user_id
+    WHERE r.id = $1 AND r.channel = 'call' AND r.status <> 'cancelled'`;
+  const task = isPostgreSQL()
+    ? (await getPool().query<CallTask>(query, [reminderId])).rows[0]
+    : await getDatabase().get<CallTask>(query.replace('$1', '?'), [reminderId]);
   if (!task) return null;
 
-  const locale = await getUserLocale(reminder.user_id);
+  const locale = normalizeLocale(task.locale) ?? DEFAULT_LOCALE;
   return { message: buildReminderVoiceMessage(task, locale), locale };
 }
 
@@ -1150,13 +1213,22 @@ const deliverReminder = async (
     return 'skipped';
   }
 
+  const locale = await getUserLocale(row.user_id);
+  // Undo reuses the task ID, but never the deleted reminder. Recheck the
+  // selected delivery after all asynchronous lookups and before spending a slot.
+  const current = await fetchReminderRowById(row.id);
+  if (!current || current.task_id !== task.id || current.user_id !== task.user_id ||
+      current.user_id !== row.user_id || current.channel !== row.channel ||
+      !ACTIVE_STATUSES.includes(current.status as ReminderStatus) ||
+      current.trigger_at?.valueOf() !== row.trigger_at?.valueOf()) {
+    return 'skipped';
+  }
+
   // Claimed before the provider call because a rejected send is billed too.
   if (!claimDailyDeliverySlot()) {
     tripBreaker(`daily delivery ceiling of ${MAX_DELIVERIES_PER_DAY} reached`);
     return 'blocked';
   }
-
-  const locale = await getUserLocale(row.user_id);
 
   try {
     if (row.channel === 'call') {
@@ -1321,7 +1393,12 @@ export async function processDueReminders(): Promise<{
   for (const row of dueRows) {
     const task = await fetchTaskById(row.task_id);
     if (!task || task.completed) {
-      await cancelPendingRemindersForTask(row.task_id);
+      // An undo may already have populated this task with fresh reminders.
+      const query = `UPDATE task_reminders SET status = 'cancelled', updated_at = $1
+        WHERE id = $2 AND user_id = $3 AND task_id = $4 AND status IN ('pending', 'scheduled')`;
+      const args = [new Date().toISOString(), row.id, row.user_id, row.task_id];
+      if (isPostgreSQL()) await getPool().query(query, args);
+      else await getDatabase().run(query.replace(/\$\d+/g, '?'), args);
       continue;
     }
 

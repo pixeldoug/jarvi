@@ -197,6 +197,33 @@ export async function checkQuota(userId: string, kind: UsageKind, amount = 1): P
   return { allowed: used + amount <= limit, plan, used, limit };
 }
 
+interface UsageTransaction {
+  one<T>(text: string, params: unknown[]): Promise<T | null>;
+  exec(text: string, params: unknown[]): Promise<unknown>;
+}
+
+const countSql = 'SELECT COUNT(*) AS count FROM plan_usage_items WHERE user_id = $1 AND kind = $2 AND period = $3';
+
+// Share the same lock and count between new reservations and an undo that
+// already owns a transaction. SQLite writers are serialized by BEGIN IMMEDIATE.
+async function takeSlotsInTransaction(
+  db: UsageTransaction, userId: string, kind: UsageKind, period: string, ids: string[], limit: number, createdAt: string,
+) {
+  if (isPostgreSQL()) {
+    await db.exec('SELECT pg_advisory_xact_lock(hashtext($1))', [`plan_usage:${userId}:${kind}`]);
+  }
+  const row = await db.one<{ count: string | number }>(countSql, [userId, kind, period]);
+  const used = Number(row?.count) || 0;
+  if (used + ids.length > limit) return { ok: false, used };
+  for (const id of ids) {
+    await db.exec(
+      'INSERT INTO plan_usage_items (user_id, kind, item_id, period, created_at) VALUES ($1, $2, $3, $4, $5)',
+      [userId, kind, id, period, createdAt],
+    );
+  }
+  return { ok: true, used };
+}
+
 /**
  * Inserts the hold rows only if they fit under the limit, as one step no
  * other request can interleave with: a single INSERT … SELECT … WHERE count
@@ -211,25 +238,16 @@ async function takeSlots(
   limit: number,
   createdAt: string,
 ): Promise<{ ok: boolean; used: number }> {
-  const countSql = 'SELECT COUNT(*) AS count FROM plan_usage_items WHERE user_id = $1 AND kind = $2 AND period = $3';
   if (isPostgreSQL()) {
     const client = await getPool().connect();
     try {
       await client.query('BEGIN');
-      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`plan_usage:${userId}:${kind}`]);
-      const used = Number((await client.query(countSql, [userId, kind, period])).rows[0]?.count) || 0;
-      if (used + ids.length > limit) {
-        await client.query('ROLLBACK');
-        return { ok: false, used };
-      }
-      for (const id of ids) {
-        await client.query(
-          'INSERT INTO plan_usage_items (user_id, kind, item_id, period, created_at) VALUES ($1, $2, $3, $4, $5)',
-          [userId, kind, id, period, createdAt],
-        );
-      }
-      await client.query('COMMIT');
-      return { ok: true, used };
+      const taken = await takeSlotsInTransaction({
+        exec: (text, params) => client.query(text, params),
+        one: async (text, params) => (await client.query(text, params)).rows[0] ?? null,
+      }, userId, kind, period, ids, limit, createdAt);
+      await client.query(taken.ok ? 'COMMIT' : 'ROLLBACK');
+      return taken;
     } catch (err) {
       await client.query('ROLLBACK').catch(() => undefined);
       throw err;
@@ -256,6 +274,24 @@ const HOLD_PREFIX = 'hold:';
 /** A hold left behind by a crash stops counting after this long. */
 const HOLD_TTL_MS = 10 * 60 * 1000;
 
+async function clearStaleHolds(db: Pick<UsageTransaction, 'exec'>, userId: string, now: Date) {
+  // Holds a crashed request never committed or released.
+  await db.exec(`DELETE FROM plan_usage_items WHERE user_id = $1 AND item_id LIKE $2 AND created_at < $3`, [
+    userId,
+    `${HOLD_PREFIX}%`,
+    new Date(now.getTime() - HOLD_TTL_MS).toISOString(),
+  ]);
+}
+
+/** Reclaim a released Grátis slot together with its restored task, with no independent hold. */
+export async function restoreTaskUsage(db: UsageTransaction, userId: string, taskId: string, period: string): Promise<QuotaCheck> {
+  const now = new Date();
+  const limit = FREE_LIMITS.task;
+  await clearStaleHolds(db, userId, now);
+  const taken = await takeSlotsInTransaction(db, userId, 'task', period, [taskId], limit, now.toISOString());
+  return { allowed: taken.ok, plan: 'free', used: taken.used, limit };
+}
+
 export interface UsageHold {
   check: QuotaCheck;
   /** The items were created: the held slots become theirs. Never throws. */
@@ -264,7 +300,10 @@ export interface UsageHold {
   release(): Promise<void>;
 }
 
-const NO_OP_HOLD = { commit: async () => undefined, release: async () => undefined };
+const NO_OP_HOLD = {
+  commit: async () => undefined,
+  release: async () => undefined,
+};
 
 /**
  * Checks the limit and, on Grátis, takes the slots right away (before the
@@ -284,12 +323,7 @@ export async function reserveQuota(userId: string, kind: UsageKind, amount = 1):
 
   const period = usagePeriod();
   const now = new Date();
-  // Holds a crashed request never committed or released.
-  await exec(`DELETE FROM plan_usage_items WHERE user_id = $1 AND item_id LIKE $2 AND created_at < $3`, [
-    userId,
-    `${HOLD_PREFIX}%`,
-    new Date(now.getTime() - HOLD_TTL_MS).toISOString(),
-  ]);
+  await clearStaleHolds({ exec }, userId, now);
 
   let held = Array.from({ length: amount }, () => `${HOLD_PREFIX}${randomUUID()}`);
   const taken = await takeSlots(userId, kind, period, held, limit, now.toISOString());

@@ -222,6 +222,7 @@ export function Select({
         forceTheme={dropdownTheme}
         buttonSection={dropdownButtonSection}
         disableOutsideIgnoreCheck
+        captureEscape
       >
         <div
           id={id ? `${id}-options` : undefined}

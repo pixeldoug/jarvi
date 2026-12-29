@@ -22,15 +22,20 @@ export default function NewTaskScreen() {
   const create = useCreateTask();
   const [initial] = useState(() => emptyDraft({ dueDate: dateKeyOf(dueDate) }));
   const [draft, setDraft] = useState(initial);
+  const [saving, setSaving] = useState(false);
   const dirty = Object.keys(updateInput(initial, draft)).length > 0 || draft.reminders.length > 0;
-  const leave = useConfirmDiscard(dirty && !create.isPending);
+  const leave = useConfirmDiscard(dirty && !saving);
 
   const save = async () => {
+    if (saving) return;
+    setSaving(true);
     try {
       await create.mutateAsync(createInput(draft));
       leave();
     } catch (error) {
       Alert.alert(t('newTask.createFailed'), errorMessage(error));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -42,7 +47,7 @@ export default function NewTaskScreen() {
         onConfirm={() => void save()}
         confirmLabel={t('newTask.create')}
         confirmDisabled={!draft.title.trim()}
-        busy={create.isPending}
+        busy={saving}
       />
       <KeyboardAwareScrollView
         contentContainerStyle={styles.content}
@@ -50,7 +55,7 @@ export default function NewTaskScreen() {
         keyboardDismissMode="interactive"
         bottomOffset={spacing.xl}
       >
-        <TaskForm draft={draft} onChange={setDraft} autoFocusTitle />
+        <TaskForm draft={draft} saving={saving} onChange={setDraft} autoFocusTitle />
       </KeyboardAwareScrollView>
     </SafeAreaView>
   );

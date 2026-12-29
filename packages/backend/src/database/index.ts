@@ -1,3 +1,4 @@
+import { migrateCalendars } from './migrateCalendars';
 import sqlite3 from 'sqlite3';
 import { open, Database } from 'sqlite';
 import { Pool, PoolClient } from 'pg';
@@ -197,6 +198,16 @@ const createTables = async (): Promise<void> => {
       updated_at ${timestampType}
     );`,
     
+    `CREATE TABLE IF NOT EXISTS task_undo_receipts (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      task_id TEXT NOT NULL,
+      digest TEXT NOT NULL,
+      expires_at BIGINT NOT NULL,
+      restore_until BIGINT,
+      PRIMARY KEY (user_id, task_id)
+    );`,
+    `CREATE INDEX IF NOT EXISTS idx_task_undo_expiry ON task_undo_receipts (expires_at);`,
+
     `CREATE TABLE IF NOT EXISTS notes (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL,
@@ -557,44 +568,6 @@ const createTables = async (): Promise<void> => {
     );`,
     `CREATE INDEX IF NOT EXISTS idx_mcp_credentials_user ON mcp_credentials (user_id);`,
 
-    // Google Calendar: one connection per user (tokens encrypted at rest, see
-    // services/googleCalendar/oauth.ts) and one link per event <-> task pair.
-    // `direction` says who owns the pair: 'import' (a Google event shown as a
-    // task) or 'export' (a timed task written to the calendar).
-    `CREATE TABLE IF NOT EXISTS google_calendar_connections (
-      user_id TEXT PRIMARY KEY,
-      access_token TEXT NOT NULL,
-      refresh_token TEXT NOT NULL,
-      google_email TEXT,
-      import_events ${booleanType} DEFAULT TRUE,
-      export_tasks ${booleanType} DEFAULT TRUE,
-      -- Google refused the refresh token (access revoked): the user must connect again
-      needs_reconnect ${booleanType} DEFAULT FALSE,
-      last_synced_at TEXT,
-      last_sync_error TEXT,
-      connected_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-    );`,
-    `CREATE TABLE IF NOT EXISTS google_calendar_links (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      task_id TEXT NOT NULL,
-      event_id TEXT NOT NULL,
-      direction TEXT NOT NULL,
-      -- What was last copied across (the event for imports, the task for exports)
-      fingerprint TEXT,
-      -- Imports: the event's day (YYYY-MM-DD), to tell "cancelled" from "outside the window"
-      event_date TEXT,
-      -- Set when one side was deleted by the user: the pair is never recreated
-      removed_at TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      UNIQUE (user_id, event_id),
-      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-    );`,
-    `CREATE INDEX IF NOT EXISTS idx_google_calendar_links_task ON google_calendar_links (task_id);`,
-
     // Grant transitions and outbound requests share one short-lived reservation.
     // A first OAuth connection has a user but no calendar connection yet.
     `CREATE TABLE IF NOT EXISTS google_calendar_write_locks (
@@ -603,44 +576,6 @@ const createTables = async (): Promise<void> => {
       expires_at BIGINT NOT NULL
     );`,
 
-    // Shared by both directions, including connections with import disabled.
-    `CREATE TABLE IF NOT EXISTS google_calendar_quota (
-      user_id TEXT PRIMARY KEY REFERENCES google_calendar_connections(user_id) ON DELETE CASCADE,
-      connected_at TEXT NOT NULL,
-      retry_at BIGINT NOT NULL,
-      attempts INTEGER NOT NULL
-    );`,
-
-    // One primary calendar per connection. A pending import survives restarts.
-    `CREATE TABLE IF NOT EXISTS google_calendar_imports (
-      user_id TEXT PRIMARY KEY REFERENCES google_calendar_connections(user_id) ON DELETE CASCADE,
-      connected_at TEXT NOT NULL,
-      full_run BOOLEAN NOT NULL DEFAULT FALSE,
-      retry_event_ids TEXT,
-      sync_token TEXT,
-      window_key TEXT,
-      revision BIGINT NOT NULL DEFAULT 0,
-      due_at BIGINT,
-      attempts INTEGER NOT NULL DEFAULT 0,
-      lease_id TEXT,
-      lease_until BIGINT NOT NULL DEFAULT 0,
-      watch_due BIGINT NOT NULL DEFAULT 0
-    );`,
-    `CREATE INDEX IF NOT EXISTS idx_google_calendar_imports_due ON google_calendar_imports (due_at);`,
-    `CREATE TABLE IF NOT EXISTS google_calendar_import_pages (
-      user_id TEXT PRIMARY KEY REFERENCES google_calendar_imports(user_id) ON DELETE CASCADE,
-      continuation TEXT NOT NULL
-    );`,
-    // Old and new channels can overlap while the replacement is being opened.
-    `CREATE TABLE IF NOT EXISTS google_calendar_channels (
-      channel_id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL REFERENCES google_calendar_imports(user_id) ON DELETE CASCADE,
-      token_hash TEXT NOT NULL,
-      resource_id TEXT,
-      expires_at BIGINT NOT NULL,
-      last_message TEXT
-    );`,
-    `CREATE INDEX IF NOT EXISTS idx_google_calendar_channels_user ON google_calendar_channels (user_id);`,
   ];
   
   if (isPostgres) {
@@ -956,35 +891,21 @@ const runMigrations = async (): Promise<void> => {
   const databaseUrl = process.env.DATABASE_URL || 'sqlite:./jarvi.db';
   const isPostgres = databaseUrl.startsWith('postgres://') || databaseUrl.startsWith('postgresql://');
 
-  // Retry state must survive a failure to write the page JSON. Existing
-  // continuations are still read until their last page commits.
-  if (isPostgres) {
-    await pgPool.query(`ALTER TABLE google_calendar_imports
-      ADD COLUMN IF NOT EXISTS full_run BOOLEAN NOT NULL DEFAULT FALSE,
-      ADD COLUMN IF NOT EXISTS retry_event_ids TEXT`);
-  } else {
-    const columns = await db.all<{ name: string }[]>("SELECT name FROM pragma_table_info('google_calendar_imports')");
-    if (!columns.some(column => column.name === 'full_run')) {
-      await db.exec('ALTER TABLE google_calendar_imports ADD COLUMN full_run BOOLEAN NOT NULL DEFAULT FALSE');
-    }
-    if (!columns.some(column => column.name === 'retry_event_ids')) {
-      await db.exec('ALTER TABLE google_calendar_imports ADD COLUMN retry_event_ids TEXT');
-    }
-  }
-  
+  await migrateCalendars(isPostgres ? pgPool : db, isPostgres);
+
   // Legacy writers commit opt-out before removing active links. A re-enable
   // can install a new cursor in between, so fence both operations. Cleanup
   // must preserve any full run owed by the newly enabled connection.
   // Reject callbacks immediately. Keep the IDs so an upgraded writer can
   // still call channels.stop during account deletion or watch replacement.
   const retireChannels = `
-    UPDATE google_calendar_channels SET expires_at = 0, token_hash = '' WHERE user_id = OLD.user_id;`;
+    UPDATE google_calendar_channels SET expires_at = 0, token_hash = '' WHERE user_id = OLD.user_id AND connection_id = OLD.connection_id;`;
   const resetImport = (optOut: boolean) => `
     UPDATE google_calendar_imports
        SET sync_token = NULL, window_key = NULL, retry_event_ids = NULL,
            lease_id = NULL, lease_until = 0, attempts = 0, ${optOut ? 'full_run = FALSE, watch_due = 0, ' : ''}due_at = 0
-     WHERE user_id = OLD.user_id;
-    DELETE FROM google_calendar_import_pages WHERE user_id = OLD.user_id;
+     WHERE user_id = OLD.user_id AND connection_id = OLD.connection_id;
+    DELETE FROM google_calendar_import_pages WHERE user_id = OLD.user_id AND connection_id = OLD.connection_id;
     ${optOut ? retireChannels : ''}`;
   const activeImport = "OLD.direction = 'import' AND OLD.removed_at IS NULL";
   if (isPostgres) {
@@ -1027,7 +948,8 @@ const runMigrations = async (): Promise<void> => {
       AFTER UPDATE OF import_events ON google_calendar_connections
       WHEN COALESCE(OLD.import_events, TRUE) AND NEW.import_events = FALSE
       BEGIN ${resetImport(true)} END;
-    CREATE TRIGGER IF NOT EXISTS reset_calendar_import_on_cleanup
+    DROP TRIGGER IF EXISTS reset_calendar_import_on_cleanup;
+    CREATE TRIGGER reset_calendar_import_on_cleanup
       AFTER DELETE ON google_calendar_links WHEN ${activeImport}
       BEGIN ${resetImport(false)} END;
     COMMIT;`);

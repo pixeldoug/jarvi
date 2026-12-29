@@ -70,7 +70,7 @@ export const buildCalendarAuthUrl = (state: string): string =>
   createCalendarOAuthClient().generateAuthUrl({
     access_type: 'offline',
     // Always ask: Google only returns a refresh token on a fresh consent.
-    prompt: 'consent',
+    prompt: 'select_account consent',
     scope: GOOGLE_CALENDAR_SCOPES,
     state,
   });
@@ -116,13 +116,18 @@ const open = (key: Buffer, sealed: string, context = ''): string | null => {
 
 const STATE_TTL_MS = 10 * 60 * 1000;
 
+// An old, untargeted reconnect is indistinguishable from an explicit addition.
+// Keep in-flight consent on its own version, without invalidating stored grants.
 const signState = (payload: string): string =>
-  crypto.createHmac('sha256', baseSecret()).update(`google-calendar-oauth:${payload}`).digest('base64url');
+  crypto.createHmac('sha256', baseSecret()).update(`google-calendar-oauth:v2:${payload}`).digest('base64url');
 
-export const createCalendarState = (userId: string): string => {
+interface ReconnectTarget { id: string; connectedAt: string }
+interface CalendarState { uid: string; target?: ReconnectTarget }
+
+export const createCalendarState = (userId: string, target?: ReconnectTarget): string => {
   const payload = Buffer.from(
     JSON.stringify({
-      uid: userId,
+      uid: userId, target,
       n: crypto.randomBytes(16).toString('base64url'),
       exp: Date.now() + STATE_TTL_MS,
     }),
@@ -131,7 +136,7 @@ export const createCalendarState = (userId: string): string => {
 };
 
 /** The user id the state was issued to, or null if forged or expired. */
-export const verifyCalendarState = (state: unknown): string | null => {
+export const readCalendarState = (state: unknown): CalendarState | null => {
   if (typeof state !== 'string') return null;
   const [payload, signature, extra] = state.split('.');
   if (!payload || !signature || extra !== undefined) return null;
@@ -143,11 +148,12 @@ export const verifyCalendarState = (state: unknown): string | null => {
   try {
     const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf-8')) as {
       uid?: unknown;
+      target?: ReconnectTarget;
       exp?: unknown;
     };
     if (typeof decoded.uid !== 'string' || typeof decoded.exp !== 'number') return null;
     if (decoded.exp < Date.now()) return null;
-    return decoded.uid;
+    return { uid: decoded.uid, target: decoded.target };
   } catch {
     return null;
   }
@@ -157,10 +163,14 @@ export const verifyCalendarState = (state: unknown): string | null => {
 // Handoff (callback -> web app -> POST /complete)
 // ---------------------------------------------------------------------------
 
+export const verifyCalendarState = (state: unknown) => readCalendarState(state)?.uid ?? null;
+
 export const CALENDAR_HANDOFF_TTL_MS = 5 * 60 * 1000;
 
-export interface CalendarHandoff {
-  uid: string;
+export interface CalendarHandoff extends CalendarState {
+  /** Set only after the first authenticated attempt encounters legacy history. */
+  recoveryVersion?: string;
+  sub?: string;
   at: string;
   rt: string;
   /** Google account e-mail, when the id token carried it. */
@@ -190,6 +200,9 @@ export const openCalendarHandoff = (sealed: unknown): CalendarHandoff | null => 
     }
     return {
       uid: handoff.uid,
+      ...(handoff.sub ? { sub: handoff.sub } : {}),
+      ...(handoff.target ? { target: handoff.target } : {}),
+      ...(handoff.recoveryVersion ? { recoveryVersion: handoff.recoveryVersion } : {}),
       at: handoff.at,
       rt: handoff.rt,
       em: typeof handoff.em === 'string' ? handoff.em : null,
@@ -222,22 +235,6 @@ export const decryptCalendarToken = (stored: unknown, userId: string): string | 
 // ---------------------------------------------------------------------------
 // Token response helpers
 // ---------------------------------------------------------------------------
-
-/**
- * The e-mail in a Google id token. Not verified: the token came straight from
- * Google's token endpoint over TLS, and the value is only shown to its owner.
- */
-export const emailFromIdToken = (idToken: unknown): string | null => {
-  if (typeof idToken !== 'string') return null;
-  const payload = idToken.split('.')[1];
-  if (!payload) return null;
-  try {
-    const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf-8')) as { email?: unknown };
-    return typeof claims.email === 'string' && claims.email.includes('@') ? claims.email : null;
-  } catch {
-    return null;
-  }
-};
 
 /** Google lets the user untick a permission on the consent screen. */
 export const grantsCalendarEvents = (scope: unknown): boolean =>

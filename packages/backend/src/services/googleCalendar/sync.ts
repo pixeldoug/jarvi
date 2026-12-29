@@ -30,20 +30,21 @@ import cron from 'node-cron';
 import { getUserLocale, t } from '../../i18n';
 import { listenForCalendarTasks, retryCalendarTaskNotifications } from './taskNotifications';
 import { getDateTimeForTimezone } from '../agent/core/time';
+import { undoAllowsCleanup } from '../taskUndoReceipt';
 import { getUserTimezone, localWallClockToUtcIso, rescheduleRemindersForTask } from '../reminderService';
 import {
   CalendarPageRejected, CalendarQuotaPause, getCalendarApi, googleErrorStatus, isAuthRevoked, isRateLimited,
   type CalendarApi, type EventQuery,
 } from './api';
 import {
-  checkImport, claimImport, commitImport, continueImport, createImportDrainer, finishCalendarExport,
+  CalendarImportSuperseded, checkImport, claimImport, commitImport, continueImport, createImportDrainer, finishCalendarExport,
   renewImportLease, rescheduleImport, scheduleWatches, type ImportLease, type ImportProgress,
 } from './importQueue';
 import { ensureWatch, notificationAddress, channelRetirement } from './push';
 import type { CalendarEvent } from './mapping';
 import {
   addDaysToDate,
-  dateOnly,
+  JARVI_TASK_PROPERTY,
   eventToTaskFields,
   exportEventId,
   exportFingerprint,
@@ -71,10 +72,13 @@ import {
   insertImportedTask,
   listLinkedTasks,
   listLinks,
-  listSyncableUserIds,
+  listSyncableConnections,
+  listConnections,
+  CalendarConnectionChanged,
   listTimedTasks,
   markNeedsReconnect,
   markSynced,
+  pruneDeletedExports,
   recordQuotaLimit,
   removeOpenImportedTasksKeepingHistory,
   retryDeadline,
@@ -85,6 +89,7 @@ import {
   withCalendarWriteLock,
   type CalendarLink,
   type CalendarConnection,
+  type SyncTaskRow,
 } from './store';
 
 // ---------------------------------------------------------------------------
@@ -290,7 +295,7 @@ async function importEvents(ctx: SyncContext, untitledTitle: string, lease: Impo
       return;
     }
     const linkByEvent = new Map(ctx.links.map((link) => [link.event_id, link]));
-    const taskById = new Map((await listLinkedTasks(userId)).map((task) => [task.id, task]));
+    const taskById = new Map((await listLinkedTasks(userId, ctx.connection.id)).map((task) => [task.id, task]));
     /** Events that are still on the calendar as something to import. */
     const present = new Set<string>();
 
@@ -317,7 +322,7 @@ async function importEvents(ctx: SyncContext, untitledTitle: string, lease: Impo
       if (!link) {
         const taskId = randomUUID();
         const linkId = await claimLink({
-          userId,
+          connectionId: ctx.connection.id, userId,
           taskId,
           eventId: event.id,
           direction: 'import',
@@ -390,7 +395,7 @@ async function importEvents(ctx: SyncContext, untitledTitle: string, lease: Impo
         await tombstoneLink(userId, link.id);
       }
 
-      await deleteImportLinksBefore(userId, addDaysToDate(today, -LINK_RETENTION_DAYS));
+      await deleteImportLinksBefore(userId, ctx.connection.id, addDaysToDate(today, -LINK_RETENTION_DAYS));
       await commitImport(lease, windowKey, canAdvance ? nextSyncToken ?? null : null, revision, exportPending);
     } else {
       if (!nextPageToken || nextPageToken === page?.pageToken) throw new Error('Calendar listing did not advance');
@@ -427,10 +432,27 @@ const frontendUrl = (): string | null => {
 
 class ExportInterrupted extends Error {}
 
+// A timeout or a closed connection can hide an applied write. Keep the
+// reservation on its original calendar until we reconcile the outcome.
+function isRejectedWrite(status: number | null): boolean {
+  return status !== null && status >= 400 && status < 500 && status !== 408 && status !== 499;
+}
+
+// A lost confirmation response can hide a successful restoration followed
+// by a manual deletion. Only the exact cancellation we saw is safe to retry.
+function canRestoreCancellation(link: CalendarLink, event: CalendarEvent | null): boolean {
+  if (link.export_state === 'restoring') {
+    return Boolean(link.restore_etag && link.restore_etag === event?.etag);
+  }
+  // 'deleting' records intent only. An unapplied DELETE followed by a
+  // manual cancellation is indistinguishable from a lost success response.
+  return link.export_state === 'removed' || link.export_state === 'conflict';
+}
+
 // A cooldown or disabled switch blocks new requests, including the PATCH
 // after a 409. A completed Google write still belongs to the same grant.
 async function checkExport(connection: CalendarConnection, step: 'request' | 'commit' = 'request'): Promise<void> {
-  const current = await getConnection(connection.userId);
+  const current = await getConnection(connection.userId, connection.id);
   if (current?.connectedAt !== connection.connectedAt) throw new ExportInterrupted();
   if (step === 'request' && (!current.exportTasks || current.needsReconnect || current.quotaRetryAt > Date.now())) {
     throw new ExportInterrupted();
@@ -460,7 +482,7 @@ async function exportTasks(
   const exportLinks = ctx.links.filter((link) => link.direction === 'export');
   const linkByTask = new Map(exportLinks.map((link) => [link.task_id, link]));
 
-  const rows = await listTimedTasks(userId);
+  const rows = await listTimedTasks(userId, connection.id);
   const exportable = new Map<string, { task: ExportableTask; completed: boolean }>();
   for (const row of rows) {
     // A task that mirrors a Google event already is on the calendar.
@@ -474,6 +496,89 @@ async function exportTasks(
   const checkRequest = async () => {
     await checkExport(connection);
     if (lease && !await renewImportLease(lease, 'request')) throw new ExportInterrupted();
+  };
+
+  // Reject stale decisions when another worker already replaced the link.
+  const currentLink = (link: CalendarLink) => calendarDb.one(
+    `SELECT 1 FROM google_calendar_links WHERE id = $1 AND user_id = $2 AND connection_id = $3
+       AND direction = 'export' AND COALESCE(fingerprint, '') = $4 AND COALESCE(removed_at, '') = $5
+       AND COALESCE(export_state, '') = $6 AND COALESCE(restore_etag, '') = $7`,
+    [link.id, userId, connection.id, link.fingerprint ?? '', link.removed_at ?? '', link.export_state ?? '',
+      link.restore_etag ?? ''],
+  );
+  // Preserve the original destination and the reason the event disappeared.
+  // A disabled task spends no further Google requests or write budget.
+  const rememberRemoval = (linkId: string) => writeExportLink(connection, 'commit', () =>
+    updateLink(userId, linkId, { fingerprint: null, eventDate: null, exportState: 'removed' }));
+  // An owned, active event confirms an uncertain INSERT or rules out a
+  // pending deletion. Record it before rechecking the task or quota so a
+  // later manual cancellation stays final. The empty tuple forces an update.
+  const rememberActive = (linkId: string) => writeExportLink(connection, 'commit', () =>
+    updateLink(userId, linkId, { fingerprint: '[]', eventDate: null }));
+  const lookupExport = async (link: CalendarLink) => {
+    const event = await api.getEvent(link.event_id);
+    // Google may forget the ID before the next pass. A manual cancellation
+    // is final even if the task or quota changed during the lookup.
+    if ((!event && link.export_state === 'deleting') ||
+        (event?.status === 'cancelled' && !canRestoreCancellation(link, event))) {
+      await writeExportLink(connection, 'commit', async () => {
+        if (await currentLink(link)) await tombstoneLink(userId, link.id);
+      });
+      return null;
+    }
+    if (!event || event.status === 'cancelled' || link.fingerprint !== null ||
+        event.extendedProperties?.private?.[JARVI_TASK_PROPERTY] !== link.task_id) {
+      return { event, link };
+    }
+    if (!await currentLink(link)) throw new ExportInterrupted();
+    await rememberActive(link.id);
+    return { event, link: { ...link, fingerprint: '[]', event_date: null, export_state: null, restore_etag: null } };
+  };
+  // Completion, opt-out and deletion must all interpret the same Google
+  // cancellation identically, including while a confirmation is pending.
+  const reconcileCancellation = (link: CalendarLink, event: CalendarEvent | null) => {
+    // A missing reinsertion leaves the original reservation intact. An
+    // explicit cancellation may follow a successful INSERT and is final.
+    if ((!event && link.export_state === 'reinserting') || canRestoreCancellation(link, event)) {
+      return rememberRemoval(link.id);
+    }
+    const unconfirmedInsert = link.fingerprint === null && link.export_state === null;
+    return writeExportLink(connection, 'commit', () =>
+      !event && unconfirmedInsert ? deleteLink(userId, link.id) : tombstoneLink(userId, link.id));
+  };
+
+  // A deletion and its undo receipt commit together. Read the task, grant
+  // and deadline in one snapshot, including after a wait for another worker.
+  const exportState = async (taskId: string) => {
+    const row = await calendarDb.one<(SyncTaskRow | { id: null }) & { undo_until: number | string | null }>(
+      `SELECT t.id, t.title, t.due_date, t.time, t.completed, t.source,
+              COALESCE(r.restore_until, r.expires_at) AS undo_until
+       FROM google_calendar_connections c
+       LEFT JOIN tasks t ON t.user_id = c.user_id AND t.id = $1 AND t.calendar_export = TRUE
+         AND t.due_date IS NOT NULL AND t.time IS NOT NULL AND t.time <> ''
+         AND COALESCE(t.source, '') <> 'google_calendar'
+       LEFT JOIN task_undo_receipts r ON r.user_id = c.user_id AND r.task_id = $2
+       WHERE c.user_id = $3 AND c.connection_id = $4 AND c.connected_at = $5
+         AND COALESCE(c.export_tasks, TRUE) = TRUE AND COALESCE(c.needs_reconnect, FALSE) = FALSE
+         AND NOT EXISTS (SELECT 1 FROM google_calendar_quota q WHERE q.user_id = c.user_id
+           AND q.connection_id = c.connection_id AND q.connected_at = c.connected_at AND q.retry_at > $6)`,
+      [taskId, taskId, userId, connection.id, connection.connectedAt, Date.now()],
+    );
+    if (!row) throw new ExportInterrupted();
+    // Cleanup must use the same date, time and title checks as the listing.
+    return {
+      task: row.id === null ? null : toExportableTask(row),
+      completed: row.id !== null && Boolean(row.completed),
+      hasReceipt: row.undo_until !== null,
+      canUndo: row.undo_until !== null && Number(row.undo_until) > Date.now(),
+    };
+  };
+
+  const stillEligible = async (taskId: string, beforeInsert?: string) => {
+    const { task, completed } = await exportState(taskId);
+    if (!task) return false;
+    if (!beforeInsert) return true;
+    return !completed && task.dueDate >= today && exportFingerprint(task, timezone) === beforeInsert;
   };
 
   let writes = 0;
@@ -500,30 +605,131 @@ async function exportTasks(
     const link = linkByTask.get(task.id);
     const fingerprint = exportFingerprint(task, timezone);
 
-    if (!link) {
-      // Nothing to put on a calendar for what is done or already past.
-      if (completed || task.dueDate < today) continue;
-      const eventId = exportEventId(task.id);
+    const canCreate = !completed && task.dueDate >= today;
+    // A confirmed local removal reserves its original destination without
+    // repeated lookups until the task becomes eligible again.
+    if (!canCreate && link?.export_state === 'removed') continue;
+    if (!link || (canCreate && !link.removed_at && link.fingerprint === null)) {
+      if (!link && !canCreate) continue;
+      const eventId = link?.event_id ?? exportEventId(task.id);
       await guard(async () => {
-        const linkId = await writeExportLink(connection, 'request', () => claimLink({
-          userId, taskId: task.id, eventId, direction: 'export', fingerprint, eventDate: null,
+        if ((link && !await currentLink(link)) || !await stillEligible(task.id)) return;
+        // NULL means the outcome of an insert or delete is uncertain. Reuse
+        // the deterministic ID and original account until Google confirms it.
+        const linkId = link ? link.id : await writeExportLink(connection, 'request', () => claimLink({
+          connectionId: connection.id, userId, taskId: task.id, eventId, direction: 'export',
+          fingerprint: null, eventDate: null,
         }));
         if (!linkId) return;
+        // Reconcile a known Jarvi deletion directly, before any new INSERT
+        // can fail and obscure its origin. Only reuse the id for creation
+        // when Google has actually forgotten it.
+        const reactivating = link?.export_state === 'removed' || link?.export_state === 'deleting' ||
+          link?.export_state === 'reinserting';
+        const observed = reactivating ? await lookupExport(link) : undefined;
+        if (observed === null) return;
+        const previous = observed?.event;
+        const reinserting = reactivating && !previous;
+        if (reinserting && link.export_state !== 'reinserting') {
+          // Persist the original ownership across a crash or lost response.
+          await writeExportLink(connection, 'request', () =>
+            updateLink(userId, linkId, { fingerprint: null, eventDate: null, exportState: 'reinserting' }));
+        }
+        const body = taskToEventBody(task, timezone, bodyOptions);
+        let mayHaveInserted = false;
+        let outcome;
         try {
-          const body = taskToEventBody(task, timezone, bodyOptions);
           await checkRequest();
-          const outcome = await api.insertEvent({ ...body, id: eventId });
-          // The id is taken by an earlier event of this task (a retry, or one
-          // left from a previous connection): bring it back up to date.
-          if (outcome === 'exists') {
-            await checkRequest();
-            await api.patchEvent(eventId, { ...body, status: 'confirmed' });
+          // Reserving the link can wait on another account's import. Recheck
+          // after that wait, immediately before disclosing anything to Google.
+          if (!await stillEligible(task.id, fingerprint)) return;
+          // A conflict or attempted confirmation already has a remote id.
+          if (previous || link?.export_state === 'conflict' || link?.export_state === 'verifying' ||
+              link?.export_state === 'restoring') {
+            outcome = 'exists';
+          } else {
+            mayHaveInserted = true;
+            outcome = await api.insertEvent({ ...body, id: eventId });
           }
         } catch (error) {
-          // Only discard this attempt's reservation, never its replacement.
-          await deleteLink(userId, linkId);
+          if (isRejectedWrite(googleErrorStatus(error))) mayHaveInserted = false;
           throw error;
+        } finally {
+          // Only an unsent or rejected first INSERT can release the account.
+          if (!mayHaveInserted) {
+            if (!link) await deleteLink(userId, linkId);
+            else if (reinserting) await rememberRemoval(linkId);
+          }
         }
+        if (outcome === 'exists') {
+          if (!link || link.export_state === null) {
+            // A first-attempt conflict predates this reservation. A conflict
+            // on retry may be our lost INSERT. Keep probing that ID without
+            // permission to revive it, even if the next GET is interrupted.
+            await writeExportLink(connection, 'commit', () => updateLink(userId, linkId, {
+              fingerprint: null, eventDate: null, exportState: link ? 'verifying' : 'conflict',
+            }));
+          }
+          await checkRequest();
+          const event = previous ?? await api.getEvent(eventId);
+          if (!event && (reinserting || link?.export_state === 'conflict')) {
+            // Google forgot the conflicting ID. Retry only on this account.
+            return rememberRemoval(linkId);
+          }
+          if (link && (!event || event.status === 'cancelled') &&
+              (reinserting || !canRestoreCancellation(link, event))) {
+            // An uncertain INSERT or a different cancellation after a
+            // confirmation must never authorize a new restoration.
+            await writeExportLink(connection, 'commit', () => tombstoneLink(userId, linkId));
+            return;
+          }
+          // A cancelled event may have lost its private fields. Only active
+          // events carrying our exact task ID may be edited on a collision.
+          if (!event || (event.status !== 'cancelled' && event.extendedProperties?.private?.[JARVI_TASK_PROPERTY] !== task.id)) {
+            throw new Error('Calendar event ownership not confirmed');
+          }
+          const restoring = event.status === 'cancelled';
+          if (restoring) {
+            // Commit the observed version before sending anything. The
+            // next run can distinguish an unapplied PATCH from a new delete.
+            await writeExportLink(connection, 'request', () => updateLink(userId, linkId, {
+              fingerprint: null, eventDate: null, exportState: 'restoring', restoreEtag: event.etag,
+            }));
+          } else if (!previous) {
+            // A collision looked up here did not go through lookupExport.
+            // This also confirms a first INSERT whose response was lost.
+            await rememberActive(linkId);
+          }
+          let mayHaveRestored = false;
+          let patched;
+          try {
+            await checkRequest();
+            if (!await stillEligible(task.id, restoring ? fingerprint : undefined)) return;
+            mayHaveRestored = restoring;
+            patched = restoring
+              ? await api.patchEvent(eventId, { ...body, status: 'confirmed' }, event.etag ?? undefined)
+              : await api.patchEvent(eventId, body);
+            // A 404/410 means Google forgot Jarvi's cancellation before
+            // the PATCH. Keep the reservation for a same-account INSERT.
+            if (patched === 'gone') mayHaveRestored = false;
+          } catch (error) {
+            // A refused request did not restore anything. A precondition
+            // failure, however, needs a fresh read of the changed event.
+            const status = googleErrorStatus(error);
+            if (isAuthRevoked(error) || (isRejectedWrite(status) && status !== 412)) {
+              mayHaveRestored = false;
+            }
+            throw error;
+          } finally {
+            if (restoring && !mayHaveRestored) await rememberRemoval(linkId);
+          }
+          if (patched === 'gone') {
+            if (restoring) throw new Error('Calendar event disappeared before confirmation');
+            await writeExportLink(connection, 'commit', () => tombstoneLink(userId, linkId));
+            return;
+          }
+        }
+        await writeExportLink(connection, 'commit', () => updateLink(userId, linkId, { fingerprint, eventDate: null }));
         result.exported++;
       });
       continue;
@@ -533,6 +739,22 @@ async function exportTasks(
     if (link.removed_at || link.fingerprint === fingerprint) continue;
 
     await guard(async () => {
+      if (!await currentLink(link) || !await stillEligible(task.id)) return;
+      // A task can be completed or expire between an ambiguous response
+      // and the retry. Reconcile an existing event without creating one.
+      if (link.fingerprint === null) {
+        const observed = await lookupExport(link);
+        if (!observed) return;
+        const { event } = observed;
+        if (!event || event.status === 'cancelled') {
+          return reconcileCancellation(link, event);
+        }
+        if (event.extendedProperties?.private?.[JARVI_TASK_PROPERTY] !== task.id) {
+          throw new Error('Calendar event ownership not confirmed');
+        }
+        await checkRequest();
+        if (!await stillEligible(task.id)) return;
+      }
       const outcome = await api.patchEvent(link.event_id, taskToEventBody(task, timezone, bodyOptions));
       await writeExportLink(connection, 'commit', async () => {
         if (outcome === 'gone') return tombstoneLink(userId, link.id);
@@ -542,14 +764,85 @@ async function exportTasks(
     });
   }
 
+  // Both kinds of cancellation survive while the task exists or can be undone.
+  const inactive = (link: CalendarLink) => link.removed_at !== null || link.export_state === 'removed';
+  if (exportLinks.some(link => inactive(link) && !exportable.has(link.task_id))) {
+    await writeExportLink(connection, 'commit', () => pruneDeletedExports(userId, connection.id));
+  }
+
   // Events whose task was deleted or no longer has a day and a time.
   for (const link of exportLinks) {
-    if (exportable.has(link.task_id)) continue;
+    if (inactive(link) || exportable.has(link.task_id)) continue;
     if (writes >= MAX_EXPORT_WRITES_PER_RUN) break;
     await guard(async () => {
-      if (!link.removed_at) await api.deleteEvent(link.event_id);
-      await writeExportLink(connection, 'commit', () => deleteLink(userId, link.id));
-      result.exportRemoved++;
+      if (!await currentLink(link)) return;
+      const state = await exportState(link.task_id);
+      if (state.task) return;
+      let owned = true;
+      // An undo accepted before expiry may still be waiting for this lock.
+      // Check for a manual cancellation before recording local intent.
+      if (link.fingerprint === null || state.hasReceipt) {
+        const observed = await lookupExport(link);
+        if (!observed) return;
+        const { event } = observed;
+        await checkRequest();
+        if (!await currentLink(observed.link) || await stillEligible(link.task_id)) return;
+        if (!event || event.status === 'cancelled') {
+          return reconcileCancellation(link, event);
+        }
+        // A read may discover a manual cancellation during the undo window.
+        // Leave a live event and its link intact until the deadline.
+        if (state.canUndo) return;
+        if (link.fingerprint === null) {
+          owned = event.extendedProperties?.private?.[JARVI_TASK_PROPERTY] === link.task_id;
+        }
+      }
+      if (owned) {
+        // Record intent before the DELETE, including an unconfirmed insert
+        // whose ownership we just verified.
+        await writeExportLink(connection, 'request', () =>
+          updateLink(userId, link.id, { fingerprint: null, eventDate: null, exportState: 'deleting' }));
+        const pending = { ...link, fingerprint: null, export_state: 'deleting' as const, restore_etag: null };
+        let mayHaveDeleted = false;
+        let outcome;
+        try {
+          await checkRequest();
+          if (!await currentLink(pending)) return;
+          // Undo or a second deletion may have committed during the lookup.
+          const latest = await exportState(link.task_id);
+          if (latest.task || latest.canUndo) return;
+          // A different worker may still have a timely request waiting for
+          // its first DB write. Cleanup must never invalidate that receipt.
+          if (latest.hasReceipt && !await undoAllowsCleanup(userId, link.task_id)) return;
+          mayHaveDeleted = true;
+          outcome = await api.deleteEvent(link.event_id);
+        } catch (error) {
+          // Timeouts and server errors can leave the outcome unknown.
+          if (isAuthRevoked(error) || isRejectedWrite(googleErrorStatus(error))) {
+            mayHaveDeleted = false;
+          }
+          throw error;
+        } finally {
+          if (!mayHaveDeleted) {
+            await writeExportLink(connection, 'commit', async () => {
+              if (!await currentLink(pending)) return;
+              // A previous uncertain write just passed the ownership lookup.
+              // An empty tuple forces a PATCH, never a new INSERT or revival.
+              await updateLink(userId, link.id, { fingerprint: link.fingerprint ?? '[]', eventDate: link.event_date });
+            });
+          }
+        }
+        if (outcome === 'gone') {
+          // Even on a retry, a DELETE is only sent after confirming the
+          // event is still active. An earlier successful DELETE stops at GET.
+          await writeExportLink(connection, 'commit', () => tombstoneLink(userId, link.id));
+          return;
+        }
+        await rememberRemoval(link.id);
+        result.exportRemoved++;
+      } else {
+        await writeExportLink(connection, 'commit', () => deleteLink(userId, link.id));
+      }
     });
   }
 
@@ -561,10 +854,13 @@ async function exportTasks(
 // ---------------------------------------------------------------------------
 
 export interface CalendarSyncOptions {
+  connectionId?: string;
   /** Task writes only export. Queued work can include a full run's remaining export. */
   scope?: 'all' | 'export' | 'pendingImport';
-  /** An interrupted export belongs only to the grant that requested it. */
+  /** The selected grant must still be current when this job leaves the queue. */
   expectedGrant?: string;
+  /** Resume an interrupted export only while imports remain disabled. */
+  resumeExportOnly?: boolean;
   /** Skip when the last sync is more recent than this. */
   minIntervalMs?: number;
   now?: Date;
@@ -614,19 +910,19 @@ function syncDelay(connection: CalendarConnection, options: CalendarSyncOptions)
 }
 
 async function blockedSync(connection: CalendarConnection, options: CalendarSyncOptions): Promise<CalendarSyncResult> {
-  const current = await getConnection(connection.userId);
+  const current = await getConnection(connection.userId, connection.id);
   if (!current || current.connectedAt !== connection.connectedAt) return emptyResult('not_connected');
   if (current.needsReconnect) return emptyResult('needs_reconnect');
   return syncDelay(current, options) ?? throttled('busy');
 }
 
 async function runUserSync(userId: string, options: CalendarSyncOptions): Promise<CalendarSyncResult> {
-  const connection = await getConnection(userId);
+  const connection = await getConnection(userId, options.connectionId);
   if (!connection || (options.expectedGrant && connection.connectedAt !== options.expectedGrant)) {
     return emptyResult('not_connected');
   }
   if (connection.needsReconnect) return emptyResult('needs_reconnect');
-  if (options.expectedGrant && (connection.importEvents || !connection.exportTasks)) return emptyResult('throttled');
+  if (options.resumeExportOnly && (connection.importEvents || !connection.exportTasks)) return emptyResult('throttled');
   const delay = syncDelay(connection, options);
   if (delay) return delay;
 
@@ -652,8 +948,8 @@ async function runUserSync(userId: string, options: CalendarSyncOptions): Promis
     const [timezone, locale, api, links] = await Promise.all([
       getUserTimezone(userId),
       getUserLocale(userId),
-      getCalendarApi(userId, connection.connectedAt),
-      listLinks(userId),
+      getCalendarApi(userId, connection.connectedAt, connection.id),
+      listLinks(userId, connection.id),
     ]);
     const ctx: SyncContext = {
       userId,
@@ -677,7 +973,7 @@ async function runUserSync(userId: string, options: CalendarSyncOptions): Promis
     const { fullRun } = progress;
     const exportDue = fullRun || options.scope === 'export' || exportLease?.exportOnly;
     if (connection.exportTasks && exportDue && result.status !== 'continuing') {
-      if (connection.importEvents && fullRun) ctx.links = await listLinks(userId);
+      if (connection.importEvents && fullRun) ctx.links = await listLinks(userId, connection.id);
       ({ failures } = await exportTasks(ctx, t(locale, 'notifications.googleCalendar.eventDescription'), exportLease));
       if (exportLease && !await renewImportLease(exportLease, 'commit')) throw new ExportInterrupted();
       if (failures) result.exportFailures = failures;
@@ -692,13 +988,19 @@ async function runUserSync(userId: string, options: CalendarSyncOptions): Promis
     if (exportLease?.exportOnly && failures) await rescheduleImport(exportLease, 'failure');
     else if (exportLease) await finishCalendarExport(exportLease);
   } catch (error) {
+    // A new owner (including undo of an import) already scheduled the work.
+    if (error instanceof CalendarImportSuperseded) return blockedSync(connection, options);
     if (error instanceof CalendarQuotaPause && lease) {
       await rescheduleImport(lease, 'pause', error.retryAt, progress);
       return blockedSync(connection, options);
     }
     if (error instanceof ExportInterrupted) {
       if (exportLease) await rescheduleImport(exportLease, 'pause');
-      const { throttleReason, retryAfterSeconds } = await blockedSync(connection, options);
+      const blocked = await blockedSync(connection, options);
+      // A manual sync is pinned to a grant even while waiting behind
+      // another writer. The client must refresh a stale account selection.
+      if (options.expectedGrant && blocked.status === 'not_connected') return blocked;
+      const { throttleReason, retryAfterSeconds } = blocked;
       return { ...result, status: 'throttled', throttleReason, retryAfterSeconds };
     }
     result.status = 'failed';
@@ -732,7 +1034,7 @@ export const syncUserCalendar = (
   userId: string,
   options: CalendarSyncOptions = {},
 ): Promise<CalendarSyncResult> =>
-  inUserQueue(userId, () =>
+  inUserQueue(JSON.stringify([userId, options.connectionId]), () =>
     runUserSync(userId, options).catch((error) => {
       // e.g. the database failing before the run starts: one user's failure
       // must not stop the sweep or reach a timer as a rejection.
@@ -752,69 +1054,65 @@ export async function disableCalendarImports(connection: CalendarConnection, exp
   const { userId, connectedAt } = connection;
   const retirement = channelRetirement(userId);
   const { removed, resumeExport } = await calendarTransaction(userId, async () => {
-    const current = await getConnection(userId);
-    if (current?.connectedAt !== connectedAt) throw new Error('Calendar connection changed');
+    const current = await getConnection(userId, connection.id);
+    if (current?.connectedAt !== connectedAt) throw new CalendarConnectionChanged();
     // The opt-out trigger clears full_run. Capture the outstanding export
     // under the connection lock before invalidating the old worker's lease.
     const resumeExport = current.exportTasks && exportTasks !== false && Boolean(await calendarDb.one(
-      'SELECT 1 FROM google_calendar_imports WHERE user_id = $1 AND connected_at = $2 AND full_run = TRUE',
-      [userId, connectedAt],
+      'SELECT 1 FROM google_calendar_imports WHERE user_id = $1 AND connected_at = $2 AND full_run = TRUE AND connection_id = $3',
+      [userId, connectedAt, connection.id],
     ));
-    await retirement.capture(connectedAt);
-    await saveSettings(userId, { importEvents: false, exportTasks });
-    await clearImportState(userId);
-    const removed = await removeOpenImportedTasksKeepingHistory(userId);
+    await retirement.capture(connectedAt, connection.id);
+    await saveSettings(userId, { importEvents: false, exportTasks }, connection);
+    await clearImportState(userId, connection.id);
+    const removed = await removeOpenImportedTasksKeepingHistory(userId, connection.id);
     if (resumeExport) {
       // Keep only the grant and its outstanding work. The regular worker can
       // recover this row after a restart, a quota pause or an expired lease.
       await calendarDb.exec(
-        `INSERT INTO google_calendar_imports (user_id, connected_at, full_run, due_at)
-         VALUES ($1, $2, TRUE, $3)`,
-        [userId, connectedAt, Date.now()],
+        `INSERT INTO google_calendar_imports (user_id, connected_at, full_run, due_at, connection_id)
+         VALUES ($1, $2, TRUE, $3, $4)`,
+        [userId, connectedAt, Date.now(), connection.id],
       );
     }
     return { removed, resumeExport };
   }, 'afterCommit');
   // Start a fresh pass behind any local work, never reuse the old snapshot.
-  if (resumeExport) void syncUserCalendar(userId, { scope: 'pendingImport', expectedGrant: connectedAt });
+  if (resumeExport) void syncUserCalendar(userId, {
+    scope: 'pendingImport', expectedGrant: connectedAt, connectionId: connection.id, resumeExportOnly: true,
+  });
   await retirement.stopAfterCommit();
   return removed;
 }
 
-/**
- * The calendar was disconnected, or replaced by another Google account:
- * imported open tasks leave the list and the export links are forgotten.
- * Events Jarvi wrote stay on the user's calendar; if they connect again, the
- * same events are picked up (see `exportEventId`).
- *
- * `keepImportHistory` (a plain disconnect) keeps the import links of completed
- * and deleted tasks, so connecting the same account again doesn't bring those
- * events back. Another account's event ids never match them, so they are harmless.
- */
+/** Explicit cleanup for a single calendar, independent of the other grants. */
 export const forgetCalendarData = (
-  userId: string,
-  options: { keepImportHistory?: boolean } = {},
+  userId: string, options: { keepImportHistory?: boolean; connectionId?: string } = {},
 ): Promise<number> =>
-  inUserQueue(userId, () => calendarTransaction(userId, async () => {
+  inUserQueue(JSON.stringify([userId, options.connectionId]), () => calendarTransaction(userId, async () => {
+    const current = await getConnection(userId, options.connectionId);
+    if (!current) return 0;
     const removed = options.keepImportHistory
-      ? await removeOpenImportedTasksKeepingHistory(userId)
-      : await deleteOpenImportedTasks(userId);
-    await deleteLinks(userId, options.keepImportHistory ? 'export' : undefined);
+      ? await removeOpenImportedTasksKeepingHistory(userId, current.id)
+      : await deleteOpenImportedTasks(userId, current.id);
+    await deleteLinks(userId, current.id, options.keepImportHistory ? 'export' : undefined);
     return removed;
   }));
 
-/**
- * The account is being deleted: once any running sync is done, the connection
- * and the links go, so nothing queued behind this finds a calendar to sync.
- * The tasks themselves go with the account.
- */
+/** Jarvi account deletion also purges detached history. A delayed worker
+ * cannot commit past the deleted connection and lease. */
 export async function purgeCalendarConnection(userId: string): Promise<void> {
-  const retirement = channelRetirement(userId);
-  await inUserQueue(userId, () => serializeCalendarChange(userId, async () => {
-    await deleteConnection(userId, undefined, retirement.capture);
-    await deleteLinks(userId);
+  const retirements: ReturnType<typeof channelRetirement>[] = [];
+  await inUserQueue(JSON.stringify([userId, undefined]), () => serializeCalendarChange(userId, async () => {
+    for (const connection of await listConnections(userId)) {
+      const retirement = channelRetirement(userId);
+      await deleteConnection(userId, connection.connectedAt, retirement.capture, connection.id);
+      retirements.push(retirement);
+    }
+    await calendarDb.exec('DELETE FROM google_calendar_links WHERE user_id = $1', [userId]);
+    await calendarDb.exec('DELETE FROM google_calendar_history WHERE user_id = $1', [userId]);
   }));
-  await retirement.stopAfterCommit();
+  await Promise.all(retirements.map(retirement => retirement.stopAfterCommit()));
 }
 
 // ---------------------------------------------------------------------------
@@ -834,7 +1132,10 @@ export function requestCalendarExport(userId: string, delayMs = 2000): void {
   if (existing) clearTimeout(existing);
   const timer = setTimeout(() => {
     pendingExports.delete(userId);
-    void syncUserCalendar(userId, { scope: 'export' });
+    void listConnections(userId).then(accounts => {
+      const destination = accounts.find(account => account.exportTasks);
+      if (destination) return syncUserCalendar(userId, { scope: 'export', connectionId: destination.id });
+    }).catch(() => console.warn('[googleCalendar] could not schedule export'));
   }, delayMs);
   timer.unref?.();
   pendingExports.set(userId, timer);
@@ -847,11 +1148,11 @@ export async function runCalendarSyncSweep(): Promise<{ users: number }> {
   if (sweepRunning) return { users: 0 };
   sweepRunning = true;
   try {
-    const userIds = await listSyncableUserIds();
-    for (const userId of userIds) {
-      await syncUserCalendar(userId);
+    const jobs = await listSyncableConnections();
+    for (const { userId, connectionId } of jobs) {
+      await syncUserCalendar(userId, { connectionId });
     }
-    return { users: userIds.length };
+    return { users: new Set(jobs.map(job => job.userId)).size };
   } catch (error) {
     console.error('[googleCalendar] sweep failed:', error);
     return { users: 0 };
@@ -860,9 +1161,44 @@ export async function runCalendarSyncSweep(): Promise<{ users: number }> {
   }
 }
 
+// Wake only the original, enabled destination when an undo expires. The
+// indexed receipt survives process restarts. The cursor only avoids repeated
+// wake-ups; the normal sweep still retries failures and interrupted work.
+export function createUndoExpiryWorker() {
+  let checkedThrough = 0;
+  let running = false;
+  return async () => {
+    if (running) return;
+    running = true;
+    try {
+      const now = Date.now();
+      const jobs = await calendarDb.many<{ user_id: string; connection_id: string; connected_at: string }>(
+        `SELECT DISTINCT c.user_id, c.connection_id, c.connected_at
+         FROM task_undo_receipts r
+         JOIN google_calendar_links l ON l.user_id = r.user_id AND l.task_id = r.task_id AND l.direction = 'export'
+         JOIN google_calendar_connections c ON c.user_id = l.user_id AND c.connection_id = l.connection_id
+         WHERE COALESCE(r.restore_until, r.expires_at) > $1 AND COALESCE(r.restore_until, r.expires_at) <= $2
+           AND l.removed_at IS NULL AND COALESCE(l.export_state, '') <> 'removed'
+           AND COALESCE(c.export_tasks, TRUE) = TRUE AND COALESCE(c.needs_reconnect, FALSE) = FALSE`,
+        [checkedThrough, now],
+      );
+      checkedThrough = now;
+      for (const job of jobs) {
+        await syncUserCalendar(job.user_id, {
+          scope: 'export', connectionId: job.connection_id, expectedGrant: job.connected_at,
+        });
+      }
+    } catch (error) {
+      console.error('[googleCalendar] failed to read expired task undos', error);
+    } finally {
+      running = false;
+    }
+  };
+}
+
 function startImportWorker(): void {
-  const drain = createImportDrainer(async (userId) => {
-    const result = await syncUserCalendar(userId, { scope: 'pendingImport' });
+  const drain = createImportDrainer(async ({ userId, connectionId }) => {
+    const result = await syncUserCalendar(userId, { scope: 'pendingImport', connectionId });
     // On database failures a job may still be due. Wait for the idle poll
     // instead of retrying in a tight loop.
     return result.status === 'synced' || result.status === 'continuing';
@@ -873,7 +1209,11 @@ function startImportWorker(): void {
     renew();
     setInterval(renew, 60_000).unref();
   }
-  setInterval(() => void drain(), 2000).unref();
+  const checkUndos = createUndoExpiryWorker();
+  setInterval(() => {
+    void drain();
+    void checkUndos();
+  }, 2000).unref();
 }
 
 const DEFAULT_SYNC_CRON = '*/10 * * * *';

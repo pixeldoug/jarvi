@@ -24,6 +24,8 @@
       "remove": "Remover categoria"
     }
   },
+  "calendarExportHint": "Esta preferência vale quando “Tarefas na agenda” está ativa em uma conta conectada.",
+  "calendarExport": "Sincronizar com Google Calendar",
   "checkbox": {
     "markComplete": "Marcar como concluída",
     "markIncomplete": "Marcar como não concluída",

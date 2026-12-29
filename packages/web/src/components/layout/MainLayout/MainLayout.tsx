@@ -10,7 +10,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { useTranslation } from 'react-i18next';
 import { SidebarSimple, PencilSimple } from '@phosphor-icons/react';
 import styles from './MainLayout.module.css';
-import { ControlBar, TaskCreationData } from '../../ui/ControlBar';
+import { ControlBar, type ControlBarProps } from '../../ui/ControlBar';
 import type { ChatAttachment } from '../../../hooks/useChatStream';
 import { Button } from '../../ui/Button/Button';
 import { BottomSheet } from '../../ui/BottomSheet/BottomSheet';
@@ -70,7 +70,7 @@ export interface MainLayoutProps {
   /** Optional description below the title */
   titleDescription?: string;
   /** Callback when a task is created from ControlBar */
-  onCreateTask?: (task: TaskCreationData) => void;
+  onCreateTask?: ControlBarProps['onCreateTask'];
   /** Callback to open task details sidebar */
   onOpenTaskDetails?: (task: any) => void;
   /** Right sidebar slot (e.g., TaskDetailsSidebar) */

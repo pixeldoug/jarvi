@@ -3,12 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from './AuthContext';
 import {
   applyConfirmedTaskChange, createTaskOrderQueue, insertTaskIfMissing, refreshTaskList, saveTaskEdit, subscribeToTaskRefresh,
-  trackTaskChanges,
+  pendingCalendarWrites, trackTaskChanges,
 } from './taskRealtime';
 import { usePostHog } from 'posthog-js/react';
 import { shouldEmitProductAnalytics } from '../lib/productAnalytics';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { apiClient } from '../lib/apiClient';
+import { ApiError, apiClient } from '../lib/apiClient';
 import { io } from 'socket.io-client';
 import { toast } from '../components/ui/Sonner';
 import { i18n, useFormat } from '../i18n';
@@ -36,6 +36,7 @@ export interface Task {
   priority: 'low' | 'medium' | 'high' | 'urgent';
   category?: string;
   important?: boolean;
+  calendar_export?: boolean | number;
   time?: string;
   due_date?: string;
   recurrence_type?: RecurrenceType;
@@ -67,6 +68,7 @@ export interface CreateTaskData {
   priority?: 'low' | 'medium' | 'high' | 'urgent';
   category?: string;
   important?: boolean;
+  calendar_export?: boolean;
   time?: string;
   dueDate?: string;
   recurrence_type?: RecurrenceType;
@@ -82,6 +84,7 @@ export interface UpdateTaskData {
   priority?: 'low' | 'medium' | 'high' | 'urgent';
   category?: string;
   important?: boolean;
+  calendar_export?: boolean;
   time?: string;
   dueDate?: string;
   recurrence_type?: RecurrenceType;
@@ -101,6 +104,12 @@ export interface SubTask {
   updated_at: string;
 }
 
+interface DeletedTask {
+  task: Task;
+  originalIndex: number;
+  receipt?: string;
+}
+
 interface TaskContextType {
   tasks: Task[];
   isLoading: boolean;
@@ -108,9 +117,8 @@ interface TaskContextType {
   fetchTasks: () => Promise<void>;
   createTask: (taskData: CreateTaskData, showLoading?: boolean) => Promise<Task>;
   updateTask: (taskId: string, taskData: UpdateTaskData, showLoading?: boolean) => Promise<void>;
-  deleteTask: (taskId: string, showLoading?: boolean) => Promise<Task | null>;
-  /** Recreates a deleted task (with a new id) and returns it, or null */
-  undoDeleteTask: (taskId: string) => Promise<Task | null>;
+  deleteTask: (taskId: string, showLoading?: boolean) => Promise<DeletedTask | null>;
+  undoDeleteTask: (deleted: DeletedTask) => Promise<Task | null>;
   toggleTaskCompletion: (taskId: string) => Promise<Task | null>;
   /**
    * Sets (never flips) completion on several tasks in one request. Returns the
@@ -182,56 +190,9 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
   const { t } = useTranslation('taskDetails');
   const [subtasksByTaskId, setSubtasksByTaskId] = useState<Record<string, SubTask[]>>({});
   const [remindersByTaskId, setRemindersByTaskId] = useState<Record<string, ConfiguredReminder[]>>({});
-  const [deletedTasks, setDeletedTasks] = useState<{ task: Task; deletedAt: number; originalIndex: number }[]>(() => {
-    try {
-      const stored = localStorage.getItem('jarvi_deleted_tasks');
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed.length > 100 || parsed.some((item: any) => !item.task || !item.task.id)) {
-          localStorage.removeItem('jarvi_deleted_tasks');
-          return [];
-        }
-        const now = Date.now();
-        return parsed.filter((deleted: { task: Task; deletedAt: number; originalIndex?: number }) =>
-          deleted && deleted.task && deleted.task.id && (now - deleted.deletedAt < 30000)
-        );
-      }
-    } catch {
-      localStorage.removeItem('jarvi_deleted_tasks');
-    }
-    return [];
-  });
   const { token, user } = useAuth();
   const posthog = usePostHog();
   const queryClient = useQueryClient();
-
-  // Persist deletedTasks to localStorage
-  useEffect(() => {
-    if (deletedTasks.length === 0) return;
-    try {
-      const validTasks = deletedTasks.filter(deleted =>
-        deleted && deleted.task && deleted.task.id && typeof deleted.deletedAt === 'number'
-      );
-      if (validTasks.length !== deletedTasks.length) {
-        setDeletedTasks(validTasks);
-        return;
-      }
-      localStorage.setItem('jarvi_deleted_tasks', JSON.stringify(deletedTasks));
-    } catch { /* ignore */ }
-  }, [deletedTasks]);
-
-  // Clean up old deleted tasks every 10 seconds
-  useEffect(() => {
-    const cleanupInterval = setInterval(() => {
-      setDeletedTasks(prev => {
-        const now = Date.now();
-        const kept = prev.filter(deleted => now - deleted.deletedAt < 30000);
-        // Nothing expired: the same array, so the tick re-renders no one
-        return kept.length === prev.length ? prev : kept;
-      });
-    }, 10000);
-    return () => clearInterval(cleanupInterval);
-  }, []);
 
   // ── React Query: tasks fetch ──────────────────────────────────────────────
   const { weekStartsOn } = useFormat();
@@ -319,27 +280,76 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
   // ── Mutations ─────────────────────────────────────────────────────────────
 
   const createMutation = useMutation({
-    mutationFn: (taskData: CreateTaskData) =>
-      apiClient.post<Task>('/api/tasks', {
+    mutationFn: async ({ taskData, current }: { taskData: CreateTaskData; current: () => boolean }) => {
+      if (!current()) throw new Error('Session changed');
+      const created = await apiClient.post<Task>('/api/tasks', {
         ...taskData,
-        dueDate: taskData.dueDate,
         important: taskData.important || false,
-        reminders: taskData.reminders,
-      }),
-    onSuccess: (newTask) => {
+      });
+      if (!current() || !created?.id) throw new Error('Task creation not confirmed');
+      return created;
+    },
+    onSuccess: (newTask, { current }) => {
+      if (!current()) return;
       applyConfirmedTaskChange<Task>(queryClient, (old) =>
         sortTasks(insertTaskIfMissing(old, newTask)),
       );
+    },
+    onError: async (error, { current }) => {
+      if (!current()) return;
+      if (error instanceof ApiError && [400, 401, 403].includes(error.status)) {
+        // Plan refusals are explained by the upgrade dialog.
+        toast.error(i18n.t('ui:controlBar.toast.taskRejected'));
+        return;
+      }
+      // The server may already have inserted the task. Keep the form busy
+      // until a fresh GET finishes, including when a pre-POST GET was running.
+      await refreshTaskList(queryClient, current);
+      if (!current()) return;
+      const list = queryClient.getQueryState(['tasks']);
+      const fresh = list?.status === 'success' && list.fetchStatus === 'idle' && !list.isInvalidated;
+      toast.error(i18n.t(fresh ? 'ui:controlBar.toast.taskUnconfirmed' : 'ui:controlBar.toast.taskListUnconfirmed'));
     },
   });
 
   const createTask = useCallback(async (taskData: CreateTaskData, _showLoading?: boolean): Promise<Task> => {
     if (!token) throw new Error('No authentication token');
-    return createMutation.mutateAsync(taskData);
+    const current = () => localStorage.getItem('jarvi_token') === token;
+    return createMutation.mutateAsync({ taskData, current });
   }, [token, createMutation]);
 
   const updateTask = useCallback(async (taskId: string, taskData: UpdateTaskData, _showLoading?: boolean) => {
     if (!token) return;
+
+    // A title, date or time can make an event exportable on its own. Never
+    // let such a write overtake the pending opt-out, even after closing the
+    // sidebar. The preference mutation itself must not wait on its own key.
+    if (taskData.calendar_export === undefined &&
+        (taskData.title !== undefined || taskData.time !== undefined || taskData.dueDate !== undefined ||
+         taskData.completed !== undefined || taskData.recurrence_type !== undefined)) {
+      const pending = pendingCalendarWrites(queryClient, user?.id, [taskId]);
+      if (pending && !await pending) throw new Error('Calendar preference not confirmed');
+    }
+    if (localStorage.getItem('jarvi_token') !== token) return;
+
+    // Pending switch choices are already visible via useMutationState.
+    // Keep the shared cache confirmed, even if both PUT and refetch fail.
+    if (taskData.calendar_export !== undefined && Object.keys(taskData).length === 1) {
+      try {
+        const saved = await apiClient.put<Task>(`/api/tasks/${taskId}`, taskData);
+        if (localStorage.getItem('jarvi_token') !== token) return;
+        if (saved?.id !== taskId || saved.calendar_export == null ||
+            Boolean(saved.calendar_export) !== taskData.calendar_export) {
+          throw new Error('Calendar preference not confirmed');
+        }
+        applyConfirmedTaskChange<Task>(queryClient, rows =>
+          rows.map(row => row.id === taskId ? { ...row, calendar_export: saved.calendar_export } : row));
+      } catch (error) {
+        if (localStorage.getItem('jarvi_token') === token) void refreshTaskList(queryClient);
+        throw error;
+      }
+      return;
+    }
 
     // Optimistic update — map API payload keys (dueDate) onto Task model keys (due_date).
     // Spreading taskData raw would leave `dueDate` on the cache object while `due_date`
@@ -376,10 +386,12 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
       throw err;
     }
-  }, [token, queryClient]);
+  }, [token, user?.id, queryClient]);
 
-  const deleteTask = useCallback(async (taskId: string, _showLoading?: boolean): Promise<Task | null> => {
+  const deleteTask = useCallback(async (taskId: string, _showLoading?: boolean): Promise<DeletedTask | null> => {
     if (!token) return null;
+    const pending = pendingCalendarWrites(queryClient, user?.id, [taskId]);
+    if ((pending && !await pending) || localStorage.getItem('jarvi_token') !== token) return null;
 
     const currentTasks = queryClient.getQueryData<Task[]>(['tasks']) ?? [];
     const taskToDelete = currentTasks.find(task => task.id === taskId);
@@ -387,7 +399,8 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
 
     const originalIndex = currentTasks.findIndex(task => task.id === taskId);
 
-    await apiClient.delete(`/api/tasks/${taskId}`);
+    const deleted = await apiClient.delete<{ receipt: string } | undefined>(`/api/tasks/${taskId}?undo=1`);
+    if (localStorage.getItem('jarvi_token') !== token) return null;
 
     applyConfirmedTaskChange<Task>(queryClient, (old) => old.filter(task => task.id !== taskId));
 
@@ -398,64 +411,34 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
       return next;
     });
 
-    setDeletedTasks(prev => [...prev, { task: taskToDelete, deletedAt: Date.now(), originalIndex }]);
-    return taskToDelete;
-  }, [token, queryClient]);
+    // Keep the single-use receipt in the toast closure, not local storage.
+    return { task: taskToDelete, originalIndex, receipt: deleted?.receipt };
+  }, [token, user?.id, queryClient]);
 
-  const undoDeleteTask = useCallback(async (taskId: string): Promise<Task | null> => {
-    if (!token) return null;
-
-    let taskData: { task: Task; originalIndex: number } | null = null;
-
-    const deletedTaskData = deletedTasks.find(deleted => deleted.task.id === taskId);
-    if (deletedTaskData) {
-      taskData = { task: deletedTaskData.task, originalIndex: deletedTaskData.originalIndex };
-    } else {
-      try {
-        const stored = localStorage.getItem('jarvi_deleted_tasks');
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          const fallback = parsed.find((d: any) => d.task.id === taskId);
-          if (fallback) {
-            taskData = { task: fallback.task, originalIndex: fallback.originalIndex || 0 };
-          }
-        }
-      } catch { /* ignore */ }
-    }
-
-    if (!taskData) return null;
-
+  const undoDeleteTask = useCallback(async ({ task, originalIndex, receipt }: DeletedTask): Promise<Task | null> => {
+    if (!token || user?.id !== task.user_id || localStorage.getItem('jarvi_token') !== token) return null;
     try {
-      const restorePayload = {
-        title: taskData.task.title,
-        description: taskData.task.description,
-        priority: taskData.task.priority,
-        category: taskData.task.category,
-        important: taskData.task.important,
-        time: taskData.task.time,
-        dueDate: taskData.task.due_date,
-      };
-
-      const restoredTask = await apiClient.post<Task>('/api/tasks', restorePayload);
-
-      const { originalIndex } = taskData;
+      // Only the single-account backend returns both a legacy task and an empty DELETE.
+      if (!receipt && task.calendar_export !== undefined) throw new Error('Missing task undo receipt');
+      const restoredTask = receipt
+        ? await apiClient.post<Task>(`/api/tasks/${task.id}/restore`, { receipt })
+        : await apiClient.post<Task>('/api/tasks', {
+            title: task.title, description: task.description, priority: task.priority,
+            category: task.category, important: task.important, time: task.time, dueDate: task.due_date,
+          });
+      if (localStorage.getItem('jarvi_token') !== token) return null;
       applyConfirmedTaskChange<Task>(queryClient, (old) => insertTaskIfMissing(old, restoredTask, originalIndex));
-
-      setDeletedTasks(prev => {
-        const filtered = prev.filter(deleted => deleted.task.id !== taskId);
-        try {
-          localStorage.setItem('jarvi_deleted_tasks', JSON.stringify(filtered));
-        } catch { /* ignore */ }
-        return filtered;
-      });
       return restoredTask;
     } catch {
+      if (localStorage.getItem('jarvi_token') === token) toast.error(i18n.t('tasks:overdueRecap.toast.undoFailed'));
       return null;
     }
-  }, [token, deletedTasks, queryClient]);
+  }, [token, user?.id, queryClient]);
 
   const toggleTaskCompletion = useCallback(async (taskId: string): Promise<Task | null> => {
     if (!token) return null;
+    const pending = pendingCalendarWrites(queryClient, user?.id, [taskId]);
+    if ((pending && !await pending) || localStorage.getItem('jarvi_token') !== token) return null;
 
     const currentTasks = queryClient.getQueryData<Task[]>(['tasks']) ?? [];
     const currentTask = currentTasks.find(task => task.id === taskId);
@@ -544,10 +527,14 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
       );
       return null;
     }
-  }, [token, queryClient, posthog, createTask]);
+  }, [token, user?.id, queryClient, posthog, createTask]);
 
   const setTasksCompleted = useCallback(async (taskIds: string[], completed: boolean): Promise<Task[]> => {
     if (!token || taskIds.length === 0) return [];
+    const pending = pendingCalendarWrites(queryClient, user?.id, taskIds);
+    if ((pending && !await pending) || localStorage.getItem('jarvi_token') !== token) {
+      throw new Error('Task completion interrupted');
+    }
 
     const ids = new Set(taskIds);
     const previous = new Map<string, boolean>();
@@ -581,7 +568,7 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
       );
       throw err;
     }
-  }, [token, queryClient]);
+  }, [token, user?.id, queryClient]);
 
   const setTasksOrder = useCallback(async (
     taskIds: string[],

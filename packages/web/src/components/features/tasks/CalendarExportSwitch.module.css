@@ -1,0 +1,19 @@
+.row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sizes-3);
+  padding: var(--sizes-2) 0;
+  font-family: var(--typography-body-md-font-family);
+  font-size: var(--typography-body-md-font-size);
+  color: var(--semantic-content-secondary);
+  cursor: pointer;
+}
+
+.hint {
+  display: block;
+  margin-top: var(--sizes-1);
+  font-size: var(--typography-body-sm-font-size);
+  line-height: var(--typography-body-sm-line-height);
+}

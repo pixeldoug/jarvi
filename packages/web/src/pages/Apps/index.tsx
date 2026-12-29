@@ -27,7 +27,7 @@ export function Apps() {
   const [searchParams, setSearchParams] = useSearchParams();
   const appParam = searchParams.get('app');
   const openAppId = isAppId(appParam) ? appParam : null;
-  const { connections, isLoading, reload } = useAppConnections();
+  const { connections, isLoading, reload, onCalendarChange } = useAppConnections();
 
   const handleOpenApp = useCallback((appId: AppId) => {
     setSearchParams({ app: appId });
@@ -47,7 +47,7 @@ export function Apps() {
       hideControlBar
     >
       <AppsListView connections={connections} isLoading={isLoading} onOpenApp={handleOpenApp} />
-      <AppDialog appId={openAppId} onClose={handleCloseApp} />
+      <AppDialog appId={openAppId} onClose={handleCloseApp} onCalendarChange={onCalendarChange} />
     </MainLayout>
   );
 }

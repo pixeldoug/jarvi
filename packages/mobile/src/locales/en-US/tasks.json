@@ -80,6 +80,8 @@
     "createFailed": "Couldn't create the task"
   },
   "form": {
+    "calendarExportHint": "This preference applies when “Tasks on your calendar” is on for a connected account.",
+    "calendarExport": "Sync with Google Calendar",
     "titlePlaceholder": "What needs to be done?",
     "titleA11y": "Task title",
     "notesPlaceholder": "Add notes",

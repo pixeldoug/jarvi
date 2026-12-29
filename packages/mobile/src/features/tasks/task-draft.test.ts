@@ -83,6 +83,12 @@ describe('createInput', () => {
     });
   });
 
+  it('enables automatic Calendar events by default for new timed tasks', () => {
+    const draft = emptyDraft({ title: 'Dentista', dueDate: '2026-10-30', time: '09:00' });
+    expect(draft.calendarExport).toBe(true);
+    expect(createInput(draft)).not.toHaveProperty('calendar_export');
+  });
+
   it('drops a time without a date', () => {
     expect(createInput(emptyDraft({ title: 'x', time: '10:00' }))).toEqual({ title: 'x' });
   });
@@ -103,6 +109,21 @@ describe('withRecurrence', () => {
   });
 });
 
+it('retries only ambiguous fields with current values even after multiple lost responses', () => {
+  const original = emptyDraft({ title: 'First' });
+  const change = withRecurrence({
+    ...original, title: 'Second', dueDate: '2099-01-01', category: 'Work', priority: 'high',
+  }, 'daily');
+  const pending = updateInput(original, change);
+  const next = updateInput(original, { ...original, calendarExport: false }, pending);
+  expect(next).toEqual({
+    title: 'First', dueDate: '', time: '', category: null, priority: null, calendar_export: false,
+    recurrence_type: 'none', recurrence_config: null, recurrence_until: null,
+  });
+  expect(updateInput(original, original, next)).toEqual({ ...next, calendar_export: true });
+  expect(updateInput(original, original)).toEqual({});
+});
+
 describe('reminders', () => {
   it('keeps relative reminders on unrelated edits, even without a time', () => {
     const untimed = { ...draftFromTask({ ...task, time: null }, [relative]) };
@@ -120,6 +141,11 @@ describe('reminders', () => {
     const original = draftFromTask({ ...task, due_date: null, time: '08:00' });
     expect(original.time).toBeNull();
     expect(updateInput(original, { ...original, title: 'Outra' })).toEqual({ title: 'Outra' });
+    const withDate = { ...original, dueDate: '2099-02-01' };
+    expect(updateInput(original, withDate)).toEqual({ dueDate: '2099-02-01', time: '' });
+    expect(updateInput(original, { ...withDate, time: '11:00', calendarExport: false })).toEqual({
+      dueDate: '2099-02-01', time: '11:00', calendar_export: false,
+    });
   });
 
   it('detects changes regardless of ids', () => {
@@ -127,4 +153,13 @@ describe('reminders', () => {
     expect(remindersChanged([relative], [])).toBe(true);
     expect(remindersChanged([relative], [{ ...relative, channel: 'call' }])).toBe(true);
   });
+});
+
+it('keeps Calendar opt-out across rescheduling and hides the switch on imported tasks', () => {
+  const draft = draftFromTask({ ...task, calendar_export: 0 });
+  expect(createInput(draft).calendar_export).toBe(false);
+  expect(updateInput(draft, { ...draft, time: '10:00' })).toEqual({ time: '10:00' });
+  expect(updateInput(draft, { ...draft, calendarExport: true })).toEqual({ calendar_export: true });
+  expect(draftFromTask(task).calendarExport).toBe(true);
+  expect(draftFromTask({ ...task, source: 'google_calendar' }).calendarExport).toBeNull();
 });

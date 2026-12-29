@@ -63,6 +63,8 @@ export interface DropdownProps {
    * so that clicking anywhere in the parent overlay still closes the nested one.
    */
   disableOutsideIgnoreCheck?: boolean;
+  /** Dismiss before a surrounding dialog/sheet and return focus to the trigger. */
+  captureEscape?: boolean;
 }
 
 interface Position {
@@ -88,6 +90,7 @@ export function Dropdown({
   forceTheme,
   zIndex = 1000,
   disableOutsideIgnoreCheck = false,
+  captureEscape = false,
 }: DropdownProps) {
   const dropdownRef = useRef<HTMLDivElement>(null);
   const [calculatedPosition, setCalculatedPosition] = useState<Position | null>(null);
@@ -241,13 +244,20 @@ export function Dropdown({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (captureEscape) {
+          // A pointer-opened menu may leave focus outside both the trigger
+          // and the portal. Consume the key before document bubble listeners.
+          e.preventDefault();
+          e.stopPropagation();
+          anchorRef.current?.focus({ preventScroll: true });
+        }
         onClose();
       }
     };
 
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+    document.addEventListener('keydown', handleKeyDown, captureEscape);
+    return () => document.removeEventListener('keydown', handleKeyDown, captureEscape);
+  }, [isOpen, onClose, captureEscape, anchorRef]);
 
   if (!isOpen || !calculatedPosition) return null;
 

@@ -6,7 +6,7 @@ import { getCurrentWeekUpcomingBounds, getNextWeekBounds, taskDateGroup } from '
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import {
   applyConfirmedTaskChange, createTaskOrderQueue, insertTaskIfMissing, refreshTaskList, saveTaskEdit, subscribeToTaskRefresh,
-  trackTaskChanges,
+  calendarExportKey, pendingCalendarWrites, trackTaskChanges,
 } from '../src/contexts/taskRealtime.ts';
 
 function observeTasks(t, queryFn) {
@@ -26,6 +26,63 @@ function observeTasks(t, queryFn) {
   });
   return { client, socket, unsubscribe, orderQueue, tasks: () => client.getQueryData(queryKey) };
 }
+
+function writePreference(client, id, gate, owner = 'ana') {
+  const mutation = client.getMutationCache().build(client, {
+    mutationKey: [...calendarExportKey(owner), id],
+    scope: { id: `calendar-export:${id}` },
+    mutationFn: () => gate.promise,
+  });
+  return mutation.execute(false);
+}
+
+it('waits for the final calendar choice on all affected tasks, ignoring other sessions and tasks', async t => {
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  const unrelated = Promise.withResolvers();
+  const others = [writePreference(client, 'c', unrelated), writePreference(client, 'd', unrelated, 'bia')];
+  assert.equal(pendingCalendarWrites(client, 'ana', ['a', 'b', 'd']), undefined);
+
+  const first = Promise.withResolvers();
+  const next = Promise.withResolvers();
+  const secondTask = Promise.withResolvers();
+  const failed = writePreference(client, 'a', first);
+  const saved = writePreference(client, 'b', secondTask);
+  let ready = false;
+  const waiting = pendingCalendarWrites(client, 'ana', ['a', 'b', 'd']).then(ok => { ready = ok; });
+  const latest = writePreference(client, 'a', next);
+  first.reject(new Error('earlier click failed'));
+  await assert.rejects(failed, /earlier click failed/);
+  secondTask.resolve();
+  await saved;
+  await setImmediate();
+  assert.equal(ready, false);
+  next.resolve();
+  await latest;
+  await waiting;
+  assert.equal(ready, true);
+  unrelated.resolve();
+  await Promise.all(others);
+});
+
+it('cancels the dependent action on a failed last choice or a cleared session', async () => {
+  for (const reset of [false, true]) {
+    const client = new QueryClient();
+    const gate = Promise.withResolvers();
+    const write = writePreference(client, 'a', gate);
+    const ready = pendingCalendarWrites(client, 'ana', ['a']);
+    if (reset) {
+      client.clear();
+      gate.resolve();
+      await write;
+    } else {
+      gate.reject(new Error('save failed'));
+      await assert.rejects(write, /save failed/);
+    }
+    assert.equal(await ready, false);
+    client.clear();
+  }
+});
 
 const ranked = (...ids) => ids.map((id, sort_order) => ({ id, sort_order }));
 

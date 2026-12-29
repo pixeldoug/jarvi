@@ -3,6 +3,41 @@ import type { Socket } from 'socket.io-client';
 
 const taskList = { queryKey: ['tasks'], exact: true };
 
+export const calendarExportKey = (userId?: string) => ['calendar-export', userId];
+
+// Scheduling, recurrence and undo depend on the server's current preference.
+// Wait for the last queued choice per affected task, including paused writes.
+// Do not add an async boundary to ordinary optimistic task actions.
+export function pendingCalendarWrites(client: QueryClient, userId: string | undefined, ids: readonly string[]) {
+  const cache = client.getMutationCache();
+  const tasks = new Set(ids);
+  const pending = cache.findAll({
+    mutationKey: calendarExportKey(userId), status: 'pending',
+    predicate: m => tasks.has(m.options.mutationKey?.[2] as string),
+  });
+  if (!pending.length) return;
+  const latest = new Map(pending.map(m => [m.options.mutationKey![2], m]));
+  return new Promise<boolean>(resolve => {
+    const unsubscribe = cache.subscribe(event => {
+      if (event.type !== 'updated' && event.type !== 'removed') return;
+      const { mutation } = event;
+      const [name, owner, id] = mutation.options.mutationKey ?? [];
+      if (name !== 'calendar-export' || owner !== userId || typeof id !== 'string' || !tasks.has(id)) return;
+      if (event.type === 'updated' && event.action.type === 'pending') {
+        latest.set(id, mutation);
+        return;
+      }
+      if (latest.get(id) !== mutation) return;
+      if (event.type === 'updated' && mutation.state.status === 'pending') return;
+      latest.delete(id);
+      const saved = mutation.state.status === 'success';
+      if (saved && latest.size) return;
+      unsubscribe();
+      resolve(saved);
+    });
+  });
+}
+
 // A list request started before the write may still be on the way. Cancel
 // it without rolling back other local changes, then fetch a new snapshot
 // so the socket update that caused the old request isn't lost either.

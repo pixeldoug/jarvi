@@ -15,6 +15,8 @@ export interface TaskDraft {
   description: string;
   /** False when the stored description has formatting or attachments from the web. */
   descriptionEditable: boolean;
+  /** Imported mirrors are never eligible for export. */
+  calendarExport: boolean | null;
   dueDate: string | null;
   time: string | null;
   category: string | null;
@@ -29,6 +31,7 @@ export function emptyDraft(defaults: Partial<TaskDraft> = {}): TaskDraft {
     title: '',
     description: '',
     descriptionEditable: true,
+    calendarExport: true,
     dueDate: null,
     time: null,
     category: null,
@@ -47,6 +50,7 @@ export function draftFromTask(task: Task, reminders: ConfiguredReminder[] = []):
     title: task.title,
     description: description.text,
     descriptionEditable: description.editable,
+    calendarExport: task.source === 'google_calendar' ? null : Boolean(task.calendar_export ?? true),
     dueDate,
     // Some rows carry a time without a date; the app never edits that time.
     time: dueDate ? normalizeTime(task.time) : null,
@@ -99,6 +103,7 @@ export function createInput(draft: TaskDraft): CreateTaskInput {
   const recurrence = recurrenceFields(draft);
   return {
     title: draft.title.trim(),
+    ...(draft.calendarExport === false ? { calendar_export: false } : {}),
     ...(draft.description.trim() ? { description: serializeDescription(draft.description) } : {}),
     ...(draft.dueDate ? { dueDate: draft.dueDate } : {}),
     ...(draft.dueDate && draft.time ? { time: draft.time } : {}),
@@ -115,21 +120,31 @@ export function createInput(draft: TaskDraft): CreateTaskInput {
   };
 }
 
-export function updateInput(original: TaskDraft, draft: TaskDraft): UpdateTaskInput {
+/** Fields from a PUT with no response may have changed remotely. Resend
+ * their current values, even if the user reverted the edit in the meantime. */
+export function updateInput(original: TaskDraft, draft: TaskDraft, pending: UpdateTaskInput = {}): UpdateTaskInput {
   const input: UpdateTaskInput = {};
-  if (draft.title.trim() !== original.title.trim()) input.title = draft.title.trim();
-  if (draft.descriptionEditable && draft.description.trim() !== original.description.trim()) {
+  if ('title' in pending || draft.title.trim() !== original.title.trim()) input.title = draft.title.trim();
+  if (draft.descriptionEditable && ('description' in pending || draft.description.trim() !== original.description.trim())) {
     input.description = serializeDescription(draft.description);
   }
-  if (draft.dueDate !== original.dueDate) input.dueDate = draft.dueDate ?? '';
+  if ('dueDate' in pending || draft.dueDate !== original.dueDate) input.dueDate = draft.dueDate ?? '';
   const time = draft.dueDate ? draft.time : null;
-  if (time !== original.time) input.time = time ?? '';
-  if (draft.category !== original.category) input.category = draft.category;
-  if (draft.priority !== original.priority) input.priority = draft.priority;
+  // A task can have a stored time but no date. When adding its first date,
+  // explicitly clear any hidden time if the form still shows no time.
+  if ('time' in pending || time !== original.time || (!original.dueDate && draft.dueDate)) {
+    input.time = time ?? '';
+  }
+  if (draft.calendarExport !== null && ('calendar_export' in pending || draft.calendarExport !== original.calendarExport)) {
+    input.calendar_export = draft.calendarExport;
+  }
+  if ('category' in pending || draft.category !== original.category) input.category = draft.category;
+  if ('priority' in pending || draft.priority !== original.priority) input.priority = draft.priority;
 
   const before = recurrenceFields(original);
   const after = recurrenceFields(draft);
-  if (before.recurrence_type !== after.recurrence_type || before.recurrence_config !== after.recurrence_config) {
+  if ('recurrence_type' in pending || before.recurrence_type !== after.recurrence_type ||
+      before.recurrence_config !== after.recurrence_config) {
     Object.assign(input, after);
   }
   return input;

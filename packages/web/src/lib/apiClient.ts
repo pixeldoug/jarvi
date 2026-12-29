@@ -43,6 +43,9 @@ async function request<T>(
 
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
+    // A different tab may have switched accounts while the response was
+    // pending. Reject the caller's request without notifying the new login.
+    if (token !== getToken()) throw new ApiError(response.status, body);
     // Notify the app when the backend rejects due to expired subscription
     if (
       response.status === 403 &&

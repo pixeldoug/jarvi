@@ -23,6 +23,7 @@ export interface Task {
   category?: string | null;
   important?: boolean;
   /** HH:mm */
+  calendar_export?: boolean | number;
   time?: string | null;
   /** YYYY-MM-DD, sometimes with a time suffix. */
   due_date?: string | null;
@@ -45,6 +46,7 @@ export interface CreateTaskInput {
   priority?: TaskPriority;
   category?: string;
   important?: boolean;
+  calendar_export?: boolean;
   time?: string;
   dueDate?: string;
   recurrence_type?: RecurrenceType;
@@ -64,6 +66,7 @@ export interface UpdateTaskInput {
   priority?: TaskPriority | null;
   category?: string | null;
   important?: boolean;
+  calendar_export?: boolean;
   time?: string;
   dueDate?: string;
   recurrence_type?: RecurrenceType;

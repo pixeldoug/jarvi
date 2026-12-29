@@ -85,6 +85,7 @@ export function ListRow({
           value={switchValue}
           onValueChange={onSwitchChange}
           disabled={disabled}
+          accessibilityState={{ disabled }}
           trackColor={{ true: colors.contentInfo }}
           accessibilityLabel={label}
         />

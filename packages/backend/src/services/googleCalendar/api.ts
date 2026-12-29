@@ -116,10 +116,11 @@ export interface CalendarApi {
   getEvent(eventId: string): Promise<CalendarEvent | null>;
   /** 'exists' when the calendar already has an event with that id (even a deleted one). */
   insertEvent(event: CalendarEvent & { id: string }): Promise<'created' | 'exists'>;
-  /** 'gone' when the event no longer exists, or is deleted (`cancelled`) and the patch doesn't revive it. */
-  patchEvent(eventId: string, changes: CalendarEvent): Promise<'updated' | 'gone'>;
-  /** Deleting an event that is already gone is not an error. */
-  deleteEvent(eventId: string): Promise<void>;
+  /** 'gone' for 404/410, or a still-cancelled event on an ordinary edit.
+   * A confirmation that returns a cancellation has an uncertain outcome. */
+  patchEvent(eventId: string, changes: CalendarEvent, etag?: string): Promise<'updated' | 'gone'>;
+  /** A prior manual deletion must survive undo of a Jarvi task deletion. */
+  deleteEvent(eventId: string): Promise<'deleted' | 'gone'>;
 }
 
 // ---------------------------------------------------------------------------
@@ -176,8 +177,8 @@ const isGone = (error: unknown): boolean => {
 // googleapis implementation
 // ---------------------------------------------------------------------------
 
-const createGoogleCalendarApi = async (userId: string, expectedGrant?: string): Promise<CalendarApi> => {
-  const tokens = await getCalendarGrant(userId);
+const createGoogleCalendarApi = async (userId: string, expectedGrant?: string, connectionId?: string): Promise<CalendarApi> => {
+  const tokens = await getCalendarGrant(userId, connectionId);
   if (!tokens) throw new CalendarAuthError(`No Google Calendar tokens for user ${userId}`);
   if (expectedGrant && tokens.connectedAt !== expectedGrant) throw new Error('Calendar connection changed');
 
@@ -189,7 +190,7 @@ const createGoogleCalendarApi = async (userId: string, expectedGrant?: string): 
     saveRefreshedTokens(userId, tokens.connectedAt, {
       accessToken: fresh.access_token,
       refreshToken: fresh.refresh_token ?? tokens.refreshToken,
-    }).catch((error) => console.error('[googleCalendar] could not save refreshed tokens:', error));
+    }, connectionId).catch((error) => console.error('[googleCalendar] could not save refreshed tokens:', error));
   });
 
   const calendar = google.calendar({ version: 'v3', auth, timeout: GOOGLE_REQUEST_TIMEOUT_MS });
@@ -251,12 +252,20 @@ const createGoogleCalendarApi = async (userId: string, expectedGrant?: string): 
       }
     },
 
-    async patchEvent(eventId, changes) {
+    async patchEvent(eventId, changes, etag) {
       try {
-        const response = await calendar.events.patch({ calendarId: CALENDAR_ID, eventId, requestBody: changes });
+        // Only the engine can reconcile a lost confirmation response. A
+        // blind retry could undo a newer cancellation by the calendar owner.
+        const options = changes.status === 'confirmed'
+          ? { retry: false, headers: etag ? { 'If-Match': etag } : undefined }
+          : {};
+        const response = await calendar.events.patch({ calendarId: CALENDAR_ID, eventId, requestBody: changes }, options);
         // Google keeps a deleted event for a while, as `cancelled`, and a patch
         // still succeeds: it stays deleted unless the patch itself confirms it.
-        if (response.data.status === 'cancelled' && changes.status !== 'confirmed') return 'gone';
+        if (response.data.status === 'cancelled') {
+          if (changes.status === 'confirmed') throw new Error('Calendar confirmation returned a cancellation');
+          return 'gone';
+        }
         return 'updated';
       } catch (error) {
         if (isGone(error)) return 'gone';
@@ -266,9 +275,13 @@ const createGoogleCalendarApi = async (userId: string, expectedGrant?: string): 
 
     async deleteEvent(eventId) {
       try {
-        await calendar.events.delete({ calendarId: CALENDAR_ID, eventId });
+        // Let the sync engine reconcile ambiguous results. A transparent
+        // retry might report our own successful DELETE as already gone.
+        await calendar.events.delete({ calendarId: CALENDAR_ID, eventId }, { retry: false });
+        return 'deleted';
       } catch (error) {
-        if (!isGone(error)) throw error;
+        if (isGone(error)) return 'gone';
+        throw error;
       }
     },
   };
@@ -278,11 +291,11 @@ const createGoogleCalendarApi = async (userId: string, expectedGrant?: string): 
 // Factory
 // ---------------------------------------------------------------------------
 
-export type CalendarApiFactory = (userId: string, expectedGrant?: string) => Promise<CalendarApi>;
+export type CalendarApiFactory = (userId: string, expectedGrant?: string, connectionId?: string) => Promise<CalendarApi>;
 
 let factory: CalendarApiFactory = createGoogleCalendarApi;
 
-export const getCalendarApi: CalendarApiFactory = (userId, expectedGrant) => factory(userId, expectedGrant);
+export const getCalendarApi: CalendarApiFactory = (userId, expectedGrant, connectionId) => factory(userId, expectedGrant, connectionId);
 
 export function __setCalendarApiFactoryForTesting(testFactory: CalendarApiFactory | null): void {
   factory = testFactory ?? createGoogleCalendarApi;
