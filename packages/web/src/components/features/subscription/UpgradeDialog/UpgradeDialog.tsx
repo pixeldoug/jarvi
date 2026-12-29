@@ -9,19 +9,21 @@
  *  - something calls `openUpgrade()`.
  *
  * Closable: on Grátis the app keeps working, so this never blocks it.
- * Prices in the account's billing currency (usePlanOptions), checkout by
- * Stripe Payment Link.
+ * Prices in the account's billing currency (usePlanOptions), checkout on
+ * Stripe (useStripePage).
  */
 
+import { captureProductEvent } from '../../../../lib/productAnalytics';
 import { useCallback, useEffect, useState } from 'react';
 import { Lightning } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { useSubscription } from '../../../../contexts/SubscriptionContext';
-import { useCheckoutReference } from '../../../../hooks/useCheckoutReference';
 import { useFormat } from '../../../../i18n';
 import { PLAN_EVENT, type UpgradeReason } from '../../../../lib/plans';
+import { paymentDue, SubscriptionActions } from '../SubscriptionActions';
 import { usePlanOptions } from '../usePlanOptions';
+import { useStripePage } from '../useStripePage';
 import { Button, Chip, Dialog } from '../../../ui';
 import styles from './UpgradeDialog.module.css';
 
@@ -32,18 +34,14 @@ const modalOpen = () => Boolean(document.querySelector('[role="dialog"][aria-mod
 
 export function UpgradeDialog() {
   const { user } = useAuth();
-  const { isPro, trialEnded } = useSubscription();
+  const { isPro, trialEnded, subscription } = useSubscription();
   const [reason, setReason] = useState<UpgradeReason | null>(null);
   // Waits here while another dialog is open, then shows.
   const [pending, setPending] = useState<UpgradeReason | null>(null);
   const { t } = useTranslation('subscription');
   const { formatDate } = useFormat();
 
-  const {
-    reference,
-    status: checkoutStatus,
-    retry,
-  } = useCheckoutReference(Boolean(user?.id) && reason !== null);
+  const { open, opening } = useStripePage();
 
   // Limits and Pro features reported by the API.
   useEffect(() => {
@@ -114,15 +112,6 @@ export function UpgradeDialog() {
 
   const close = useCallback(() => setReason(null), []);
 
-  // The Payment Link, signed for this user (the webhook trusts only that).
-  const signedUrl = (base: string) => {
-    if (!base) return base;
-    const url = new URL(base);
-    if (reference) url.searchParams.set('client_reference_id', reference);
-    if (user?.email) url.searchParams.set('prefilled_email', user.email);
-    return url.toString();
-  };
-
   const upgradeCopy = (why: UpgradeReason): { title: string; description: string } => {
     switch (why.type) {
       case 'limit': {
@@ -145,9 +134,9 @@ export function UpgradeDialog() {
         return { title: t('upgrade.manualTitle'), description: t('upgrade.manualBody') };
     }
   };
-  const plans = usePlanOptions(Boolean(user?.id) && reason !== null);
+  const plans = usePlanOptions(Boolean(user?.id) && !subscription?.offerState && reason !== null);
 
-  if (!reason) return null;
+  if (!reason || subscription?.offerState) return null;
 
   const copy = upgradeCopy(reason);
 
@@ -159,7 +148,7 @@ export function UpgradeDialog() {
           <p className={styles.description}>{copy.description}</p>
         </div>
 
-        <div className={styles.plansGrid}>
+        {paymentDue(subscription?.status) ? <div className={styles.header}><SubscriptionActions /></div> : <div className={styles.plansGrid}>
           {plans.map((plan) => (
             <div key={plan.id} className={styles.planCard}>
               <div className={styles.planCardInfo}>
@@ -181,19 +170,17 @@ export function UpgradeDialog() {
                 icon={Lightning}
                 iconPosition="left"
                 fullWidth
-                // No Payment Link configured: nothing to open.
-                disabled={checkoutStatus === 'loading' || !plan.paymentUrl}
-                onClick={() =>
-                  checkoutStatus === 'error'
-                    ? retry()
-                    : window.open(signedUrl(plan.paymentUrl), '_blank', 'noopener,noreferrer')
-                }
+                disabled={opening}
+                onClick={() => {
+                  if (subscription?.offerVariant === 'A') captureProductEvent('offer_checkout_clicked', { chatgpt_pro_v2: 'A', plan: plan.id });
+                  void open('checkout', { plan: plan.id });
+                }}
               >
-                {checkoutStatus === 'error' ? t('actions.retry', { ns: 'common' }) : t('plans.subscribePro')}
+                {t('plans.subscribePro')}
               </Button>
             </div>
           ))}
-        </div>
+        </div>}
 
       </div>
     </Dialog>

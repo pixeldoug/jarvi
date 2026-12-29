@@ -1,4 +1,48 @@
 {
+  "recovery": {
+    "changed": "A oferta mudou em outra aba. Confira as condições e tente de novo.",
+    "newAccounts": "Para contas novas",
+    "gmail": "Desconectar Gmail",
+    "calendar": "Desconectar Google Calendar",
+    "gmailConfirm": "A Jarvi deixará de consultar seu Gmail. Desconectar?",
+    "calendarConfirm": "Os eventos importados ainda em aberto sairão da sua lista na Jarvi. Desconectar o Google Calendar?",
+    "failed": "Não foi possível desconectar. Tente de novo.",
+    "rejected": "A tentativa anterior foi encerrada. Tente de novo.",
+    "credit": "A tentativa anterior foi encerrada. Para testar o Pro, use um cartão de crédito."
+  },
+  "noCard": {
+    "title": "Seu teste do Pro terminou",
+    "intro": "Teste o Pro por 7 dias a partir do cadastro, sem cartão e sem cobrança automática. Para continuar depois, é preciso assinar.",
+    "terms": "Para voltar a usar a Jarvi, escolha como pagar. Ao confirmar no Stripe, você paga o valor do período escolhido. A assinatura se renova automaticamente a cada mês ou ano. Consulte as opções de cancelamento em Pagamentos.",
+    "start": "Assinar no Stripe",
+    "ends": "O teste termina em {{date}}, sem cobrança automática. Depois disso, assine para continuar usando a Jarvi.",
+    "waiting": "Aguardando confirmação do pagamento pelo Stripe. Se você já pagou, aguarde e atualize o status."
+  },
+  "card": {
+    "title": "Teste o Jarvi Pro por 7 dias",
+    "intro": "Oferta apenas do Pro. O teste de 7 dias exige cartão de crédito. Cancele antes do fim do teste para evitar a primeira cobrança.",
+    "terms": "O teste começa quando você confirma o cartão de crédito no Stripe. Durante os 7 dias, não há cobrança. Depois, a assinatura é cobrada automaticamente a cada mês ou ano, conforme sua escolha. Cancele em Gerenciar Plano antes do fim do teste para evitar a primeira cobrança. O cancelamento durante o teste encerra o acesso imediatamente.",
+    "monthly": "{{amount}} por mês",
+    "annual": "{{amount}} por ano",
+    "annualPerMonth": "Equivale a {{amount}} por mês.",
+    "start": "Continuar no Stripe",
+    "ends": "O teste termina em {{date}}. A cobrança da assinatura é automática após o teste, salvo cancelamento.",
+    "cancel": "Cancelar teste",
+    "confirm": "O acesso termina agora e a assinatura não será cobrada. Se você voltar depois, não haverá outro teste grátis. Quer cancelar o teste?",
+    "inactive": "Sua assinatura está inativa. Consulte os detalhes no Stripe.",
+    "waiting": "Aguardando confirmação do Stripe. Se você já confirmou o cartão de crédito, aguarde e atualize o status.",
+    "unavailable": "Não foi possível confirmar os dados da assinatura. Tente novamente."
+  },
+  "again": {
+    "title": "Assine o Pro de novo",
+    "terms": "Seu teste grátis já foi usado. Ao confirmar no Stripe, você paga hoje o valor do período escolhido e volta a usar a Jarvi. A assinatura se renova automaticamente a cada mês ou ano, até você cancelar em Gerenciar Plano.",
+    "credit": "Aceitamos somente cartão de crédito.",
+    "portal": "Ver cobranças no Stripe"
+  },
+  "back": {
+    "card": "Cartão recebido. Ele será usado nas próximas cobranças.",
+    "paid": "Assinatura confirmada. O Pro é liberado em instantes."
+  },
   "plans": {
     "names": {
       "monthly": "Mensal",
@@ -17,6 +61,9 @@
     "yourPlan": "Seu Plano",
     "nextBilling": "Sua próxima cobrança acontecerá em {{date}}.",
     "managePlan": "Gerenciar Plano",
+    "switchPlan": "Trocar de plano",
+    "changeCard": "Trocar cartão",
+    "changeCardDue": "Com o cartão novo, a cobrança em aberto é paga na hora. Aceitamos somente cartão de crédito.",
     "upgradeTitle": "Mude para o plano Pro",
     "status": {
       "free": "Grátis",

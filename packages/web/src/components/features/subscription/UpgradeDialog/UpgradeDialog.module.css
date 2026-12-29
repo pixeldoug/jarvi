@@ -139,3 +139,32 @@
     flex-direction: column;
   }
 }
+
+.offerScreen {
+  display: grid;
+  height: 100dvh;
+  overflow: auto;
+  padding: var(--sizes-6);
+  color: var(--semantic-content-primary);
+  background: var(--semantic-surface-primary);
+}
+
+.offerScreen > section {
+  margin: auto;
+  width: min(100%, 640px);
+}
+
+.page {
+  display: contents;
+}
+
+.pageBehind {
+  display: none;
+}
+
+.manageOffer {
+  position: fixed;
+  top: var(--sizes-4);
+  right: var(--sizes-4);
+  z-index: 2;
+}

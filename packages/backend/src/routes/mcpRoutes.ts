@@ -25,6 +25,7 @@ import {
 import { allowMcpCall, handleMcpRequest } from '../services/mcp/server';
 import { mcpResourceUrl, publicBaseUrl } from '../services/mcp/urls';
 import { isProUser } from '../services/planService';
+import { offerBlocksSync } from '../services/chatgptOffer';
 import { t } from '../i18n';
 import { getRequestLocale } from '../middleware/locale';
 
@@ -254,7 +255,8 @@ router.all('/mcp', async (req: Request, res: Response) => {
     // app stays installed); each tool call answers that the plan is needed.
     const toolCall = proToolCallRefusal(req.body, t(locale, 'errors.plans.assistantsProRequired'));
     if (toolCall && !(await isProUser(principal.userId))) {
-      res.json(toolCall);
+      const blocked = await offerBlocksSync(principal.userId);
+      res.json(blocked ? proToolCallRefusal(req.body, t(locale, 'errors.plans.assistantsSubscriptionRequired')) : toolCall);
       return;
     }
     await handleMcpRequest(req, res, req.body);

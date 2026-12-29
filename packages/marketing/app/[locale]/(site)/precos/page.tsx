@@ -1,3 +1,5 @@
+import { headers } from 'next/headers';
+import { OFFER_HEADER, type PlanOffer } from '../../../lib/chatgptOffer';
 import type { Metadata } from 'next';
 import { hasLocale } from 'next-intl';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
@@ -25,11 +27,15 @@ export async function generateMetadata({ params }: Pick<PageProps, 'params'>): P
   if (!hasLocale(routing.locales, locale)) return {};
   const t = await getTranslations({ locale, namespace: 'v2.metadata.pricing' });
 
+  const raw = (await headers()).get(OFFER_HEADER);
+  const offer: PlanOffer | undefined = raw ? JSON.parse(raw) : undefined;
+  const plans = await getTranslations({ locale, namespace: 'v2.plans' });
+
   return buildPageMetadata({
     locale,
     href: '/precos',
     title: t('title'),
-    description: t('description'),
+    description: offer && offer.variant !== 'A' ? plans(offer.variant === 'B' ? 'noCardIntro' : 'cardIntro') : t('description'),
   });
 }
 
@@ -39,8 +45,10 @@ export default async function Page({ params, searchParams }: PageProps) {
   setRequestLocale(locale);
 
   const query = await searchParams;
+  const offer = (await headers()).get(OFFER_HEADER);
   return (
     <PricingPage
+      offer={offer ? JSON.parse(offer) : undefined}
       initialLoginHref={withAttributionFromSearch(`${APP_URL}${APP_LOGIN_PATH}`, query, locale)}
       initialSignupHref={withAttributionFromSearch(`${APP_URL}${APP_SIGNUP_PATH}`, query, locale)}
     />

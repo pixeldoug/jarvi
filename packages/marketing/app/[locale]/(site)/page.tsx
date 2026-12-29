@@ -1,3 +1,5 @@
+import { headers } from 'next/headers';
+import { OFFER_HEADER } from '../../lib/chatgptOffer';
 import type { Metadata } from 'next';
 import { hasLocale } from 'next-intl';
 import { setRequestLocale } from 'next-intl/server';
@@ -32,8 +34,10 @@ export default async function Page({ params, searchParams }: PageProps) {
   setRequestLocale(locale);
 
   const query = await searchParams;
+  const offer = (await headers()).get(OFFER_HEADER);
   return (
     <HomeV2
+      offer={offer ? JSON.parse(offer) : undefined}
       initialLoginHref={withAttributionFromSearch(`${APP_URL}${APP_LOGIN_PATH}`, query, locale)}
       initialSignupHref={withAttributionFromSearch(`${APP_URL}${APP_SIGNUP_PATH}`, query, locale)}
     />

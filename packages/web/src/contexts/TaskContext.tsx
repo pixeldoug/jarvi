@@ -245,7 +245,7 @@ export const TaskProvider: React.FC<TaskProviderProps> = ({ children }) => {
   } = useQuery<Task[]>({
     queryKey: ['tasks'],
     queryFn: async () => orderQueue.withPendingOrder(await apiClient.get<Task[]>('/api/tasks')),
-    enabled: !!token,
+    enabled: !!user && !!token,
     select: sortTasks,
     // Prevent aggressive background refetches from overwriting in-flight optimistic
     // updates. With staleTime = 0 (default) a window-focus or component-remount

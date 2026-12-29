@@ -1,18 +1,17 @@
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { errorMessage } from '@/api/client';
-import { usersApi } from '@/api/endpoints';
-import { useAuth, useCurrentUser } from '@/auth/auth-provider';
+import { useCurrentUser } from '@/auth/auth-provider';
+import { useConfirmDeleteAccount } from '@/auth/use-confirm-delete-account';
 import { useConfirmSignOut } from '@/auth/use-confirm-sign-out';
 import { displayName } from '@/features/onboarding/display-name';
+import { useCancelTrial } from '@/features/subscription/use-cancel-trial';
 import { useSubscription } from '@/features/subscription/use-subscription';
-import { i18n, useLocale, type Locale } from '@/i18n';
+import { i18n, useFormat, useLocale, type Locale } from '@/i18n';
 import { WEB_APP_URL } from '@/lib/links';
 import { formatE164 } from '@/lib/phone';
 import { useTheme, type AppearancePreference } from '@/theme/theme-provider';
@@ -46,35 +45,16 @@ function planLabel(info: SubscriptionInfo | undefined, daysLeft: number | null, 
 export default function SettingsScreen() {
   const { t } = useTranslation(['settings', 'common']);
   const locale = useLocale();
+  const { t: billing } = useTranslation('subscription');
+  const { formatDateTime } = useFormat();
   const user = useCurrentUser();
-  const { signOut } = useAuth();
   const { colors, preference, setPreference } = useTheme();
   const subscription = useSubscription();
-  const [deleting, setDeleting] = useState(false);
+  const { canCancel, canceling, confirmCancel, trial } = useCancelTrial(subscription);
+  const { deleting, confirmDelete } = useConfirmDeleteAccount();
   const contact = user.whatsappPhone ? formatE164(user.whatsappPhone) : user.email;
 
   const confirmSignOut = useConfirmSignOut();
-
-  const deleteAccount = async () => {
-    setDeleting(true);
-    try {
-      await usersApi.deleteAccount();
-      await signOut();
-    } catch (error) {
-      Alert.alert(t('deleteAccount.error'), errorMessage(error));
-      setDeleting(false);
-    }
-  };
-
-  const confirmDelete = () =>
-    Alert.alert(
-      t('deleteAccount.confirmTitle'),
-      t('deleteAccount.confirmMessage'),
-      [
-        { text: t('common:actions.cancel'), style: 'cancel' },
-        { text: t('deleteAccount.confirm'), style: 'destructive', onPress: () => void deleteAccount() },
-      ],
-    );
 
   const cycleAppearance = () => {
     const index = APPEARANCE_ORDER.indexOf(preference);
@@ -97,8 +77,16 @@ export default function SettingsScreen() {
           <ListRow label={t('rows.profile')} onPress={() => router.push('/ajustes/perfil')} />
           <ListRow label={t('rows.notifications')} onPress={() => router.push('/ajustes/notificacoes')} />
           <ListRow label={t('rows.memory')} onPress={() => router.push('/ajustes/memoria')} />
-          <ListRow label={t('rows.plan')} value={planLabel(subscription.data, subscription.daysLeft, locale)} last />
+          <ListRow label={t('rows.plan')} value={planLabel(subscription.data, subscription.daysLeft, locale)} last={!canCancel} />
+          {canCancel && (
+            <ListRow label={billing('offer.cancel')} onPress={confirmCancel} destructive disabled={canceling} last />
+          )}
         </ListGroup>
+        {trial && (
+          <Text variant="body-sm" color="contentSecondary">
+            {billing(canCancel ? 'offer.cardEnds' : 'offer.noCardEnds', { date: formatDateTime(trial) })}
+          </Text>
+        )}
 
         <ListGroup title={t('sections.organization')}>
           <ListRow label={t('rows.categories')} onPress={() => router.push('/ajustes/categorias')} last />

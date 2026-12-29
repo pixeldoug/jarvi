@@ -5,6 +5,7 @@ import { WhatsAppPhoneAuth } from '../../components/features/auth/WhatsAppPhoneA
 import { useForceTheme } from '../../hooks/useForceTheme';
 import { readOAuthNext } from '../../lib/oauthNext';
 import { LanguageSelect } from '../../components/features/account/LanguageSelect';
+import { NewAccountTerms } from './NewAccountTerms';
 import styles from './Login.module.css';
 
 export const WhatsAppLogin: React.FC = () => {
@@ -19,6 +20,7 @@ export const WhatsAppLogin: React.FC = () => {
         <Logo className={styles.logo} />
 
         <div className={styles.loginContent}>
+          <NewAccountTerms />
           <WhatsAppPhoneAuth
             source="login"
             onSuccess={(user) => {

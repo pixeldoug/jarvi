@@ -10,6 +10,7 @@ import { sendError } from './i18n/http';
 import { LOCALE_HEADER } from './i18n/locale';
 import type { TranslationKey } from './i18n';
 import { createServer } from 'http';
+import { startOfferCleanup } from './services/stripeService';
 import { initializeDatabase } from './database';
 import taskRoutes from './routes/taskRoutes';
 import noteRoutes from './routes/noteRoutes';
@@ -231,6 +232,7 @@ initializeDatabase()
     const collaborationService = new CollaborationService(server);
     initializeWhatsappWorker();
     initializeGmailWorker();
+    startOfferCleanup();
     startRecurrenceScheduler();
     startReminderScheduler();
     startDailySummaryScheduler();

@@ -80,6 +80,8 @@ export function readAttribution(): AttributionMap {
 
 export function persistAttribution(): AttributionMap {
   const attrs = readAttribution();
+  const visit = rawOfferVisit();
+  if (visit && !matchesOffer(visit.campaign, attrs)) pauseOfferVisit(visit.id);
   const params = new URLSearchParams();
   for (const key of ATTRIBUTION_KEYS) {
     const value = attrs[key];
@@ -147,4 +149,53 @@ export function readOpenAiAdsContext(): OpenAiAdsContext {
     ...attributionForLead(attrs),
     eventSourceUrl,
   };
+}
+
+export interface OfferVisit {
+  id: string;
+  variant: string;
+  campaign: string;
+}
+
+/**
+ * The one offer new accounts get while no experiment runs, whatever link
+ * brought the person here. null = standard Grátis/Pro; undefined = no answer
+ * (sign-up still works, and the API applies the offer in force).
+ */
+export async function fetchOfficialOffer(apiUrl: string): Promise<OfferVisit | null | undefined> {
+  try {
+    const response = await fetch(`${apiUrl}/api/subscriptions/official-offer`);
+    if (response.status === 204) return null;
+    if (!response.ok) return undefined;
+    const { id, variant } = (await response.json()) as Partial<OfferVisit>;
+    return id && (variant === 'B' || variant === 'C') ? { id, variant, campaign: 'official' } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// Conflicting UTMs can veto a handoff. Only the API can grant one.
+const OFFER_COOKIE = 'jarvi_chatgpt_pro_v2';
+
+function rawOfferVisit(): OfferVisit | undefined {
+  const match = /^([0-9a-f-]{36})\.([ABC])\.(.+)$/.exec(getCookie(OFFER_COOKIE));
+  if (!match) return;
+  return { id: match[1], variant: match[2], campaign: match[3] };
+}
+
+function matchesOffer(campaign: string, attrs: AttributionMap) {
+  const query = new URLSearchParams(window.location.search);
+  if (['utm_source', 'utm_medium', 'utm_campaign'].some((key) => query.getAll(key).length > 1)) return false;
+  if (!attrs.utm_source && !attrs.utm_medium && !attrs.utm_campaign && !attrs.campaign_id) return true;
+  return attrs.utm_source === 'chatgpt' && attrs.utm_medium === 'cpc' &&
+    encodeURIComponent(attrs.utm_campaign || '') === campaign;
+}
+
+export function readOfferVisit() {
+  const visit = rawOfferVisit();
+  return visit && matchesOffer(visit.campaign, readAttribution()) ? visit : undefined;
+}
+
+export function pauseOfferVisit(id: unknown) {
+  if (id && rawOfferVisit()?.id === id) setCookie(OFFER_COOKIE, id + '.paused');
 }

@@ -1,4 +1,13 @@
 {
+  "recovery": {
+    "gmail": "Desconectar Gmail",
+    "calendar": "Desconectar Google Calendar",
+    "gmailConfirm": "A Jarvi deixará de consultar seu Gmail. Desconectar?",
+    "calendarConfirm": "Os eventos importados ainda em aberto sairão da sua lista na Jarvi. Desconectar o Google Calendar?",
+    "failed": "Não foi possível desconectar. Tente de novo.",
+    "rejected": "A tentativa anterior foi encerrada. Tente de novo.",
+    "credit": "A tentativa anterior foi encerrada. Para testar o Pro, use um cartão de crédito."
+  },
   "plan": {
     "loading": "…",
     "monthly": "Mensal",
@@ -19,5 +28,29 @@
     "notActiveYet": "Ainda não encontramos uma assinatura ativa nesta conta.",
     "extendError": "Não foi possível estender o teste.",
     "checkError": "Não foi possível verificar sua assinatura."
+  },
+  "offer": {
+    "refresh": "Atualizar acesso",
+    "unavailable": {
+      "title": "Não foi possível verificar o plano",
+      "body": "Verifique sua conexão e tente novamente."
+    },
+    "beforeTrial": {
+      "title": "Seu teste ainda não começou",
+      "body": "Esta conta precisa de um cartão de crédito confirmado para iniciar os 7 dias do Pro. Não há cobrança durante o teste."
+    },
+    "afterTrial": {
+      "title": "Seu teste do Pro terminou",
+      "body": "O período de 7 dias sem cartão chegou ao fim. Não houve cobrança automática. O acesso requer uma assinatura ativa."
+    },
+    "inactive": {
+      "title": "Assinatura inativa",
+      "body": "Sua conta precisa de uma assinatura ativa para usar a Jarvi."
+    },
+    "cardEnds": "O teste termina em {{date}}. Depois, a cobrança é automática. Cancele antes dessa data para evitar a primeira cobrança.",
+    "noCardEnds": "Seu teste termina em {{date}}, sem cobrança automática. Depois, o acesso requer uma assinatura ativa.",
+    "cancel": "Cancelar teste",
+    "confirm": "O acesso termina imediatamente e a assinatura não será cobrada. Se você voltar depois, não haverá outro teste grátis. Quer cancelar o teste?",
+    "cancelError": "Não foi possível cancelar o teste."
   }
 }

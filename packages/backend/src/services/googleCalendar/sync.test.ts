@@ -220,6 +220,29 @@ describe('Google Calendar sync', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it('moves a batch of blocked imports aside without processing them or starving the next user', async () => {
+    const db = getDatabase();
+    for (let i = 0; i < 8; i++) {
+      const id = 'blocked-' + i;
+      await db.run("INSERT INTO chatgpt_offer_v2_visits (id, campaign, variant, exposed_ms) VALUES (?, 'test', 'C', 1)", [id]);
+      await db.run("INSERT INTO users (id, email, name, password, offer_v2_visit_id) VALUES (?, ?, 'Teste', 'x', ?)",
+        [id, id + '@jarvi.test', id]);
+      await saveConnection(id, { accessToken: 'fake', refreshToken: 'fake' }, id + '@jarvi.test');
+    }
+    await scheduleWatches();
+    await db.run("UPDATE google_calendar_imports SET due_at = CASE WHEN user_id = ? THEN 2 ELSE 1 END", USER);
+    const first = await pendingImports(8);
+    assert.equal(first.length, 8);
+    for (const id of first) {
+      // `deferred` frees the worker's slot at once. With nothing left to move, it waits for the next poll.
+      const { status, deferred } = await syncUserCalendar(id, { scope: 'pendingImport' });
+      assert.deepEqual([status, deferred], ['throttled', true]);
+      assert.equal((await syncUserCalendar(id, { scope: 'pendingImport' })).deferred, false);
+    }
+    assert.deepEqual(await pendingImports(8), [USER]);
+    assert.deepEqual(calendar.calls, []);
+  });
+
   it('keeps the tokens encrypted in the database', async () => {
     const row = await getDatabase().get<{ access_token: string; refresh_token: string }>(
       'SELECT access_token, refresh_token FROM google_calendar_connections WHERE user_id = ?',

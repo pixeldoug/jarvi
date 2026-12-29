@@ -1,3 +1,4 @@
+import { useAuth } from './AuthContext';
 import {
   createContext,
   useContext,
@@ -17,6 +18,12 @@ export type Plan = 'free' | 'pro';
 export type PlanUsage = Record<UsageKind, { used: number; limit: number | null }>;
 
 interface SubscriptionStatus {
+  integrations?: { gmail: boolean; calendar: boolean };
+  checkoutRejected?: boolean;
+  /** The single-plan subscription ended: the account can buy again, with no second trial. */
+  canResubscribe?: boolean;
+  offerVariant?: 'A' | 'B' | 'C';
+  offerState?: 'pending' | 'current' | 'inactive';
   status: 'none' | 'trialing' | 'active' | 'past_due' | 'canceled';
   trialEndsAt: string | null;
   currentPeriodEnd: string | null;
@@ -57,26 +64,50 @@ const defaultSubscription: SubscriptionStatus = {
   planType: null,
 };
 
+/** setTimeout can't wait longer than about 24 days. */
+const DAY_MS = 86_400_000;
+
 const SubscriptionContext = createContext<SubscriptionContextType | null>(null);
 
 interface SubscriptionProviderProps {
   children: ReactNode;
 }
 
+// apiClient reads the shared token on each request. A different tab can
+// switch accounts while a quote, cancellation or portal action is on screen.
+export function checkBillingSession(token: string | null) {
+  if (token && token === localStorage.getItem('jarvi_token')) return true;
+  window.location.reload();
+  return false;
+}
+
+export function useBillingSession() {
+  const { token } = useAuth();
+  return useCallback(async <T,>(request: () => Promise<T>): Promise<T> => {
+    const check = () => {
+      if (!checkBillingSession(token)) throw new Error(i18n.t('subscription:recovery.changed'));
+    };
+    check();
+    const result = await request();
+    check();
+    return result;
+  }, [token]);
+}
+
 export function SubscriptionProvider({ children }: SubscriptionProviderProps) {
   const queryClient = useQueryClient();
   const lastRefreshAt = useRef(0);
 
-  const hasToken = !!localStorage.getItem('jarvi_token');
+  const { user, token } = useAuth();
+  const hasToken = !!token && !!user;
+  const withSession = useBillingSession();
 
   const query = useQuery<SubscriptionStatus>({
-    queryKey: ['subscription'],
+    queryKey: ['subscription', user?.id],
     queryFn: async () => {
-      const token = localStorage.getItem('jarvi_token');
       if (!token) return defaultSubscription;
-
       try {
-        return await apiClient.get<SubscriptionStatus>('/api/subscriptions/status');
+        return await withSession(() => apiClient.get<SubscriptionStatus>('/api/subscriptions/status'));
       } catch (err: any) {
         if (err?.status === 401) return defaultSubscription;
         throw err;
@@ -87,7 +118,7 @@ export function SubscriptionProvider({ children }: SubscriptionProviderProps) {
     placeholderData: hasToken ? undefined : defaultSubscription,
   });
 
-  const { data: subscription, isLoading, error: queryError } = query;
+  const { data: subscription, dataUpdatedAt, isLoading, error: queryError } = query;
 
   const error = queryError ? (queryError instanceof Error ? queryError.message : i18n.t('subscription:paymentForm.errors.unknown')) : null;
 
@@ -130,6 +161,14 @@ export function SubscriptionProvider({ children }: SubscriptionProviderProps) {
     await queryClient.invalidateQueries({ queryKey: ['subscription'] });
   }, [queryClient]);
 
+  useEffect(() => {
+    if (subscription?.offerState !== 'current' || subscription.status !== 'trialing' || !subscription.trialEndsAt) return;
+    const remaining = Date.parse(subscription.trialEndsAt) - Date.now();
+    // Ended for this clock but not for the server's: ask again (dataUpdatedAt re-arms it).
+    const timer = setTimeout(() => void refreshSubscription(), remaining > 0 ? Math.min(remaining + 250, DAY_MS) : 5000);
+    return () => clearTimeout(timer);
+  }, [subscription?.offerState, subscription?.status, subscription?.trialEndsAt, dataUpdatedAt, refreshSubscription]);
+
   const daysLeftInTrial = (() => {
     if (!subscription?.trialEndsAt || subscription.status !== 'trialing') return null;
     const trialEnd = new Date(subscription.trialEndsAt);
@@ -146,12 +185,12 @@ export function SubscriptionProvider({ children }: SubscriptionProviderProps) {
   // holds the pre-login placeholder (`status: 'none'`).
   const hasRealData = !query.isPlaceholderData && query.dataUpdatedAt > 0;
   const plan: Plan | null =
-    hasToken && hasRealData && subscription
+    hasToken && hasRealData && subscription && (!subscription.offerState || subscription.offerState === 'current')
       ? subscription.plan ?? (subscription.isActive ? 'pro' : 'free')
       : null;
-  // Every account starts with 7 days of Pro, so Grátis without a canceled
+  // The standard offer starts with 7 days of Pro, so Grátis without a canceled
   // plan means the trial ended (the API reports it as 'none' or 'trialing').
-  const trialEnded = plan === 'free' && subscription?.status !== 'canceled' && subscription?.status !== 'past_due';
+  const trialEnded = !subscription?.offerState && plan === 'free' && subscription?.status !== 'canceled' && subscription?.status !== 'past_due';
 
   const value: SubscriptionContextType = {
     subscription: subscription ?? null,

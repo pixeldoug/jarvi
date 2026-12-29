@@ -24,6 +24,8 @@ import {
   type OnboardingAnswers,
 } from '@/features/onboarding/onboarding';
 import { OptionList } from '@/features/onboarding/option-list';
+import { useCancelTrial } from '@/features/subscription/use-cancel-trial';
+import { useSubscription } from '@/features/subscription/use-subscription';
 import { queryKeys } from '@/features/tasks/use-tasks';
 import { useTheme } from '@/theme/theme-provider';
 import { radius, spacing } from '@/theme/tokens';
@@ -31,6 +33,13 @@ import { Button } from '@/ui/button';
 import { Screen } from '@/ui/screen';
 import { Text } from '@/ui/text';
 import { TextField } from '@/ui/text-field';
+
+function CancelTrialButton() {
+  const { t } = useTranslation('subscription');
+  const subscription = useSubscription();
+  const { canCancel, canceling, confirmCancel } = useCancelTrial(subscription);
+  return canCancel ? <Button label={t('offer.cancel')} variant="ghost" loading={canceling} onPress={confirmCancel} /> : null;
+}
 
 export default function OnboardingScreen() {
   const user = useCurrentUser();
@@ -147,6 +156,7 @@ export default function OnboardingScreen() {
           ) : null}
           <Button label={isLast ? t('interview.createTasks') : t('common:actions.continue')} onPress={() => next()} />
           <Button label={t('interview.skip')} variant="ghost" onPress={() => next(true)} />
+          {user.hasOffer && <CancelTrialButton />}
           {stepIndex > 0 ? (
             <Button label={t('common:actions.back')} variant="ghost" onPress={() => setStepIndex((index) => index - 1)} />
           ) : (

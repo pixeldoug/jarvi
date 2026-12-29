@@ -1,14 +1,15 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
 import { usePostHog } from 'posthog-js/react';
 import { trackRegistrationCompleted } from '../lib/openaiPixel';
 import { shouldEmitProductAnalytics, shouldTrackProductUser } from '../lib/productAnalytics';
 import { getFbCookies } from '../lib/metaPixel';
 import { clearOnboardingChatSeed } from '../lib/onboardingChatSeed';
-import { readOpenAiAdsContext } from '../lib/attribution';
+import { fetchOfficialOffer, pauseOfferVisit, readOpenAiAdsContext, readOfferVisit, type OfferVisit } from '../lib/attribution';
 import { isLocale } from '@jarvi/shared';
 import { applyLocale, getCurrentLocale, i18n } from '../i18n';
 
 interface User {
+  hasOffer?: boolean;
   id: string;
   email: string;
   name: string;
@@ -40,6 +41,8 @@ interface LoginError extends Error {
 }
 
 interface AuthContextType {
+  signupVisit: ReturnType<typeof readOfferVisit>;
+  endVisit: (id: unknown) => void;
   user: User | null;
   token: string | null;
   isLoading: boolean;
@@ -77,12 +80,44 @@ interface AuthProviderProps {
 }
 
 export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
+  // Keep the terms rendered in this tab stable. A different tab may have
+  // consumed or suspended the shared cookie since the form was opened.
+  const [signupVisit, setSignupVisit] = useState(readOfferVisit);
+  // The official offer, when there is one, wins over a visit of the experiment.
+  const official = useRef<OfferVisit | null>(null);
+  const currentVisit = () => official.current ?? readOfferVisit();
+  const checkedVisit = () => {
+    const now = currentVisit();
+    if (now?.id !== signupVisit?.id || now?.variant !== signupVisit?.variant) {
+      setSignupVisit(now);
+      throw new Error(i18n.t('subscription:recovery.changed'));
+    }
+    return now?.id;
+  };
+  const endVisit = (id: unknown) => {
+    pauseOfferVisit(id);
+    setSignupVisit(currentVisit());
+    // The API may have refused because the official offer changed.
+    void loadOfficialOffer();
+  };
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const posthog = usePostHog();
 
   const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
+
+  const loadOfficialOffer = async () => {
+    const offer = await fetchOfficialOffer(API_BASE_URL);
+    if (offer === undefined) return;
+    official.current = offer;
+    setSignupVisit(currentVisit());
+  };
+
+  // Only signed-out people can create an account.
+  useEffect(() => {
+    if (!isLoading && !localStorage.getItem('jarvi_token')) void loadOfficialOffer();
+  }, [isLoading]);
 
   // Language: the one saved for the user wins (docs/decisions/0005-i18n.md).
   // Runs when the user (or their saved locale) changes, not on every UI change.
@@ -208,8 +243,9 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       setIsLoading(true);
       const fb = getFbCookies();
       const openai = readOpenAiAdsContext();
-      // Language for a new account (docs/decisions/0005-i18n.md).
-      const body: Record<string, unknown> = { idToken, locale: getCurrentLocale(), ...openai };
+      // Language for a new account (docs/decisions/0005-i18n.md). The API checks the
+      // terms on screen only when it creates one: signing in must not depend on them.
+      const body: Record<string, unknown> = { idToken, locale: getCurrentLocale(), offerVisit: signupVisit?.id, ...openai };
       if (onboarding) body.onboarding = onboarding;
       const fbc = meta?.fbc || fb.fbc;
       const fbp = meta?.fbp || fb.fbp;
@@ -225,6 +261,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
       if (!response.ok) {
         const errorData = await response.json();
+        if (errorData.code === 'OFFER_CHANGED') endVisit(body.offerVisit);
         throw new Error(errorData.error || i18n.t('auth:google.errors.failed'));
       }
 
@@ -244,6 +281,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       }
 
       if (data.isNewUser) {
+        endVisit(body.offerVisit);
         trackRegistrationCompleted(data.user?.id ? `cr_${data.user.id}` : undefined);
       }
 
@@ -266,6 +304,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       setIsLoading(true);
       const fb = getFbCookies();
       const openai = readOpenAiAdsContext();
+      const offerVisit = checkedVisit();
       const response = await fetch(`${API_BASE_URL}/api/auth/register`, {
         method: 'POST',
         headers: {
@@ -280,6 +319,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
           fbc: meta?.fbc || fb.fbc,
           fbp: meta?.fbp || fb.fbp,
           eventId: meta?.eventId,
+          offerVisit,
           ...openai,
           eventSourceUrl: meta?.eventSourceUrl || openai.eventSourceUrl,
         }),
@@ -287,6 +327,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
       const data = await response.json();
 
+      if (response.ok || data.code === 'OFFER_CHANGED') endVisit(offerVisit);
       if (data.pendingVerification) {
         const error = new Error(data.message || i18n.t('auth:errors.checkEmailToLogin')) as LoginError;
         error.pendingVerification = true;
@@ -547,6 +588,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
   const value: AuthContextType = {
     user,
+    signupVisit,
+    endVisit,
     token,
     isLoading,
     login,

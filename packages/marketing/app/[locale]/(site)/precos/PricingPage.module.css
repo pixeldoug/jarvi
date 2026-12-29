@@ -789,3 +789,41 @@
     overflow-wrap: normal;
   }
 }
+
+/* Leave space between a single plan and the closing CTA. */
+.hero:is([data-offer='B'], [data-offer='C']) {
+  padding-bottom: clamp(72px, 8vw, 112px);
+}
+
+.hero:is([data-offer='B'], [data-offer='C']) .heroBg {
+  max-height: 86%;
+}
+
+.hero[data-offer] .heroOverlay {
+  background: linear-gradient(to bottom, rgba(22, 15, 43, 0.16), rgba(22, 15, 43, 0.52) 40%, rgba(22, 15, 43, 0.2));
+}
+
+.hero:is([data-offer='B'], [data-offer='C']) .heroLead {
+  max-width: 600px;
+  text-wrap: balance;
+}
+
+.hero:is([data-offer='B'], [data-offer='C']) .plans {
+  margin-top: 36px;
+  gap: 28px;
+}
+
+@media (max-width: 720px) {
+  .hero:is([data-offer='B'], [data-offer='C']) {
+    padding-top: 96px;
+  }
+
+  .hero:is([data-offer='B'], [data-offer='C']) .heroContent {
+    gap: 14px;
+  }
+
+  .hero:is([data-offer='B'], [data-offer='C']) .plans {
+    margin-top: 18px;
+    gap: 16px;
+  }
+}

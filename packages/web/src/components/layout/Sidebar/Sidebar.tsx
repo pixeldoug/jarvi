@@ -355,7 +355,7 @@ export function Sidebar({
   const toggleSearch = useCallback(() => setIsSearchOpen((open) => !open), []);
   useCommandPaletteHotkey(isSearchOpen, toggleSearch);
 
-  const showProCta = subscription?.status !== 'active';
+  const showProCta = !subscription?.offerState && subscription?.status !== 'active';
 
   useEffect(() => {
     if (import.meta.env.DEV) {

@@ -1,3 +1,4 @@
+import { OfferGate } from './components/features/subscription/OfferGate';
 import { lazy, Suspense } from 'react';
 import {
   BrowserRouter as Router,
@@ -221,17 +222,19 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
         <BackgroundProvider>
-        <AuthProvider>
-          <SubscriptionProvider>
-            <CategoryProvider>
-              <TaskProvider>
-                <ToastProvider>
-                  <AppRoutes />
-                </ToastProvider>
-              </TaskProvider>
-            </CategoryProvider>
-          </SubscriptionProvider>
-        </AuthProvider>
+          <AuthProvider>
+            <SubscriptionProvider>
+              <ToastProvider>
+                <OfferGate>
+                  <CategoryProvider>
+                    <TaskProvider>
+                      <AppRoutes />
+                    </TaskProvider>
+                  </CategoryProvider>
+                </OfferGate>
+              </ToastProvider>
+            </SubscriptionProvider>
+          </AuthProvider>
         </BackgroundProvider>
       </ThemeProvider>
     </QueryClientProvider>

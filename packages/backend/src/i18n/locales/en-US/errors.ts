@@ -271,6 +271,7 @@ const errors = {
   },
 
   subscription: {
+    offerChanged: 'The terms for new accounts changed. Check them before trying again. If you don\'t see them, reload the page.',
     required: 'You need an active subscription to access this.',
     requiredAny: 'You need a subscription to access this.',
     verifyFailed: "We couldn't verify your subscription.",
@@ -335,6 +336,8 @@ const errors = {
       "The Free plan includes {{limit}} new tasks per month and this month's limit is used up. Tell the user kindly, without creating the task: they can delete a task created this month to free up space, subscribe to Pro (no limit), or wait for next month.",
     assistantsProRequired:
       'Using Jarvi from ChatGPT or Claude is part of the Pro plan. The person can keep using Jarvi for free in the app and subscribe to Pro at app.jarvi.life.',
+    assistantsSubscriptionRequired:
+      'To use Jarvi from ChatGPT or Claude, the account needs an active Pro trial or subscription. The person can check it at app.jarvi.life.',
   },
 } satisfies CatalogShape<typeof ptBR>;
 

@@ -14,6 +14,9 @@ const whatsapp = {
   /** Grátis users: the WhatsApp channel is Pro ({{url}} opens the plans). */
   proRequired:
     'Criar tarefas pelo WhatsApp faz parte do plano Pro da Jarvi. 💜\n\nVocê continua usando a Jarvi de graça no app, e pode assinar o Pro quando quiser: {{url}}',
+  /** Single-plan accounts without a valid trial or subscription. */
+  subscriptionRequired:
+    'Para usar a Jarvi pelo WhatsApp, sua conta precisa de um teste ou de uma assinatura do Pro em dia. 💜\n\nVeja como está em: {{url}}',
   errors: {
     tooLarge:
       '⚠️ Esse conteúdo é grande demais para eu processar de uma vez. Tente enviar um arquivo ou imagem menor. 🙏',

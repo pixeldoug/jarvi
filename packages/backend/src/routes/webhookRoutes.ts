@@ -1,7 +1,10 @@
+import { checkoutUnattributed, cleanupKnown, accountOffer, isSinglePlan, OFFER, recordOfferEvent, subscriptionEnded, visitForSubscription } from '../services/chatgptOffer';
 import { Router, Request, Response } from 'express';
 import Stripe from 'stripe';
 import {
+  applyNewCard,
   verifyWebhookSignature,
+  confirmOfferCheckout,
   updateUserSubscription,
   getUserByStripeCustomerId,
   getUserByEmail,
@@ -115,6 +118,12 @@ router.post('/stripe', async (req: Request, res: Response) => {
     return;
   }
 
+  // Never apply test deliveries to production accounts.
+  if (process.env.NODE_ENV === 'production' && !event.livemode) {
+    res.json({ received: true, ignored: true });
+    return;
+  }
+
   console.log(`📩 Received Stripe webhook: ${event.type} (id=${event.id})`);
 
   // Idempotency guard: if we've already processed this exact event_id, ack and skip.
@@ -139,10 +148,19 @@ router.post('/stripe', async (req: Request, res: Response) => {
 
   try {
     switch (event.type) {
+      case 'checkout.session.async_payment_failed':
+      case 'checkout.session.async_payment_succeeded': {
+        const session = event.data.object as Stripe.Checkout.Session;
+        if (session.metadata?.offer === OFFER && session.metadata.variant === 'B') {
+          await handleCheckoutSessionCompleted(session, event.created, event.type === 'checkout.session.async_payment_failed');
+        }
+        break;
+      }
+
       case 'checkout.session.completed': {
         // Payment Link / Checkout completed - map Stripe customer/subscription to user
         const session = event.data.object as Stripe.Checkout.Session;
-        await handleCheckoutSessionCompleted(session);
+        await handleCheckoutSessionCompleted(session, event.created);
         break;
       }
 
@@ -150,7 +168,7 @@ router.post('/stripe', async (req: Request, res: Response) => {
       case 'customer.subscription.updated': {
         // Subscription created/updated - link and sync status
         const subscription = event.data.object as Stripe.Subscription;
-        await handleSubscriptionUpserted(subscription);
+        await handleSubscriptionUpserted(subscription, event.created);
         break;
       }
 
@@ -164,21 +182,21 @@ router.post('/stripe', async (req: Request, res: Response) => {
       case 'invoice.payment_succeeded': {
         // Payment successful - update subscription status
         const invoice = event.data.object as Stripe.Invoice;
-        await handlePaymentSucceeded(invoice);
+        await handlePaymentSucceeded(invoice, event.created);
         break;
       }
 
       case 'invoice.payment_failed': {
         // Payment failed - notify user and update status
         const invoice = event.data.object as Stripe.Invoice;
-        await handlePaymentFailed(invoice);
+        await handlePaymentFailed(invoice, event.created);
         break;
       }
 
       case 'customer.subscription.deleted': {
         // Subscription cancelled/deleted
         const subscription = event.data.object as Stripe.Subscription;
-        await handleSubscriptionDeleted(subscription);
+        await handleSubscriptionDeleted(subscription, event.created);
         break;
       }
 
@@ -225,8 +243,9 @@ router.post('/stripe', async (req: Request, res: Response) => {
  *     an existing one.
  */
 async function handleCheckoutSessionCompleted(
-  session: Stripe.Checkout.Session
+  session: Stripe.Checkout.Session, created: number, failed = false
 ): Promise<void> {
+  if (session.mode === 'setup') return applyNewCard(session, created);
   const customerId =
     typeof session.customer === 'string' ? session.customer : session.customer?.id;
   const subscriptionId =
@@ -260,10 +279,12 @@ async function handleCheckoutSessionCompleted(
       sessionId: session.id,
     });
   }
+  if (session.metadata?.offer === OFFER && (!referencedUserId || await cleanupKnown(subscriptionId, failed || session.metadata.variant !== 'B'))) return;
   let user: { id: string; email: string } | null = referencedUserId
     ? await getUserById(referencedUserId)
     : null;
 
+  if (session.metadata?.offer === OFFER && !user) return;
   if (user) {
     console.log(`🔗 [client_reference_id] Linking Stripe subscription for ${user.email}`);
   } else {
@@ -298,6 +319,25 @@ async function handleCheckoutSessionCompleted(
     console.log(`🔗 [email fallback] Linking Stripe subscription for ${user.email}`);
   }
 
+  const offer = await accountOffer(user.id);
+  if (isSinglePlan(offer) || session.metadata?.offer === OFFER) {
+    if (!referencedUserId || !isSinglePlan(offer) || session.metadata?.offer !== OFFER) return;
+    // Delayed methods can complete Checkout before funds settle.
+    if (offer.checkout_attempt === 'deleting') return;
+    if (!failed && offer.variant === 'B' && session.payment_status === 'unpaid') return;
+    const started = await confirmOfferCheckout(
+      offer, user.id, session, subscriptionId, customerId, failed ? created * 1000 : undefined,
+    );
+    if (started === undefined) return;
+    await recordOfferEvent(offer.id, 'checkout_completed', subscriptionId, created * 1000);
+    if (started != null) await recordOfferEvent(offer.id, 'trial_started', offer.id, started);
+    return;
+  }
+  // Preserve the legacy linking fallback. Never attribute a conversion based on email.
+  if (offer && session.mode === 'subscription' && session.status === 'complete') {
+    await recordOfferEvent(offer.id, referencedUserId ? 'checkout_completed' : 'checkout_unattributed', subscriptionId, created * 1000);
+  }
+
   await updateUserSubscription(user.id, {
     stripeCustomerId: customerId,
     stripeSubscriptionId: subscriptionId,
@@ -317,12 +357,14 @@ async function handleCheckoutSessionCompleted(
  * metadata or an already-linked customer, we link the subscription ID here too.
  */
 async function handleSubscriptionUpserted(
-  subscription: Stripe.Subscription
+  subscription: Stripe.Subscription, created: number
 ): Promise<void> {
   const customerId =
     typeof subscription.customer === 'string'
       ? subscription.customer
       : subscription.customer.id;
+
+  if (subscription.metadata?.offer === OFFER && await cleanupKnown(subscription.id)) return;
 
   // 1. metadata.userId — set by our direct API flow (`createCustomerWithSubscription`).
   const metadataUserId = subscription.metadata?.userId;
@@ -341,6 +383,22 @@ async function handleSubscriptionUpserted(
       `customer.subscription.${subscription.id} received before user was linked to ${customerId}`
     );
   }
+
+  const offer = await accountOffer(user.id);
+  if (isSinglePlan(offer) || subscription.metadata?.offer === OFFER) {
+    if (!isSinglePlan(offer) || subscription.metadata?.offer !== OFFER) return;
+    if (!offer.stripe_subscription_id) throw new WebhookRetryableError('Awaiting verified Checkout');
+    if (offer.stripe_subscription_id !== subscription.id || offer.stripe_customer_id !== customerId) return;
+    // Ignore stale snapshots (including a delayed trialing event after cancellation).
+    if (!await syncSubscriptionFromStripe(user.id, subscription.id)) {
+      throw new WebhookRetryableError('Unable to refresh offer subscription');
+    }
+  }
+  if (offer && (subscription.cancel_at_period_end || subscription.cancel_at)) {
+    const visit = await visitForSubscription(subscription.id);
+    if (visit?.id === offer.id) await recordOfferEvent(offer.id, 'cancel_scheduled', subscription.id, created * 1000);
+  }
+  if (isSinglePlan(offer)) return;
 
   const trialEndsAt = subscription.trial_end
     ? new Date(subscription.trial_end * 1000)
@@ -388,19 +446,31 @@ async function handleTrialWillEnd(subscription: Stripe.Subscription): Promise<vo
   console.log(`   Trial ends: ${new Date(subscription.trial_end! * 1000).toISOString()}`);
 }
 
+function invoiceSubscription(invoice: Stripe.Invoice) {
+  const subscription = invoice.parent?.subscription_details?.subscription
+    ?? (invoice as Stripe.Invoice & { subscription?: string }).subscription;
+  return typeof subscription === 'string' ? subscription : subscription?.id;
+}
+
 /**
  * Handle payment_succeeded event
  */
-async function handlePaymentSucceeded(invoice: Stripe.Invoice): Promise<void> {
+async function handlePaymentSucceeded(invoice: Stripe.Invoice, created: number): Promise<void> {
   const customerId = typeof invoice.customer === 'string' ? invoice.customer : invoice.customer?.id;
-  const subscription = invoice.parent?.subscription_details?.subscription
-    ?? (invoice as Stripe.Invoice & { subscription?: string }).subscription;
-  const subscriptionId = typeof subscription === 'string' ? subscription : subscription?.id;
+  const subscriptionId = invoiceSubscription(invoice);
 
   // Trials, test traffic and one-off invoices cannot grant access or count as conversions.
   if (!customerId || !subscriptionId || !invoice.livemode || !(invoice.amount_paid > 0)) return;
+  // Attribute historical invoices by the verified subscription, even if the
+  // account later switched subscriptions or was deleted. Never grant access here.
+  const visit = await visitForSubscription(subscriptionId);
+  if (visit && invoice.id && invoice.currency) {
+    const paid = invoice.status_transitions?.paid_at || created;
+    await recordOfferEvent(visit.id, 'payment', invoice.id, paid * 1000, invoice.amount_paid, invoice.currency);
+  }
   const user = await getUserByStripeCustomerId(customerId);
   if (!user?.stripe_subscription_id) {
+    if (visit) return;
     throw new WebhookRetryableError(
       `invoice.payment_succeeded received before customer ${customerId} was linked`
     );
@@ -413,7 +483,16 @@ async function handlePaymentSucceeded(invoice: Stripe.Invoice): Promise<void> {
     if (!status) throw new WebhookRetryableError('Unable to refresh the linked subscription');
   }
 
-  captureServer(user.id, 'subscription_payment_succeeded', { source: 'backend' }, user.email);
+  const offer = visit ? undefined : await accountOffer(user.id);
+  if (offer && (user.stripe_subscription_id === subscriptionId
+    ? !await checkoutUnattributed(subscriptionId)
+    // Someone coming back: this invoice can arrive before the Checkout that links it.
+    : isSinglePlan(offer) && subscriptionEnded(offer) && !await cleanupKnown(subscriptionId))) {
+    throw new WebhookRetryableError('Waiting for checkout attribution');
+  }
+  captureServer(user.id, 'subscription_payment_succeeded', {
+    source: 'backend', ...(visit && { [OFFER]: visit.variant }),
+  }, user.email);
 
   // TODO: Send payment confirmation email
   console.log(`📧 Would send payment confirmation email to ${user.email}`);
@@ -422,8 +501,12 @@ async function handlePaymentSucceeded(invoice: Stripe.Invoice): Promise<void> {
 /**
  * Handle payment_failed event
  */
-async function handlePaymentFailed(invoice: Stripe.Invoice): Promise<void> {
-  const customerId = invoice.customer as string;
+async function handlePaymentFailed(invoice: Stripe.Invoice, created: number): Promise<void> {
+  const customerId = typeof invoice.customer === 'string' ? invoice.customer : invoice.customer?.id;
+  if (!customerId) return;
+  const id = invoiceSubscription(invoice);
+  const visit = id && invoice.livemode ? await visitForSubscription(id) : undefined;
+  if (visit && invoice.id) await recordOfferEvent(visit.id, 'payment_failed', invoice.id, created * 1000);
   const user = await getUserByStripeCustomerId(customerId);
 
   if (!user) {
@@ -432,6 +515,23 @@ async function handlePaymentFailed(invoice: Stripe.Invoice): Promise<void> {
   }
 
   console.log(`❌ Payment failed for user ${user.email}`);
+
+  const offer = await accountOffer(user.id);
+  if (offer) {
+    // A historical or unrelated failure must not downgrade the current plan.
+    if (!id || id !== user.stripe_subscription_id) return;
+    if (invoice.livemode && !visit && !await checkoutUnattributed(id)) {
+      throw new WebhookRetryableError('Waiting for checkout attribution');
+    }
+    // Failure delivery can lag a successful retry on the same invoice.
+    if (!await syncSubscriptionFromStripe(user.id, id)) {
+      throw new WebhookRetryableError('Unable to refresh failed subscription');
+    }
+    return;
+  }
+
+  // A failed plan switch leaves the plan already paid active: ask Stripe.
+  if (id && id === user.stripe_subscription_id && await syncSubscriptionFromStripe(user.id, id)) return;
 
   // Update subscription status to past_due
   await updateUserSubscription(user.id, {
@@ -449,9 +549,16 @@ async function handlePaymentFailed(invoice: Stripe.Invoice): Promise<void> {
  * return silently instead of throwing `WebhookRetryableError`.  There is nothing
  * to update in the DB and retrying forever would only waste Stripe retries.
  */
-async function handleSubscriptionDeleted(subscription: Stripe.Subscription): Promise<void> {
-  const customerId = subscription.customer as string;
+async function handleSubscriptionDeleted(subscription: Stripe.Subscription, created: number): Promise<void> {
+  const customerId = typeof subscription.customer === 'string' ? subscription.customer : subscription.customer.id;
   const user = await getUserByStripeCustomerId(customerId);
+  const visit = await visitForSubscription(subscription.id);
+  if (visit) {
+    await recordOfferEvent(visit.id, 'canceled', subscription.id, (subscription.ended_at || created) * 1000);
+  } else if (subscription.metadata?.offer === OFFER && !await cleanupKnown(subscription.id)) {
+    throw new WebhookRetryableError('Awaiting checkout before cancellation');
+  }
+  if (user && user.stripe_subscription_id !== subscription.id && await accountOffer(user.id)) return;
 
   if (!user) {
     // User was likely deleted before this event arrived — nothing to do.
@@ -461,9 +568,11 @@ async function handleSubscriptionDeleted(subscription: Stripe.Subscription): Pro
 
   console.log(`🗑️ Subscription cancelled for user ${user.email}`);
 
-  // Update subscription status to canceled
+  // Update subscription status to canceled. A new subscription may have been
+  // linked since the user was read: the write must not close that one.
   await updateUserSubscription(user.id, {
     subscriptionStatus: 'canceled',
+    expectedSubscriptionId: user.stripe_subscription_id === subscription.id ? subscription.id : undefined,
   });
 
   // TODO: Send cancellation confirmation email
