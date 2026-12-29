@@ -21,8 +21,10 @@ Decision: [docs/decisions/0005-i18n.md](../../docs/decisions/0005-i18n.md). Libr
   | `/politica-de-privacidade` | `/politica-de-privacidade` | `/en/privacy` |
   | `/precos` | `/precos` | `/en/pricing` |
   | `/v1` (first home page, archived for internal reference; noindex, not in the sitemap) | `/v1` | `/en/v1` |
+  | `/v3` (home page while the card offer is on; noindex, not in the sitemap) | `/v3` | `/en/v3` |
+  | `/home-v2` (home page otherwise; noindex, not in the sitemap) | `/home-v2` | `/en/home-v2` |
 
-  The home page and `/precos` live in the route group `app/[locale]/(site)/` (with their components). The old `/v2` preview URLs redirect there (next.config.mjs).
+  `/` shows one of two home pages (`app/[locale]/(site)/page.tsx`): `HomeV3` (`app/[locale]/v3/`), whose copy says that the trial takes a card, only while that is the official offer (`JARVI_OFFICIAL_OFFER=C`, confirmed by the API); else `HomeV2` (next to `/precos`, in the route group `app/[locale]/(site)/`). Do not show `HomeV3` at `/` with another offer without changing its copy. The old `/v2` preview URLs redirect to `/` (next.config.mjs).
 
   Do not rename the pt-BR URLs. A new page gets an entry in `pathnames`, in `PAGES` (app/sitemap.ts) and its own `generateMetadata`.
 - **Detection** (`proxy.ts`, Next 16 proxy): the URL decides the language of every page; next-intl runs with `localeDetection: false` and `localeCookie: false`. Only `/`, on an arrival from outside the site (not `Sec-Fetch-Site: same-origin`), follows the `jarvi_locale` cookie, then `Accept-Language`, and may redirect to `/en`. Every other pt-BR URL (`/manifesto`, `/termos-de-uso`, …) always opens in pt-BR, whatever the cookie or browser language. The proxy matcher must keep skipping `/ingest` (PostHog proxy), `/api`, `/_next`, `/_vercel`, `*opengraph-image*` and every path with a file extension (`robots.txt`, `sitemap.xml`, `/assets/*`, favicons).

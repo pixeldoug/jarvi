@@ -20,10 +20,12 @@
     }
   },
   "nav": {
+    "ariaLabel": "Main",
     "homeAriaLabel": "Jarvi – home",
     "manifesto": "Manifesto",
     "login": "Log in",
-    "signup": "Sign up"
+    "signup": "Sign up",
+    "pricing": "Pricing"
   },
   "landing": {
     "betaTag": "NOW IN BETA",
@@ -537,6 +539,259 @@
         "voiceLabel": "Tap to speak",
         "watchToday": "Today",
         "watchUpcoming": "Upcoming"
+      }
+    }
+  },
+  "v3": {
+    "nav": {
+      "login": "Log in"
+    },
+    "cta": "Try 7 days free",
+    "hero": {
+      "title": "Empty your head",
+      "fieldLabel": "What is on your mind?",
+      "send": "Get it out of my head",
+      "guarantee": "Jot down tasks in seconds,\norganize at your pace. Try 7 days free.",
+      "thrown": "Out of your head.",
+      "thrownCta": "Keep it in Jarvi",
+      "examples": {
+        "grandma": "Call grandma every Sunday at 10",
+        "bill": "Pay the power bill tomorrow",
+        "gift": "Buy a present for Bia",
+        "dentist": "Dentist on Tuesday at 9"
+      }
+    },
+    "problem": {
+      "title": "Your head is not a to-do list."
+    },
+    "product": {
+      "title": "Jarvi is.",
+      "text": "Quick to jot in, simple\u00a0to\u00a0organize. Every\u00a0task\u00a0done, a\u00a0sense\u00a0of\u00a0relief.",
+      "window": "Jarvi task screen. Tap a task to mark it as done.",
+      "user": "Marina",
+      "plan": "Pro plan",
+      "tasks": "Tasks",
+      "notes": "Notes",
+      "apps": "Apps",
+      "search": "Search",
+      "chats": "Chats",
+      "categories": "Categories",
+      "lightMode": "Light mode",
+      "filter": "Filter",
+      "list": "List",
+      "source": "From",
+      "today": "Today",
+      "tomorrow": "Tomorrow",
+      "restOfWeek": "Rest of the week",
+      "prompt": "What's on your mind?",
+      "cat": {
+        "home": "Home",
+        "personal": "Personal",
+        "health": "Health",
+        "work": "Work"
+      },
+      "items": {
+        "meeting": "Marketing team meeting",
+        "school": "Pay the school enrollment fee",
+        "coffee": "Buy coffee",
+        "cleaning": "Pay for the house cleaning",
+        "dentist": "Dentist",
+        "yeast": "Buy yeast",
+        "insurance": "Renew the car insurance",
+        "technician": "Let the AC technician in"
+      },
+      "when": {
+        "meeting": "3:00 PM",
+        "dentist": "Jan 13, 9:00 AM",
+        "yeast": "Jan 13",
+        "insurance": "Thursday",
+        "technician": "Friday, 2:00 PM"
+      }
+    },
+    "apps": {
+      "title": "Many apps.\nOne list.",
+      "text": "Connect the apps you already\u00a0use. Jarvi brings your tasks together without losing the\u00a0context.",
+      "art": "An octopus holds WhatsApp, Google Calendar, ChatGPT and Claude and, below, a single list.",
+      "items": {
+        "dentist": "Dentist",
+        "food": "Buy dog food",
+        "bill": "Pay the credit card bill",
+        "passport": "Renew the passport",
+        "contract": "Send the contract"
+      },
+      "dentistTime": "9:30 AM",
+      "more": "And many more apps on the way for you to connect."
+    },
+    "devices": {
+      "title": "It's 3 AM and you\nremembered the bill",
+      "text": "Phone or watch, whichever\u00a0is\u00a0closer.\nSay it, roll over and sleep.",
+      "note": "bill",
+      "task": "Pay the bill",
+      "taskTime": "Tomorrow, 9:00 AM",
+      "where": "Write it on one, see it on the other."
+    },
+    "voice": {
+      "title": "You talk,\nI write",
+      "text": "Talk freely, no script and no order.\nJarvi listens, sums it up and\u00a0suggests tasks.",
+      "generated": "Generated just now",
+      "regenerate": "Generate again",
+      "sync": "Sync with tasks",
+      "prompt": "Ask about this note…",
+      "record": "Record",
+      "transcriptTab": "Transcript",
+      "listening": "Listening…",
+      "generating": "Writing the summary…",
+      "stop": "Stop",
+      "spokenAt": "9:14 PM",
+      "said1": "Wow, this week flew by. I still haven't booked the dentist, I have to call today.",
+      "said2": "Oh, and my mom's present! I need to buy it by tomorrow.",
+      "said3": "And my daughter's bike, it's been broken for ages. I'll fix it on Saturday.",
+      "window": "A note in Jarvi with this week's loose ends, with a summary and next steps.",
+      "noteTitle": "This week's loose ends",
+      "noteDate": "Nov 26",
+      "summary": "The week flew by and I still haven't booked the dentist, bought my mom's present or fixed my daughter's bike.",
+      "step1": "Book the dentist",
+      "step1When": "Today",
+      "step2": "Buy my mom's present",
+      "step2When": "Tomorrow",
+      "step3": "Fix my daughter's bike",
+      "step3When": "Saturday"
+    },
+    "agents": {
+      "title": "Made for you.\nAnd for agents.",
+      "text": "Connect your favorite AI to\u00a0Jarvi. What comes up in your chats can become a task, without leaving the\u00a0chat.",
+      "note": "book car\ninspection",
+      "more": "and more",
+      "open": "Jarvi has an official MCP integration with the AI\u00a0agents you already\u00a0use.",
+      "tools": "Some of the tools",
+      "agentsLabel": "Assistants that work with Jarvi",
+      "chatWindow": "Chat with ChatGPT",
+      "ask": "Sum up our chat about the car title transfer and add what's left to do to my Jarvi.",
+      "answer": "The paperwork is already taken care of. Now there are two steps left to complete the title transfer.",
+      "tasksTitle": "2 tasks added to Jarvi",
+      "task1": "Schedule the car inspection",
+      "task2": "Complete the transfer at the DMV",
+      "done": "Done! You can now track them in Jarvi."
+    },
+    "cases": {
+      "title": "Which one\nare you?",
+      "previous": "See previous",
+      "next": "See next",
+      "listLabel": "Posters",
+      "pick": "Pick one. We'll have the task ready.",
+      "start": "Start with the task: {task}",
+      "elephant": {
+        "title": "The task you keep not seeing",
+        "task": "Book annual check\u2060-\u2060up",
+        "when": "Today"
+      },
+      "dog": {
+        "title": "The dog ate the list",
+        "task": "Buy dog food",
+        "when": "Saturday, 10:00 AM"
+      },
+      "snail": {
+        "title": "Replying soon.",
+        "task": "Reply to client",
+        "when": "Today, 2:00 PM"
+      },
+      "cake": {
+        "title": "It was yesterday.",
+        "task": "Call to wish my mom a\u00a0happy\u00a0birthday",
+        "when": "March 12, 9:00 AM"
+      },
+      "ostrich": {
+        "title": "If I don't look, it isn't due",
+        "task": "Pay credit card bill",
+        "when": "Today, 7:00 PM"
+      },
+      "fish": {
+        "title": "Goldfish memory?",
+        "task": "Pick up the cake",
+        "when": "Saturday, 10:00 AM"
+      },
+      "hamster": {
+        "title": "Ran all day. And?",
+        "task": "Finish the report",
+        "when": "Today, 10:00 AM"
+      },
+      "cow": {
+        "title": "Forgot the milk again?",
+        "task": "Buy milk",
+        "when": "Today, 6:30 PM"
+      },
+      "cat": {
+        "title": "Pushing it off the table",
+        "task": "Finish project",
+        "when": "Today, 6:00 PM"
+      },
+      "capybara": {
+        "title": "Bag closed. What's missing?",
+        "task": "Grab charger",
+        "when": "Tomorrow, 6:00 AM"
+      },
+      "brain": {
+        "title": "Your head, on vacation",
+        "task": "Pack the bags",
+        "when": "Friday, 8:00 PM"
+      },
+      "skeleton": {
+        "title": "Just 5 more minutes",
+        "task": "Send the proposal",
+        "when": "Today, 10:00 AM"
+      }
+    },
+    "pricing": {
+      "title": "Keeping it all\nin your head\nis expensive",
+      "billingLabel": "Billing",
+      "monthly": "Monthly",
+      "annual": "Yearly, {discount} off",
+      "perMonth": "/month",
+      "billedAnnual": "Billed yearly at {total}, or {monthly} on the monthly plan.",
+      "billedMonthly": "On the yearly plan, it is {annual} a month.",
+      "card": "Add your card and try it for 7\u00a0days without\u00a0paying\u00a0anything.",
+      "stripe": "Secure payment, processed by",
+      "f1": "Create unlimited tasks and notes",
+      "f2": "Record and let AI transcribe and summarize",
+      "f3": "Organize your day by chatting with Jarvi",
+      "f4": "Connect the apps and AI agents you already use",
+      "f5": "Use it in your browser, on iPhone or Apple\u00a0Watch",
+      "receipt": {
+        "name": "FULL HEAD INC",
+        "l1": "Subscription not canceled",
+        "v1": "$9.99",
+        "l2": "Forgotten bill",
+        "v2": "late fee + interest",
+        "l3": "Client never called back",
+        "v3": "lost sale",
+        "l4": "Refund never requested",
+        "v4": "money lost",
+        "l5": "Missed appointment",
+        "v5": "30 more days",
+        "total": "TOTAL",
+        "totalValue": "too much",
+        "jarvi": "With Jarvi",
+        "jarviValue": "{price}/month",
+        "jarviPlan": "on the yearly plan"
+      }
+    },
+    "faq": {
+      "title": "Questions you were going to forget to ask",
+      "card": {
+        "q": "Do I need a card to try it?",
+        "a": "Yes, a credit card. You get 7 days with no charge. If you don't cancel by then, the subscription starts on the plan you picked."
+      },
+      "cancel": {
+        "q": "What if I don't like it?",
+        "a": "Cancel in Manage Plan during the trial and nothing is charged. Access ends right away."
+      },
+      "noAi": {
+        "q": "Can I use it without AI?",
+        "a": "Yes. You create, edit and organize everything by hand. AI is there for when you want a hand."
+      },
+      "devices": {
+        "q": "Which devices does it work on?",
+        "a": "iPhone, Apple Watch and the browser, with the same list. On Android, use WhatsApp and the browser."
       }
     }
   }

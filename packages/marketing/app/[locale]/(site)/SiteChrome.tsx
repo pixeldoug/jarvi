@@ -9,7 +9,7 @@ import styles from './HomeV2.module.css';
 import { LOCALE_NAMES, LOCALE_QUERY_PARAM, SUPPORTED_LOCALES, type Locale } from '../../../i18n/locale';
 import { Link, getPathname, usePathname } from '../../../i18n/navigation';
 import { Button } from '../../components/Button/Button';
-import { APP_LOGIN_PATH, APP_SIGNUP_PATH, APP_URL, withAttribution } from '../../lib/appLinks';
+import { APP_LOGIN_PATH, APP_SIGNUP_PATH, APP_URL, withAttribution, withSignupTasks } from '../../lib/appLinks';
 import { OFFER_COOKIE } from '../../lib/chatgptOffer';
 import { persistAttribution } from '../../lib/attribution';
 import { trackLead } from '../../lib/metaPixelBootstrap';
@@ -32,7 +32,12 @@ export type CtaLocation =
   | 'cta_section'
   | 'login';
 
-export type GoAttributed = (event: ReactMouseEvent<HTMLAnchorElement>, location: CtaLocation) => void;
+export type GoAttributed = (
+  event: ReactMouseEvent<HTMLAnchorElement>,
+  location: CtaLocation,
+  /** Written on the page, to start the account with. */
+  tasks?: string[],
+) => void;
 
 /** Login and sign-up links that carry the visit's UTMs, plus click tracking. */
 export function useAttributedLinks(
@@ -51,7 +56,7 @@ export function useAttributedLinks(
     setSignupHref(withAttribution(`${APP_URL}${APP_SIGNUP_PATH}`, locale));
   }, [locale]);
 
-  const goAttributed: GoAttributed = (event, location) => {
+  const goAttributed: GoAttributed = (event, location, tasks = []) => {
     if (location !== 'login') {
       const cookie = document.cookie.split('; ').find((part) => part.startsWith(OFFER_COOKIE + '='));
       const arm = cookie?.match(/^[^=]+=[0-9a-f-]{36}\.([ABC])\./)?.[1];
@@ -60,13 +65,19 @@ export function useAttributedLinks(
       }, { send_instantly: true });
       trackLead(location);
     }
-    const url = withAttribution(event.currentTarget.href, locale);
-    event.currentTarget.href = url;
+    const link = event.currentTarget;
+    const url = withAttribution(link.href, locale);
+    const target = withSignupTasks(url, tasks);
+    link.href = url;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+      if (target === url || event.altKey) return;
+      // Not through the link: session replays record its address.
+      event.preventDefault();
+      window.open(target, '_blank', 'noopener');
       return;
     }
     event.preventDefault();
-    window.location.assign(url);
+    window.location.assign(target);
   };
 
   return { posthog, loginHref, signupHref, goAttributed };

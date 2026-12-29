@@ -77,3 +77,15 @@ export function withAttribution(appPath: string, locale?: Locale): string {
   }
   return url.toString();
 }
+
+/**
+ * Hands over what the person wrote on the page before signing up. In the
+ * fragment, so it reaches no server and no log; the app takes it out of the
+ * address before its analytics load (packages/web/src/lib/signupTasks.ts).
+ */
+export function withSignupTasks(appUrl: string, tasks: string[]): string {
+  if (!tasks.length) return appUrl;
+  const url = new URL(appUrl);
+  url.hash = new URLSearchParams(tasks.map((task) => ['task', task])).toString();
+  return url.toString();
+}

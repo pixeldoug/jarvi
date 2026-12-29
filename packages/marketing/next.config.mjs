@@ -25,6 +25,14 @@ const nextConfig = {
       { source: '/en/v2/pricing', destination: '/en/pricing', permanent: true },
     ];
   },
+  async headers() {
+    // The two home pages at their own addresses: out of search even for crawlers
+    // that skip the HTML. By URL, so whichever one `/` shows stays in search.
+    return ['/v3', '/en/v3', '/home-v2', '/en/home-v2'].map((source) => ({
+      source,
+      headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
+    }));
+  },
   async rewrites() {
     // Same-origin reverse proxy for PostHog ingestion, to dodge ad/privacy
     // blockers that block us.i.posthog.com. Mirrors the web app's vercel.json.

@@ -32,6 +32,7 @@ import {
   type OnboardingChatSeed,
   type OnboardingCreatedTask,
 } from '../../lib/onboardingChatSeed';
+import { clearSignupTasks, readSignupTasks } from '../../lib/signupTasks';
 import { useQueryClient } from '@tanstack/react-query';
 import { OnboardingPreparing } from './OnboardingPreparing';
 import {
@@ -372,7 +373,11 @@ export function CriarConta() {
     setIdeasOpen(true);
     setOpenTaskTopic(FIRST_TASK_TOPICS[0].id);
   }, []);
-  const [draftTasks, setDraftTasks] = useState<OnboardingDraftTask[]>(() => [createDraftTask()]);
+  // Starts with what was written on the site. The last row is always the empty one.
+  const [draftTasks, setDraftTasks] = useState<OnboardingDraftTask[]>(() => [
+    ...collectDraftTasks(readSignupTasks().map((title) => createDraftTask(title))),
+    createDraftTask(),
+  ]);
   const [skippedSteps, setSkippedSteps] = useState<InterviewTurn[]>([]);
   const [preparingTasks, setPreparingTasks] = useState(true);
 
@@ -713,6 +718,7 @@ export function CriarConta() {
         setPreparingStatus('error');
         return;
       }
+      clearSignupTasks();
       const savedName = data.alreadyCompleted ? undefined : formData.name.trim() || undefined;
       enterUserPatchRef.current = {
         onboardingCompletedAt: data.onboardingCompletedAt || new Date().toISOString(),

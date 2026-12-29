@@ -20,7 +20,12 @@ const api = createServer((req, res) => {
     ...(english ? { currency: 'USD', monthly: 600, annual: 4800 } : { currency: 'BRL', monthly: 3490, annual: 29880 }) }));
 });
 const standardApi = createServer((_req, res) => res.writeHead(204).end());
-for (const server of [api, standardApi]) {
+// Other amounts, and reais on every page: Stripe without the prices in dollars.
+const repricedApi = createServer((_req, res) => {
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ id: 'official:C', variant: 'C', currency: 'BRL', monthly: 3990, annual: 35880 }));
+});
+for (const server of [api, standardApi, repricedApi]) {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
 }
@@ -44,10 +49,11 @@ async function startSite(port, origin) {
 const app = 'http://localhost:39198';
 let browser;
 try {
-  const [site, offline, standard] = await Promise.all([
+  const [site, offline, standard, repriced] = await Promise.all([
     startSite(39191, 'http://127.0.0.1:' + api.address().port),
     startSite(39192, 'http://127.0.0.1:9'), // Nothing listens here.
     startSite(39193, 'http://127.0.0.1:' + standardApi.address().port),
+    startSite(39194, 'http://127.0.0.1:' + repricedApi.address().port),
   ]);
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   const page = await browser.newPage({ locale: 'pt-BR', reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
@@ -76,7 +82,7 @@ try {
     const req = route.request();
     const url = new URL(req.url());
     const path = url.pathname;
-    if ([site, offline, standard].includes(url.origin) && !path.startsWith('/ingest')) return route.continue();
+    if ([site, offline, standard, repriced].includes(url.origin) && !path.startsWith('/ingest')) return route.continue();
     if (path.startsWith('/api/')) {
       if (path === '/api/subscriptions/official-offer') {
         return official ? route.fulfill({ json: official }) : route.fulfill({ status: 204 });
@@ -127,11 +133,23 @@ try {
     assert.doesNotMatch(text, /Começar grátis|Para sempre|Plano Grátis|de graça|sem pagar|Baixar na App Store/i);
   };
 
+  const checkV3 = async () => {
+    await page.getByText(/Cadastre seu cartão e teste por 7\s?dias sem\s?pagar\s?nada/).waitFor();
+    assert.equal(await page.locator('#planos').count(), 0);
+    assert.doesNotMatch(await page.locator('main').innerText(), /Começar grátis|Para sempre|Plano Grátis|sem cartão/i);
+    assert.equal(await page.locator('meta[name="robots"]').count(), 0, 'the home page stays in search');
+  };
+
   // Every origin sees the same offer: direct, an old experiment visit, any campaign.
   for (const [width, from] of [[390, '/'], [1280, '/?utm_source=chatgpt&utm_medium=cpc&utm_campaign=synthetic']]) {
     await page.setViewportSize({ width, height: 900 });
     if (width === 1280) await page.context().addCookies([{ name: COOKIE, value: visit + '.A.synthetic', url: site }]);
+    // The home page is v3, whose copy says that the trial takes a card.
     await page.goto(site + from);
+    await checkV3();
+    await shot('home-v3-' + width);
+    // The previous one keeps its own address and shows the same offer.
+    await page.goto(site + from.replace('/', '/home-v2'));
     const card = await checkCard(page.locator('#planos'), { home: true });
     await noFreePlan();
     await page.getByRole('link', { name: /Veja tudo o que vem no Pro/ }).waitFor();
@@ -164,15 +182,82 @@ try {
 
   // API down: same offer from the price table. API says Grátis/Pro: the standard site.
   await page.goto(offline + '/');
+  await checkV3();
+  await page.goto(offline + '/home-v2');
   await checkCard(page.locator('#planos'), { home: true });
   await page.goto(standard + '/');
   await page.getByText('Começar grátis').first().waitFor();
+  assert.equal(await page.getByText(/Cadastre seu cartão/).count(), 0, 'v3 is not the home page without the card offer');
   assert.equal(await page.locator('#planos article').count(), 2);
   await page.getByText(/Cobrado R\$\s298,80 por ano/).first().waitFor();
   await page.goto(standard + '/precos');
   await page.getByText('Para sempre').first().waitFor();
   await page.getByText('Como funciona o plano Grátis?').waitFor();
   assert.equal(await page.getByRole('radio', { name: 'Anual' }).getAttribute('aria-checked'), 'true');
+
+  // The new home page shows what Stripe charges today, in its currency.
+  const plan = page.locator('#v3-pricing');
+  const reads = async expected => {
+    const copy = (await plan.innerText()).replace(/\s+/g, ' ');
+    for (const text of expected) assert.ok(copy.includes(text), text + ' not in: ' + copy);
+  };
+  await page.goto(repriced + '/en');
+  await reads(['Yearly, 25% off', 'R$29.90 /month', 'Billed yearly at R$358.80, or R$39.90 on the monthly plan.', 'R$29.90/month']);
+  await plan.getByRole('button', { name: 'Monthly' }).click();
+  await reads(['R$39.90 /month', 'On the yearly plan, it is R$29.90 a month.']);
+  await page.goto(repriced + '/');
+  await reads(['Anual, 25% a menos', 'R$ 29,90 /mês', 'Cobrança anual de R$ 358,80 ou R$ 39,90 no plano mensal.']);
+  await page.goto(site + '/en');
+  await reads(['Yearly, 33% off', '$4 /month', 'Billed yearly at $48, or $6 on the monthly plan.']);
+  // With no answer, and at its own address, the published table.
+  for (const address of [offline + '/', standard + '/v3']) {
+    await page.goto(address);
+    await reads(['Anual, 29% a menos', 'R$ 24,90 /mês', 'Cobrança anual de R$ 298,80 ou R$ 34,90 no plano mensal.']);
+  }
+
+  // What was written in the opening goes with the sign-up link, in the fragment only:
+  // not in the address that servers and analytics read, and not with the sign-in link.
+  // A poster adds its own task.
+  const poster = 'Começar com a tarefa: Comprar ração';
+  for (const [cta, tasks] of [['Guardar na Jarvi', ['Pagar a luz & água', 'Dentista']], ['Entrar', []],
+    [poster, ['Pagar a luz & água', 'Dentista', 'Comprar ração']]]) {
+    await page.goto(site + '/?utm_source=synthetic');
+    for (const text of ['Pagar a luz & água', 'Dentista']) {
+      await page.locator('#v3-field').fill(text);
+      await page.locator('#v3-field').press('Enter');
+    }
+    const link = page.getByRole('link', { name: cta, exact: true }).first();
+    assert.ok(!(await link.getAttribute('href')).includes('#'));
+    // The app of the build is another address: a blank page stands in for it.
+    const href = new URL(await link.getAttribute('href'));
+    const blank = route => route.fulfill({ contentType: 'text/html', body: '' });
+    await page.route(href.origin + '/**', blank);
+    // The middle button opens the same address in a new tab.
+    await page.context().route(href.origin + '/**', blank);
+    const [tab] = await Promise.all([page.context().waitForEvent('page'), link.click({ button: 'middle' })]);
+    await tab.waitForURL(target => target.origin === href.origin);
+    assert.ok(!(await link.getAttribute('href')).includes('#'));
+    await link.click();
+    await page.waitForURL(target => target.origin === href.origin);
+    assert.equal(tab.url(), page.url());
+    await tab.close();
+    await page.context().unroute(href.origin + '/**', blank);
+    const url = new URL(page.url());
+    assert.equal(url.pathname, href.pathname);
+    await page.unroute(href.origin + '/**', blank);
+    assert.equal(url.searchParams.get('utm_source'), 'synthetic');
+    assert.doesNotMatch(url.search, /luz|Dentista/);
+    assert.deepEqual(new URLSearchParams(url.hash.slice(1)).getAll('task'), tasks);
+  }
+
+  // Both home pages answer at their own addresses, out of search.
+  for (const path of ['/v3', '/en/v3', '/home-v2', '/en/home-v2']) {
+    const response = await page.goto(standard + path);
+    assert.equal(response.status(), 200);
+    assert.equal(response.headers()['x-robots-tag'], 'noindex, nofollow');
+    assert.match(await page.locator('meta[name="robots"]').getAttribute('content'), /noindex/);
+    assert.equal(await page.locator('link[rel="canonical"]').count(), 0);
+  }
 
   // Sign-up opened directly, with no link or cookie from the site.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -315,4 +400,5 @@ try {
   for (const child of children) child.kill();
   api.close();
   standardApi.close();
+  repricedApi.close();
 }
