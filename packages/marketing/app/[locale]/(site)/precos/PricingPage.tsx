@@ -5,6 +5,7 @@ import { Sparkle } from '@phosphor-icons/react';
 import { useLocale, useTranslations } from 'next-intl';
 import styles from './PricingPage.module.css';
 import { ProOfferCard, ProOfferLead } from '../ProOfferCard';
+import { withPlan } from '../../../lib/appLinks';
 import type { PlanOffer } from '../../../lib/chatgptOffer';
 import { Button } from '../../../components/Button/Button';
 import { CtaFooter, SiteNav, pageClassName, useAttributedLinks } from '../SiteChrome';
@@ -103,11 +104,13 @@ function RowLabel({ label, tooltip }: { label: string; tooltip: string }) {
 
 type PricingPageProps = {
   offer?: PlanOffer;
+  /** The plan that was on screen on the page that linked here (`?plan=`). */
+  initialBilling?: Billing;
   initialLoginHref?: string;
   initialSignupHref?: string;
 };
 
-export default function PricingPage({ offer, initialLoginHref, initialSignupHref }: PricingPageProps) {
+export default function PricingPage({ offer, initialBilling, initialLoginHref, initialSignupHref }: PricingPageProps) {
   const { loginHref, signupHref, goAttributed } = useAttributedLinks(
     'pricing_v2',
     initialLoginHref,
@@ -116,7 +119,7 @@ export default function PricingPage({ offer, initialLoginHref, initialSignupHref
   const offerPrices = offer?.variant === 'A' ? undefined : offer;
   const t = useTranslations('v2');
   const locale = useLocale();
-  const [billing, setBilling] = useState<Billing>(defaultBilling(offerPrices));
+  const [billing, setBilling] = useState<Billing>(initialBilling ?? defaultBilling(offerPrices));
   // Reais on the pt-BR page, dollars on the en-US one (same on the server);
   // the switch under the cards shows the other currency.
   const [currency, setCurrency] = useState<Currency>(() => currencyForLocale(locale));
@@ -136,7 +139,8 @@ export default function PricingPage({ offer, initialLoginHref, initialSignupHref
         loginHref={loginHref}
         signupHref={signupHref}
         goAttributed={goAttributed}
-        showPricing={false}
+        current="pricing"
+        likeHome={offerPrices?.official && offerPrices.variant === 'C'}
       />
 
       <header className={styles.hero} data-offer={offer?.variant}>
@@ -343,7 +347,11 @@ export default function PricingPage({ offer, initialLoginHref, initialSignupHref
         </section>
       </div>}
 
-      <CtaFooter variant={offerPrices?.variant} signupHref={signupHref} goAttributed={goAttributed} />
+      <CtaFooter
+        variant={offerPrices?.variant}
+        signupHref={offerPrices ? withPlan(signupHref, billing) : signupHref}
+        goAttributed={goAttributed}
+      />
     </main>
   );
 }

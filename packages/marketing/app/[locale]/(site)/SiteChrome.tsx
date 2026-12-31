@@ -9,6 +9,7 @@ import styles from './HomeV2.module.css';
 import { LOCALE_NAMES, LOCALE_QUERY_PARAM, SUPPORTED_LOCALES, type Locale } from '../../../i18n/locale';
 import { Link, getPathname, usePathname } from '../../../i18n/navigation';
 import { Button } from '../../components/Button/Button';
+import { NavMenu, navMenuLanguage, navMenuLink } from '../../components/SiteNav/NavMenu';
 import { APP_LOGIN_PATH, APP_SIGNUP_PATH, APP_URL, withAttribution, withSignupTasks } from '../../lib/appLinks';
 import { OFFER_COOKIE } from '../../lib/chatgptOffer';
 import { persistAttribution } from '../../lib/attribution';
@@ -129,95 +130,70 @@ export function SiteNav({
   loginHref,
   signupHref,
   goAttributed,
-  showPricing = true,
-}: LinksProps & { loginHref: string; showPricing?: boolean }) {
+  current,
+  likeHome = false,
+}: LinksProps & {
+  loginHref: string;
+  current?: 'pricing';
+  /** The same menu as the home page of the official offer (v3). */
+  likeHome?: boolean;
+}) {
   const t = useTranslations('v2.nav');
-  // Phones: Manifesto, Preço and PT | EN move into a menu under the bar.
-  const [menuOpen, setMenuOpen] = useState(false);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMenuOpen(false);
-    };
-    const onResize = () => {
-      if (window.innerWidth > 720) setMenuOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('resize', onResize);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('resize', onResize);
-    };
-  }, [menuOpen]);
+  const tNav = useTranslations('nav');
+  const tHome = useTranslations('v3');
+  const login = likeHome ? tHome('nav.login') : t('login');
+  // On the pricing page, Preço stays only where it keeps the menu like the home's.
+  const pages = [
+    ...(likeHome ? [] : [{ href: '/manifesto' as const, label: t('manifesto') }]),
+    ...(current === 'pricing' && !likeHome ? [] : [{ href: '/precos' as const, label: t('pricing') }]),
+  ];
+  const pageLinks = (className: string) =>
+    pages.map(({ href, label }) => (
+      <Link
+        key={href}
+        href={href}
+        className={className}
+        aria-current={current === 'pricing' && href === '/precos' ? 'page' : undefined}
+      >
+        {label}
+      </Link>
+    ));
 
   return (
-    <nav className={styles.nav} aria-label={t('ariaLabel')}>
-      <Link href="/" className={styles.brand}>
+    <nav className={`${styles.nav} ${likeHome ? styles.navLongCta : ''}`} aria-label={t('ariaLabel')}>
+      <Link href="/" className={styles.brand} aria-label={tNav('homeAriaLabel')}>
         <img src="/assets/v2/jarvi-mark.svg" alt="" width={22} height={25} />
         <span>Jarvi</span>
       </Link>
       <div className={styles.navActions}>
-        <Link href="/manifesto" className={`${styles.navLink} ${styles.hideOnMobile}`}>
-          {t('manifesto')}
-        </Link>
-        {showPricing ? (
-          <Link href="/precos" className={`${styles.navLink} ${styles.hideOnMobile}`}>
-            {t('pricing')}
-          </Link>
-        ) : null}
+        {pageLinks(`${styles.navLink} ${styles.hideOnMobile}`)}
         <a href={loginHref} className={`${styles.navLink} ${styles.navLogin}`} onClick={(e) => goAttributed(e, 'login')}>
-          {t('login')}
+          {login}
         </a>
         <Button
           className={styles.poppinsButton}
           href={signupHref}
           onClick={(e) => goAttributed(e, 'navbar')}
         >
-          {t('signup')}
+          {likeHome ? tHome('cta') : t('signup')}
         </Button>
         <LocaleToggle className={`${styles.hideOnMobile} ${styles.localeToggleEnd}`} />
-        <button
-          type="button"
-          className={styles.menuButton}
-          aria-expanded={menuOpen}
-          aria-controls="v2-nav-menu"
-          aria-label={menuOpen ? t('closeMenu') : t('openMenu')}
-          onClick={() => setMenuOpen((open) => !open)}
-        >
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-            {menuOpen ? (
-              <path d="M5 5l10 10M15 5L5 15" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-            ) : (
-              <path d="M3.5 6h13M3.5 10h13M3.5 14h13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-            )}
-          </svg>
-        </button>
-      </div>
-      {menuOpen ? (
-        <div id="v2-nav-menu" className={styles.navMenu}>
-          <Link href="/manifesto" className={styles.navMenuLink} onClick={() => setMenuOpen(false)}>
-            {t('manifesto')}
-          </Link>
-          {showPricing ? (
-            <Link href="/precos" className={styles.navMenuLink} onClick={() => setMenuOpen(false)}>
-              {t('pricing')}
-            </Link>
-          ) : null}
+        <NavMenu className={styles.navMenuSlot}>
+          {pageLinks(navMenuLink)}
           {/* Very narrow screens: Login leaves the bar and lives here. */}
           <a
             href={loginHref}
-            className={`${styles.navMenuLink} ${styles.navMenuLogin}`}
+            className={`${navMenuLink} ${styles.navMenuLogin}`}
             onClick={(e) => goAttributed(e, 'login')}
           >
-            {t('login')}
+            {login}
           </a>
-          <div className={styles.navMenuLanguage}>
+          <div className={navMenuLanguage}>
             <span>{t('language')}</span>
             <LocaleToggle className={styles.localeToggleMenu} />
           </div>
-        </div>
-      ) : null}
+        </NavMenu>
+      </div>
     </nav>
   );
 }

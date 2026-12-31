@@ -26,11 +26,13 @@ import {
 
 import styles from './HomeV3.module.css';
 import type { Locale } from '../../../i18n/locale';
+import { getPathname } from '../../../i18n/navigation';
 import { SiteFooter } from '../../components/SiteFooter/SiteFooter';
 import { SiteNav } from '../../components/SiteNav/SiteNav';
+import { withPlan } from '../../lib/appLinks';
 import { linkClicks } from '../../lib/linkClicks';
 import type { OfferPrices } from '../../lib/chatgptOffer';
-import { useAttributedLinks, type CtaLocation } from '../(site)/SiteChrome';
+import { LocaleToggle, useAttributedLinks, type CtaLocation } from '../(site)/SiteChrome';
 import { PRICES, currencyForLocale, formatMoney, type Billing } from '../(site)/precos/pricingData';
 import { AgentChat } from './AgentChat';
 import { PhoneArt } from './PhoneArt';
@@ -151,13 +153,10 @@ function useTypedExample(phrases: string[], idle: boolean) {
 
 type Links = ReturnType<typeof useAttributedLinks>;
 
-/** What left the head in the opening: written by the person, or one of the examples. */
-type ThrownNote = { text: string; example: boolean };
-
-function Cta({ links, location, className = '' }: { links: Links; location: CtaLocation; className?: string }) {
+function Cta({ links, location, plan, className = '' }: { links: Links; location: CtaLocation; plan?: Billing; className?: string }) {
   const t = useTranslations('v3');
   return (
-    <a href={links.signupHref} className={`${styles.button} ${className}`} {...linkClicks((e) => links.goAttributed(e, location))}>
+    <a href={plan ? withPlan(links.signupHref, plan) : links.signupHref} className={`${styles.button} ${className}`} {...linkClicks((e) => links.goAttributed(e, location))}>
       {t('cta')}
     </a>
   );
@@ -185,10 +184,14 @@ function Nav({ links }: { links: Links }) {
           brandRow: styles.brand,
           navActions: styles.navActions,
           link: styles.navLink,
-          pricing: styles.navPricing,
           signup: `${styles.button} ${styles.navButton}`,
+          wide: styles.navWide,
+          menu: styles.navMenu,
+          login: styles.navLogin,
+          menuLogin: styles.navMenuLogin,
         }}
         labels={{ login: t('nav.login'), signup: t('cta') }}
+        language={<LocaleToggle className={styles.navLocale} />}
         loginHref={links.loginHref}
         signupHref={links.signupHref}
         pricingHref="#v3-pricing"
@@ -201,22 +204,26 @@ function Nav({ links }: { links: Links }) {
 }
 
 /** Sections 01 and 02: one sky, joined by a band of clouds. */
-function Scene({ links, onThrow }: { links: Links; onThrow: (note: ThrownNote) => void }) {
+function Scene({ links, onThrow }: { links: Links; onThrow: (note: string) => void }) {
   const t = useTranslations('v3');
   const [value, setValue] = useState('');
   const [focused, setFocused] = useState(false);
   const [thrown, setThrown] = useState<{ id: number; text: string }[]>([]);
   const phrases = EXAMPLES.map((key) => t(`hero.examples.${key}`));
   const typed = useTypedExample(phrases, !focused && value === '');
+  const field = useRef<HTMLInputElement>(null);
 
   // What was written leaves the head as a post-it.
   const throwNote = (event: FormEvent) => {
     event.preventDefault();
-    const written = value.trim();
-    // An empty field throws the whole example, even when it is half typed.
-    const text = written || phrases.find((phrase) => typed && phrase.startsWith(typed)) || phrases[0];
+    const text = value.trim();
+    // The examples are not the person's: an empty field asks for a task.
+    if (!text) {
+      field.current?.focus();
+      return;
+    }
     setThrown((notes) => [...notes.slice(-3), { id: Date.now(), text }]);
-    onThrow({ text, example: !written });
+    onThrow(text);
     setValue('');
   };
 
@@ -229,6 +236,7 @@ function Scene({ links, onThrow }: { links: Links; onThrow: (note: ThrownNote) =
             {t('hero.fieldLabel')}
           </label>
           <input
+            ref={field}
             id="v3-field"
             value={value}
             maxLength={70}
@@ -552,6 +560,7 @@ function Cases({ links }: { links: Links }) {
 /** Prices come from the API (Stripe), so they match the checkout; without an answer, from the published table. */
 function Pricing({ links, offer }: { links: Links; offer?: OfferPrices }) {
   const t = useTranslations('v3.pricing');
+  const tPlans = useTranslations('v2.plans');
   const locale = useLocale() as Locale;
   const [billing, setBilling] = useState<Billing>('annual');
   const currency = offer?.currency ?? currencyForLocale(locale);
@@ -588,7 +597,7 @@ function Pricing({ links, offer }: { links: Links; offer?: OfferPrices }) {
                 : t('billedMonthly', { annual: annualPerMonth })}
             </p>
           </div>
-          <Cta links={links} location="plan_pro" />
+          <Cta links={links} location="plan_pro" plan={billing} />
           <p className={styles.card}>{t('card')}</p>
           <p className={styles.stripe}>
             {t('stripe')}
@@ -600,6 +609,9 @@ function Pricing({ links, offer }: { links: Links; offer?: OfferPrices }) {
               <li key={key}>{t(key)}</li>
             ))}
           </ul>
+          <a className={styles.allOfPro} href={`${getPathname({ locale, href: '/precos' })}?plan=${billing}`}>
+            {tPlans('moreSingle')}
+          </a>
         </div>
         <div className={styles.receipt} aria-hidden="true">
           <div>
@@ -671,14 +683,12 @@ type HomeV3Props = {
 export default function HomeV3({ initialLoginHref, initialSignupHref, offer, voiceSide }: HomeV3Props) {
   const attributed = useAttributedLinks('home_v3', initialLoginHref, initialSignupHref);
   // What was written goes to the sign-up with any link of the page, so it is not
-  // lost. An example goes only with the link that offers to keep it, and a poster
-  // takes its own task.
-  const thrown = useRef<ThrownNote[]>([]);
+  // lost. A poster adds its own task.
+  const thrown = useRef<string[]>([]);
   const links: Links = {
     ...attributed,
     goAttributed: (event, location, tasks = []) => {
-      const notes = location === 'login' ? [] : thrown.current.filter((note) => location === 'hero' || !note.example);
-      attributed.goAttributed(event, location, [...notes.map((note) => note.text), ...tasks]);
+      attributed.goAttributed(event, location, location === 'login' ? [] : [...thrown.current, ...tasks]);
     },
   };
   return (

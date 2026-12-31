@@ -1,0 +1,70 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: #f7f8f9;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.button:hover,
+.button[aria-expanded='true'] {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.button:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.6);
+  outline-offset: 1px;
+}
+
+/* Opaque: the page's title must not show through the links. */
+.panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: var(--nav-menu-inset, 0px);
+  left: var(--nav-menu-inset, 0px);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border-radius: 20px;
+  background: #030712;
+  box-shadow: 0 12px 32px rgba(9, 9, 11, 0.24);
+}
+
+.link {
+  display: flex;
+  align-items: center;
+  height: 48px;
+  padding: 0 12px;
+  border-radius: 14px;
+  color: #f7f8f9;
+  font-family: var(--font-poppins), Poppins, sans-serif;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.link:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.language {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+  margin-top: 4px;
+  padding: 4px 4px 0 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  color: rgba(247, 248, 249, 0.7);
+  font-family: var(--font-poppins), Poppins, sans-serif;
+  font-size: 14px;
+  font-weight: 500;
+}

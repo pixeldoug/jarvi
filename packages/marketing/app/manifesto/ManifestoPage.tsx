@@ -12,6 +12,9 @@ import { SiteNav } from '../components/SiteNav/SiteNav';
 import { APP_LOGIN_PATH, APP_SIGNUP_PATH, APP_URL, withAttribution } from '../lib/appLinks';
 import { persistAttribution } from '../lib/attribution';
 import { trackLead } from '../lib/metaPixelBootstrap';
+import { LocaleToggle } from '../[locale]/(site)/SiteChrome';
+import type { Locale } from '../../i18n/locale';
+import { getPathname } from '../../i18n/navigation';
 
 const assets = {
   closingBg: '/assets/images/cta-bg.avif',
@@ -30,7 +33,9 @@ export default function ManifestoPage({
   initialSignupHref = `${APP_URL}${APP_SIGNUP_PATH}`,
 }: ManifestoPageProps) {
   const tCta = useTranslations('cta');
-  const locale = useLocale();
+  // The same words as the home page (v3).
+  const tHome = useTranslations('v3');
+  const locale = useLocale() as Locale;
   const posthog = usePostHog();
   const [loginHref, setLoginHref] = useState(initialLoginHref);
   const [signupHref, setSignupHref] = useState(initialSignupHref);
@@ -68,13 +73,19 @@ export default function ManifestoPage({
             navBar: styles.navBar,
             brandRow: styles.brandRow,
             navActions: styles.navActions,
+            wide: styles.navWide,
+            menu: styles.navMenu,
+            login: styles.navLogin,
+            menuLogin: styles.navMenuLogin,
           }}
+          labels={{ login: tHome('nav.login'), signup: tHome('cta') }}
+          pricingHref={getPathname({ locale, href: '/precos' })}
+          language={<LocaleToggle className={styles.navLocale} />}
           loginHref={loginHref}
           signupHref={signupHref}
           onLoginClick={(event) => goAttributed(event, 'login')}
           onSignupClick={(event) => goAttributed(event, 'manifesto_navbar')}
           brandLinksHome
-          current="manifesto"
         />
       </div>
 
@@ -93,14 +104,14 @@ export default function ManifestoPage({
 
         <div className={styles.closingContent}>
           <h2 className={styles.closingTitle}>{tCta('title')}</h2>
-          <p className={styles.closingDescription}>{tCta('description')}</p>
+          <p className={styles.closingDescription}>{tHome('hero.guarantee')}</p>
           <Button
             href={signupHref}
             variant="primary"
             size="lg"
             onClick={(event) => goAttributed(event, 'manifesto_cta')}
           >
-            {tCta('button')}
+            {tHome('cta')}
           </Button>
         </div>
 

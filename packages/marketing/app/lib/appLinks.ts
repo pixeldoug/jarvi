@@ -78,6 +78,13 @@ export function withAttribution(appPath: string, locale?: Locale): string {
   return url.toString();
 }
 
+/** Hands over the plan the person was looking at, so the sign-up shows its price and puts it first. */
+export function withPlan(appUrl: string, plan: 'annual' | 'monthly'): string {
+  const url = new URL(appUrl);
+  url.searchParams.set('plan', plan);
+  return url.toString();
+}
+
 /**
  * Hands over what the person wrote on the page before signing up. In the
  * fragment, so it reaches no server and no log; the app takes it out of the

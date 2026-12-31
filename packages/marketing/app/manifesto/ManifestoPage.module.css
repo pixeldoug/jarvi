@@ -43,8 +43,9 @@
 }
 
 .navBar {
+  position: relative;
   pointer-events: auto;
-  width: 548px;
+  width: 600px;
   border-radius: 20px;
   padding: 6px 6px 6px 16px;
   display: flex;
@@ -88,6 +89,21 @@
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
+}
+
+/* Preço and PT | EN: in the bar on computers, in a menu on phones. */
+.navWide,
+.navLogin {
+  display: contents;
+}
+
+.navMenu,
+.navMenuLogin {
+  display: none;
+}
+
+.navBar .navLocale {
+  margin: 0 0 0 4px;
 }
 
 /* ======================================================
@@ -260,6 +276,7 @@
 
 .closingDescription {
   composes: bodyLg from '../styles/typography.module.css';
+  white-space: pre-line;
   margin: 0;
   width: min(100%, 386px);
   color: #fff;
@@ -353,7 +370,7 @@
 @media (min-width: 681px) and (max-width: 1100px) {
   .navBar {
     width: 100%;
-    max-width: 548px;
+    max-width: 600px;
   }
 
   .footer {
@@ -378,14 +395,24 @@
     width: 100%;
   }
 
-  /* Three nav actions plus the brand must fit in a 375px-wide bar. */
+  .navWide {
+    display: none;
+  }
+
+  .navMenu {
+    display: contents;
+  }
+
   .navActions {
     gap: 0;
   }
 
-  .navActions a {
-    padding: 0 8px;
-    font-size: 14px;
+  .navLogin a {
+    padding: 0 10px;
+  }
+
+  .navBar .navLocale {
+    margin: 0;
   }
 
   .article {
@@ -439,5 +466,22 @@
     align-items: center;
     gap: 12px;
     text-align: center;
+  }
+}
+
+/* On phones the log in goes to the menu. */
+@media (max-width: 480px) {
+  .navLogin {
+    display: none;
+  }
+
+  .navMenuLogin {
+    display: contents;
+  }
+}
+
+@media (max-width: 374px) {
+  .brandRow span {
+    display: none;
   }
 }
