@@ -4,10 +4,11 @@ import { trackRegistrationCompleted } from '../lib/openaiPixel';
 import { shouldEmitProductAnalytics, shouldTrackProductUser } from '../lib/productAnalytics';
 import { getFbCookies } from '../lib/metaPixel';
 import { clearOnboardingChatSeed } from '../lib/onboardingChatSeed';
+import { clearSignupPlan } from '../lib/signupPlan';
 import { clearSignupTasks } from '../lib/signupTasks';
 import { fetchOfficialOffer, pauseOfferVisit, readOpenAiAdsContext, readOfferVisit, type OfferVisit } from '../lib/attribution';
 import { isLocale } from '@jarvi/shared';
-import { applyLocale, getCurrentLocale, i18n } from '../i18n';
+import { applyLocale, getCurrentLocale, i18n, useLocale } from '../i18n';
 
 interface User {
   hasOffer?: boolean;
@@ -36,9 +37,18 @@ interface RegisterMeta {
   eventSourceUrl?: string;
 }
 
-interface LoginError extends Error {
+interface GoogleMeta {
+  fbc?: string;
+  fbp?: string;
+  /** The terms for new accounts are not on screen (sign-in page). */
+  termsHeld?: boolean;
+}
+
+export interface LoginError extends Error {
   pendingVerification?: boolean;
   email?: string;
+  /** No account yet: the API only opens one after the terms were on screen. */
+  termsNeeded?: boolean;
 }
 
 interface AuthContextType {
@@ -51,7 +61,7 @@ interface AuthContextType {
   loginWithGoogle: (
     idToken: string,
     onboarding?: unknown,
-    meta?: { fbc?: string; fbp?: string },
+    meta?: GoogleMeta,
   ) => Promise<{ isNewUser: boolean }>;
   register: (email: string, name: string, password: string, meta?: RegisterMeta) => Promise<void>;
   acceptSession: (token: string, user: User) => void;
@@ -109,16 +119,19 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
 
   const loadOfficialOffer = async () => {
-    const offer = await fetchOfficialOffer(API_BASE_URL);
-    if (offer === undefined) return;
+    const locale = getCurrentLocale();
+    const offer = await fetchOfficialOffer(API_BASE_URL, locale);
+    // The language changed meanwhile: the answer to the new one has its prices.
+    if (offer === undefined || locale !== getCurrentLocale()) return;
     official.current = offer;
     setSignupVisit(currentVisit());
   };
 
-  // Only signed-out people can create an account.
+  // Only signed-out people can create an account. The prices follow the language.
+  const uiLocale = useLocale();
   useEffect(() => {
     if (!isLoading && !localStorage.getItem('jarvi_token')) void loadOfficialOffer();
-  }, [isLoading]);
+  }, [isLoading, uiLocale]);
 
   // Language: the one saved for the user wins (docs/decisions/0005-i18n.md).
   // Runs when the user (or their saved locale) changes, not on every UI change.
@@ -238,7 +251,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const loginWithGoogle = async (
     idToken: string,
     onboarding?: unknown,
-    meta?: { fbc?: string; fbp?: string },
+    meta?: GoogleMeta,
   ) => {
     try {
       setIsLoading(true);
@@ -246,7 +259,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       const openai = readOpenAiAdsContext();
       // Language for a new account (docs/decisions/0005-i18n.md). The API checks the
       // terms on screen only when it creates one: signing in must not depend on them.
-      const body: Record<string, unknown> = { idToken, locale: getCurrentLocale(), offerVisit: signupVisit?.id, ...openai };
+      const body: Record<string, unknown> = { idToken, locale: getCurrentLocale(), offerVisit: meta?.termsHeld ? undefined : signupVisit?.id, ...openai };
       if (onboarding) body.onboarding = onboarding;
       const fbc = meta?.fbc || fb.fbc;
       const fbp = meta?.fbp || fb.fbp;
@@ -262,8 +275,12 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
       if (!response.ok) {
         const errorData = await response.json();
-        if (errorData.code === 'OFFER_CHANGED') endVisit(body.offerVisit);
-        throw new Error(errorData.error || i18n.t('auth:google.errors.failed'));
+        const error = new Error(errorData.error || i18n.t('auth:google.errors.failed')) as LoginError;
+        if (errorData.code === 'OFFER_CHANGED') {
+          endVisit(body.offerVisit);
+          error.termsNeeded = true;
+        }
+        throw error;
       }
 
       const data = await response.json();
@@ -379,6 +396,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     localStorage.removeItem('jarvi_token');
     clearOnboardingChatSeed();
     clearSignupTasks();
+    clearSignupPlan();
     window.location.href = '/login';
   };
 

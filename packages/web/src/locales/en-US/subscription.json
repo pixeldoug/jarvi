@@ -2,6 +2,7 @@
   "recovery": {
     "changed": "The offer changed in another tab. Review the terms and try again.",
     "newAccounts": "For new accounts",
+    "noAccount": "There's no account for this login yet. To create one, review the terms and continue.",
     "gmail": "Disconnect Gmail",
     "calendar": "Disconnect Google Calendar",
     "gmailConfirm": "Jarvi will stop checking your Gmail. Disconnect?",
@@ -21,6 +22,11 @@
   "card": {
     "title": "Try Jarvi Pro for 7 days",
     "intro": "This Pro-only offer requires a credit card for the 7-day trial. Cancel before the trial ends to avoid the first charge.",
+    "afterTrial": {
+      "monthly": "After the trial, {{monthly}} per month on the monthly plan.",
+      "annual": "After the trial, {{annual}} per year on the annual plan.",
+      "both": "After the trial, {{monthly}} per month or {{annual}} per year."
+    },
     "terms": "Your trial starts when you confirm your credit card on Stripe. There is no charge for 7 days. After that, your subscription renews automatically each month or year, depending on your choice. Cancel under Manage Plan before the trial ends to avoid the first charge. Canceling during the trial ends access immediately.",
     "monthly": "{{amount}} per month",
     "annual": "{{amount}} per year",

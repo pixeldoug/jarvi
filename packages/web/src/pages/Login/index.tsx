@@ -1,13 +1,15 @@
 import { useState } from 'react';
-import { useAuth } from '../../contexts/AuthContext';
+import { useAuth, type LoginError } from '../../contexts/AuthContext';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Button, Input, PasswordInput, Divider, Logo } from '../../components/ui';
+import { Button, Input, PasswordInput, Divider } from '../../components/ui';
 import { GoogleLogin } from '../../components/features/auth';
+import { LegalLinks, SiteLogo } from '../../components/features/auth/AccountPageLinks';
 import { useForceTheme } from '../../hooks/useForceTheme';
 import { readOAuthNext } from '../../lib/oauthNext';
 import { LanguageSelect } from '../../components/features/account/LanguageSelect';
 import { NewAccountTerms } from './NewAccountTerms';
+import { useNewAccountTerms } from './useNewAccountTerms';
 import styles from './Login.module.css';
 
 export const Login: React.FC = () => {
@@ -19,7 +21,8 @@ export const Login: React.FC = () => {
   const [error, setError] = useState('');
 
   const { t } = useTranslation(['auth', 'common']);
-  const { login } = useAuth();
+  const { login, loginWithGoogle } = useAuth();
+  const terms = useNewAccountTerms();
   const navigate = useNavigate();
   const location = useLocation();
   const nextPath = readOAuthNext(location.search);
@@ -46,18 +49,33 @@ export const Login: React.FC = () => {
     }
   };
 
+  const handleGoogle = async (idToken: string) => {
+    setError('');
+    try {
+      await loginWithGoogle(idToken, undefined, { termsHeld: terms.held });
+    } catch (error) {
+      if (!(error as LoginError).termsNeeded) throw error;
+      terms.showTerms();
+      // Held terms say why they came up. Otherwise the API's message does.
+      if (terms.held) return;
+      throw error;
+    }
+    navigate(nextPath || '/');
+  };
+
   return (
     <div className={styles.container}>
       <div className={styles.loginWrapper}>
-        <Logo className={styles.logo} />
+        <SiteLogo className={styles.logo} />
+        <LanguageSelect variant="menu" dropdownTheme="light" className={styles.language} />
 
         <div className={styles.loginContent}>
           <h1 className={styles.title}>{t('emailLogin.title')}</h1>
 
           <div className={styles.formContainer}>
-            <NewAccountTerms />
+            <NewAccountTerms {...terms} />
             <GoogleLogin
-              onSuccess={() => navigate(nextPath || '/')}
+              onCredential={handleGoogle}
               onError={(error) => setError(error)}
             />
 
@@ -141,9 +159,7 @@ export const Login: React.FC = () => {
                   {t('login.withWhatsapp')}
                 </button>
               </div>
-              <div className={styles.footer}>
-                <LanguageSelect variant="menu" dropdownTheme="light" />
-              </div>
+              <LegalLinks />
             </div>
           </div>
         </div>

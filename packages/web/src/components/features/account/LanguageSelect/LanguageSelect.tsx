@@ -7,7 +7,8 @@
  * - `variant="field"` (default): the `Select` field, with the "Idioma" /
  *   "Language" label. Settings › Meu perfil.
  * - `variant="menu"`: a quiet ghost button with a globe that opens a
- *   `Dropdown` of `ListItem`s. Footers (Login).
+ *   `Dropdown` of `ListItem`s. Top right corner of the sign-in and sign-up
+ *   screens.
  *
  * Changing it calls `changeLocale` (UI right away, then saved for the
  * logged-in user). A failed save shows a toast; the UI keeps the language.
@@ -76,8 +77,8 @@ export function LanguageSelect({
           isOpen={isOpen}
           onClose={() => setIsOpen(false)}
           anchorRef={anchorRef}
-          align="center"
-          position="auto-top"
+          align="right"
+          position="auto"
           width={220}
           forceTheme={dropdownTheme}
         >

@@ -12,6 +12,9 @@ import { useAuth } from '../../contexts/AuthContext';
 import { Button, Divider, Input, Logo, PasswordInput } from '../../components/ui';
 import { GoogleLogin } from '../../components/features/auth';
 import { WhatsAppPhoneAuth } from '../../components/features/auth/WhatsAppPhoneAuth';
+import { LanguageSelect } from '../../components/features/account/LanguageSelect';
+import { LegalLinks, SiteLogo } from '../../components/features/auth/AccountPageLinks';
+import { OfferTerms } from '../../components/features/subscription/OfferTerms';
 import { useForceTheme } from '../../hooks/useForceTheme';
 import { trackPixel, getFbCookies, generateEventId } from '../../lib/metaPixel';
 import { attributionForLead } from '../../lib/attribution';
@@ -373,9 +376,10 @@ export function CriarConta() {
     setIdeasOpen(true);
     setOpenTaskTopic(FIRST_TASK_TOPICS[0].id);
   }, []);
+  const [savedTasks] = useState(readSignupTasks);
   // Starts with what was written on the site. The last row is always the empty one.
   const [draftTasks, setDraftTasks] = useState<OnboardingDraftTask[]>(() => [
-    ...collectDraftTasks(readSignupTasks().map((title) => createDraftTask(title))),
+    ...collectDraftTasks(savedTasks.map((title) => createDraftTask(title))),
     createDraftTask(),
   ]);
   const [skippedSteps, setSkippedSteps] = useState<InterviewTurn[]>([]);
@@ -833,6 +837,7 @@ export function CriarConta() {
             </button>
           </div>
         )}
+        <LegalLinks />
       </div>
     </WhatsAppPhoneAuth>
   );
@@ -909,6 +914,7 @@ export function CriarConta() {
             {t('account.withWhatsapp')}
           </button>
         </div>
+        <LegalLinks />
       </div>
     </div>
   );
@@ -1102,7 +1108,10 @@ export function CriarConta() {
   return (
     <div className={styles.container}>
       <div className={step === 'email' ? `${styles.panel} ${styles.panelAccount}` : styles.panel}>
-        <Logo className={styles.logo} />
+        {showFormChrome ? <Logo className={styles.logo} /> : <SiteLogo className={styles.logo} />}
+        {!showFormChrome && (
+          <LanguageSelect variant="menu" dropdownTheme="light" className={styles.language} />
+        )}
         {SHOW_FIRST_TASK_IDEAS && showFormChrome && interviewTurn === 'first_tasks' && ideasOpen && (
           <div
             className={styles.ideasSheetOverlay}
@@ -1213,7 +1222,19 @@ export function CriarConta() {
                 step === 'email' || singlePlan ? `${styles.stepContent} ${styles.stepContentScroll}` : styles.stepContent
               }
             >
-              {singlePlan && <p className={styles.stepSubtitle}>{t(visit?.variant === 'B' ? 'noCard.intro' : 'card.intro', { ns: 'subscription' })}</p>}
+              {((visit && singlePlan) || savedTasks.length > 0) && (
+                <div className={styles.accountNotes}>
+                  {visit && singlePlan && <p className={styles.stepSubtitle}><OfferTerms offer={visit} /></p>}
+                  {savedTasks.length > 0 && (
+                    // Session replays leave out what the person wrote.
+                    <p className={`${styles.stepSubtitle} ph-no-capture`}>
+                      {savedTasks.length === 1
+                        ? t('account.savedTask', { task: savedTasks[0] })
+                        : t('account.savedTasks', { count: savedTasks.length })}
+                    </p>
+                  )}
+                </div>
+              )}
               {step === 'email' ? renderEmailStep() : renderWhatsappStep()}
             </div>
             <StepperDots totalSteps={flowSteps.length} currentStep={currentStepIndex} />

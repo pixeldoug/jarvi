@@ -49,6 +49,10 @@ export interface WhatsAppAuthUser {
 interface WhatsAppPhoneAuthProps {
   source: 'login' | 'onboarding';
   onSuccess: (user: WhatsAppAuthUser, meta: { isNewUser: boolean }) => void;
+  /** The terms for new accounts are not on screen (sign-in page). */
+  termsHeld?: boolean;
+  /** This number has no account yet: put the terms on screen. */
+  onTermsNeeded?: () => void;
   children?: ReactNode;
 }
 
@@ -93,7 +97,7 @@ async function parseApiPayload(response: Response): Promise<Record<string, unkno
   }
 }
 
-export function WhatsAppPhoneAuth({ source, onSuccess, children }: WhatsAppPhoneAuthProps) {
+export function WhatsAppPhoneAuth({ source, onSuccess, termsHeld = false, onTermsNeeded, children }: WhatsAppPhoneAuthProps) {
   const { token, acceptSession, signupVisit, endVisit } = useAuth();
   const { t } = useTranslation(['auth', 'common']);
   const locale = useLocale();
@@ -108,8 +112,8 @@ export function WhatsAppPhoneAuth({ source, onSuccess, children }: WhatsAppPhone
   const [whatsappState, setWhatsappState] = useState<WhatsappState>('initial');
   const [verificationCode, setVerificationCode] = useState('');
   const [whatsappError, setWhatsappError] = useState('');
-  // The terms for new accounts changed while the code was on screen: the same
-  // code goes again once the person confirms.
+  // The terms for new accounts came up or changed while the code was on screen:
+  // the same code goes again once the person confirms.
   const [termsChanged, setTermsChanged] = useState(false);
   const [whatsappBusy, setWhatsappBusy] = useState(false);
   const [localWhatsappCode, setLocalWhatsappCode] = useState<string | null>(null);
@@ -212,7 +216,7 @@ export function WhatsAppPhoneAuth({ source, onSuccess, children }: WhatsAppPhone
       if (token) headers.Authorization = `Bearer ${token}`;
       const ads = readOpenAiAdsContext();
       // The terms on screen. The API compares them only when it creates an account.
-      const offerVisit = token ? undefined : signupVisit?.id;
+      const offerVisit = token || termsHeld ? undefined : signupVisit?.id;
       const res = await fetch(`${API_URL}/api/onboarding/whatsapp/verify`, {
         method: 'POST',
         headers,
@@ -221,7 +225,12 @@ export function WhatsAppPhoneAuth({ source, onSuccess, children }: WhatsAppPhone
       });
       const data = await parseApiPayload(res);
       if (data.isNewUser || data.code === 'OFFER_CHANGED') endVisit(offerVisit);
-      if (data.code === 'OFFER_CHANGED') setTermsChanged(true);
+      if (data.code === 'OFFER_CHANGED') {
+        setTermsChanged(true);
+        onTermsNeeded?.();
+        // Held terms say why they came up. Otherwise the API's message does.
+        if (termsHeld) return;
+      }
       if (!res.ok) throw new Error(String(data.error || t('whatsapp.errors.verifyFailed')));
       const nextToken = typeof data.token === 'string' ? data.token : '';
       const nextUser = data.user as WhatsAppAuthUser | undefined;
