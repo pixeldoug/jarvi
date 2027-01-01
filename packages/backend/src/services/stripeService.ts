@@ -227,6 +227,8 @@ export async function createCheckoutSession(params: {
   uiLocale: string | null | undefined;
   successUrl: string;
   cancelUrl: string;
+  /** Browser that opened the checkout: ad networks need it with the conversion, which the webhook reports. */
+  userAgent?: string;
 }): Promise<{ url: string; currency: BillingCurrency }> {
   if (!stripe) {
     throw new Error('Stripe is not configured');
@@ -305,7 +307,8 @@ export async function createCheckoutSession(params: {
         ? { customer_email: params.customerEmail }
         : {}),
     subscription_data: { metadata, ...(singlePlan?.variant === 'C' && !resubscribe ? { trial_period_days: 7 } : {}) },
-    metadata,
+    // Session only: Stripe copies nothing from here to the subscription.
+    metadata: singlePlan && params.userAgent ? { ...metadata, userAgent: params.userAgent.slice(0, 500) } : metadata,
   };
   let session: Stripe.Checkout.Session;
   try {
@@ -462,6 +465,19 @@ function matchesTrialTerms(variant: 'B' | 'C', session: Stripe.Checkout.Session,
 }
 
 /**
+ * The Stripe page opened on the monthly plan offers the annual one (the price's
+ * upsell). Then the subscription has the annual price, while the session still
+ * names the monthly one.
+ */
+function boughtOfferedPrice(session: Stripe.Checkout.Session, priceId: string) {
+  const opened = session.metadata?.price;
+  if (priceId === opened) return true;
+  return (['BRL', 'USD'] as const).some((currency) =>
+    session.currency === currency.toLowerCase() &&
+    opened === envPriceId('monthly', currency) && priceId === envPriceId('annual', currency));
+}
+
+/**
  * Confirm the server-created session and its subscription before granting paid access in B or a trial in C.
  * Never infer this from a redirect, email, click id or the subscription.created race.
  */
@@ -482,13 +498,14 @@ export async function confirmOfferCheckout(
       sub.metadata.offer !== OFFER || sub.metadata.userId !== userId || sub.metadata.variant !== offer.variant ||
       sub.items.data.length !== 1 ||
       // Once linked, the customer may have switched plans in the portal since this checkout.
-      (!linked && sub.items.data[0].price.id !== session.metadata.price)) {
+      (!linked && !boughtOfferedPrice(session, sub.items.data[0].price.id))) {
     throw new Error('Unconfirmed offer subscription');
   }
   // Never compensate an already accepted subscription on a replay (the
   // customer may have changed cards or canceled since the original event).
+  const confirmed = (startedMs: number | null) => ({ startedMs, subscription: sub, plan: detectPlanType(sub.items.data[0].price.id) });
   if (linked) {
-    return offer.variant === 'C' && sub.trial_start ? sub.trial_start * 1000 : null;
+    return confirmed(offer.variant === 'C' && sub.trial_start ? sub.trial_start * 1000 : null);
   }
   const reject = async () => {
     await persistCleanup({
@@ -517,7 +534,7 @@ export async function confirmOfferCheckout(
     stripeCustomerId: customerId, stripeSubscriptionId: sub.id, subscriptionStatus: sub.status,
     trialEndsAt: sub.trial_end ? new Date(sub.trial_end * 1000) : undefined,
   });
-  return sub.trial_start ? sub.trial_start * 1000 : null;
+  return confirmed(sub.trial_start ? sub.trial_start * 1000 : null);
 }
 
 /**

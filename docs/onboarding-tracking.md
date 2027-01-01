@@ -11,8 +11,13 @@ O navegador autenticado e o backend usam o ID estável da conta como `distinct_i
 | Avanço | `onboarding_step_completed` | A pessoa continuou, inclusive se deixou a pergunta opcional em branco. |
 | Pulo | `onboarding_step_skipped` | A pessoa escolheu Pular. `step` identifica a etapa. |
 | Conclusão | `onboarding_completed` | O servidor confirmou a conclusão, inclusive com zero tarefas. |
+| Teste com cartão | `trial_started` | O Stripe confirmou o cartão e os 7 dias começaram. Sai uma vez por conta, pelo webhook, com `plan`, `price`, `currency`, `trial_ends_at` e a campanha do cadastro. |
 | Ativação | Primeiro `task_created` | Primeira tarefa persistida, no onboarding ou depois dele. |
 | Assinatura paga | Primeiro `subscription_payment_succeeded` | Webhook de fatura de assinatura Stripe em modo real, valor pago positivo e conta vinculada. Renovações não aumentam o número de pessoas. |
+
+**Entrevista desligada desde 01/01/2027.** O app web abre logo depois da conta e do cartão, sem perguntas (`SHOW_INTERVIEW` em `packages/web/src/lib/signupInterview.ts`). Nesse caminho não há `onboarding_started` nem eventos de etapa, e `onboarding_completed` traz `interview_hidden: true` com `skipped_steps` vazio. As tarefas escritas no site são criadas sem confirmação. Para medir o funil atual, use `user_registered`, `trial_started` e `task_created`.
+
+**Avisos do teste com cartão.** Junto com `trial_started`, a API avisa o Slack ("Teste iniciado com cartão") e envia `StartTrial` à Meta e `trial_started` ao ChatGPT Ads, os dois só quando o checkout foi aberto num navegador. Uma falha num destino não impede os outros e fica no log como `[trial_started]`.
 
 Em `onboarding_completed`, `skipped_steps` contém as escolhas finais em ordem. Se alguém voltar e responder, o clique anterior continua no histórico, mas sai da lista. No resgate pelo WhatsApp, a lista vazia indica que o resgate não pulou perguntas da entrevista. `has_created_tasks` informa se a conclusão inseriu tarefas novas. `task_count` pode incluir uma tarefa já existente. O último passo só é registrado por uma conclusão bem-sucedida.
 

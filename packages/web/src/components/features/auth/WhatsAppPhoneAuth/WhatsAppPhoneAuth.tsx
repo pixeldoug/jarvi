@@ -8,6 +8,7 @@ import { Button, OtpInput } from '../../../ui';
 import { captureProductEvent } from '../../../../lib/productAnalytics';
 import { trackRegistrationCompleted } from '../../../../lib/openaiPixel';
 import { readOpenAiAdsContext } from '../../../../lib/attribution';
+import { getFbCookies } from '../../../../lib/metaPixel';
 import { getCurrentLocale, useLocale } from '../../../../i18n';
 import styles from './WhatsAppPhoneAuth.module.css';
 
@@ -221,7 +222,7 @@ export function WhatsAppPhoneAuth({ source, onSuccess, termsHeld = false, onTerm
         method: 'POST',
         headers,
         // The server records registration and the WhatsApp step once.
-        body: JSON.stringify({ phone: e164Phone, code, context: source, locale: getCurrentLocale(), offerVisit, ...ads }),
+        body: JSON.stringify({ phone: e164Phone, code, context: source, locale: getCurrentLocale(), offerVisit, ...getFbCookies(), ...ads }),
       });
       const data = await parseApiPayload(res);
       if (data.isNewUser || data.code === 'OFFER_CHANGED') endVisit(offerVisit);

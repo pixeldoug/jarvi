@@ -135,7 +135,9 @@ const bulletize = (values: string[], labels: Record<string, string>): string =>
     .map((label) => `• ${label}`)
     .join('\n');
 
-const buildOriginLabel = (lead: SlackNewAccountPayload): string => {
+const buildOriginLabel = (
+  lead: Pick<SlackNewAccountPayload, 'utmSource' | 'utmMedium' | 'utmCampaign' | 'referringDomain'>
+): string => {
   const utmSource = lead.utmSource?.trim();
   const utmMedium = lead.utmMedium?.trim();
   const utmCampaign = lead.utmCampaign?.trim();
@@ -163,7 +165,7 @@ interface SlackField {
 
 // Quando o contato for um WhatsApp, monta um link wa.me clicavel (digitos sem
 // "+"). Caso contrario (email ou vazio), devolve o texto puro.
-const buildContactLine = (lead: SlackNewAccountPayload): string => {
+const buildContactLine = (lead: Pick<SlackNewAccountPayload, 'contactValue'>): string => {
   const value = lead.contactValue.trim();
   if (!value) return '—';
   if (/^\+?\d{10,15}$/.test(value)) {
@@ -310,5 +312,48 @@ export const postNewAccountNotification = async (
     channel: getSlackChannelId(),
     text: `Nova conta criada: ${lead.name} (${lead.email})`,
     blocks: buildNewAccountBlocks(lead),
+  });
+};
+
+export interface SlackTrialStartedPayload
+  extends Pick<
+    SlackNewAccountPayload,
+    'userId' | 'name' | 'email' | 'contactValue' | 'utmSource' | 'utmMedium' | 'utmCampaign' | 'referringDomain'
+  > {
+  /** E.g. "Mensal · R$ 34,90". */
+  planLabel: string;
+  /** Day of the first charge, already formatted. */
+  firstCharge: string;
+}
+
+/** Avisa o time que alguém confirmou o cartão e começou o teste. */
+export const postTrialStartedNotification = async (trial: SlackTrialStartedPayload): Promise<void> => {
+  if (!shouldEmitExternalIntegrations()) {
+    console.debug('[dev] skipped Slack trial notification:', trial.userId);
+    return;
+  }
+  if (!isSlackApprovalConfigured()) return;
+
+  await callSlackApi('chat.postMessage', {
+    channel: getSlackChannelId(),
+    text: `Teste iniciado com cartão: ${trial.name} (${displayEmail(trial.email)})`,
+    blocks: [
+      { type: 'header', text: { type: 'plain_text', text: 'Teste iniciado com cartão', emoji: true } },
+      {
+        type: 'section',
+        text: { type: 'mrkdwn', text: `:earth_americas: *Origem:* ${buildOriginLabel(trial)}` },
+      },
+      {
+        type: 'section',
+        fields: [
+          { type: 'mrkdwn', text: `*Nome*\n${trial.name}` },
+          { type: 'mrkdwn', text: `*Email*\n${displayEmail(trial.email)}` },
+          { type: 'mrkdwn', text: `*Contato*\n${buildContactLine(trial)}` },
+          { type: 'mrkdwn', text: `*Plano*\n${trial.planLabel}` },
+          { type: 'mrkdwn', text: `*Primeira cobrança*\n${trial.firstCharge}` },
+        ],
+      },
+      { type: 'context', elements: [{ type: 'mrkdwn', text: `:bust_in_silhouette: User ID: \`${trial.userId}\`` }] },
+    ],
   });
 };

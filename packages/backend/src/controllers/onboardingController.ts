@@ -11,6 +11,7 @@ import {
   notifyNewAccountCreated,
 } from './earlyAccessController';
 import {
+  fireMetaCompleteRegistration,
   syncOnboardingLeadWithUser,
   sessionUser,
   getInternalTrialEndsAtIso,
@@ -243,6 +244,8 @@ const buildOnboardingCompletePayload = async (params: {
   completedAt: string | Date;
   alreadyCompleted: boolean;
   hasCreatedTasks?: boolean;
+  /** The app shows no interview: no first message about the tasks either. */
+  interviewHidden?: boolean;
   aiTelemetry: { email: string; userId: string; traceId: string; locale?: Locale };
 }) => {
   const rawFirstName = params.user.name.trim().split(/\s+/)[0] || params.user.name;
@@ -260,7 +263,7 @@ const buildOnboardingCompletePayload = async (params: {
     d1ReminderScheduled: false,
   };
   // An empty interview has no task journey, including when replayed on reload.
-  if (!params.createdTasks.length) {
+  if (!params.createdTasks.length || params.interviewHidden) {
     await markOnboardingJourneyComplete(params.user.id, result.onboardingCompletedAt);
     return result;
   }
@@ -523,6 +526,10 @@ export const completeOnboarding = async (req: Request, res: Response): Promise<v
       return;
     }
 
+    // The web app goes straight in after the checkout, for now: nothing was asked,
+    // and the only tasks are the ones written on the site before signing up.
+    const interviewHidden = req.body?.interviewHidden === true;
+
     // `locale` makes the AI extraction and follow-up answer in the request language.
     const aiTelemetry = { email: user.email, userId, traceId: uuidv4(), locale: req.locale };
 
@@ -537,6 +544,7 @@ export const completeOnboarding = async (req: Request, res: Response): Promise<v
           firstTasksText,
           completedAt: user.onboarding_completed_at,
           alreadyCompleted: true,
+          interviewHidden,
           aiTelemetry,
         }),
       );
@@ -545,7 +553,9 @@ export const completeOnboarding = async (req: Request, res: Response): Promise<v
 
     // Only an explicit skip makes a required answer optional. Older clients
     // still get the same validation errors for an incomplete request.
-    const requestedSkips = parseStringArray(req.body?.skippedSteps);
+    const requestedSkips = interviewHidden
+      ? ['name', 'tracking', 'pain', 'open', ...(parseOnboardingDraftTasks(req.body?.firstTasks).length ? [] : ['first_tasks'])]
+      : parseStringArray(req.body?.skippedSteps);
     const skipped = new Set<string>(ONBOARDING_STEPS.filter(
       (step) => step !== 'whatsapp' && requestedSkips.includes(step),
     ));
@@ -571,7 +581,7 @@ export const completeOnboarding = async (req: Request, res: Response): Promise<v
       sendError(res, req, 400, 'PAIN_POINT_REQUIRED', 'errors.onboarding.painPointRequired');
       return;
     }
-    if (!skipped.has('first_tasks') && !firstTasksText) {
+    if (!skipped.has('first_tasks') && !firstTasksText && !interviewHidden) {
       sendError(res, req, 400, 'FIRST_TASKS_REQUIRED', 'errors.onboarding.firstTasksRequired');
       return;
     }
@@ -676,11 +686,13 @@ export const completeOnboarding = async (req: Request, res: Response): Promise<v
         ...clientPlatformProperties(req.headers['user-agent']),
         ...campaignProperties(attribution),
       };
-      recordOnboardingStep(user, 'first_tasks', skipped.has('first_tasks') ? 'skipped' : 'completed', context);
+      if (!interviewHidden) recordOnboardingStep(user, 'first_tasks', skipped.has('first_tasks') ? 'skipped' : 'completed', context);
       captureServer(user.id, 'onboarding_completed', {
         task_count: finalized.tasks.length,
         has_created_tasks: finalized.insertedTasks.length > 0,
-        skipped_steps: [...skipped],
+        // Nobody skipped a question that was never shown.
+        skipped_steps: interviewHidden ? [] : [...skipped],
+        ...(interviewHidden && { interview_hidden: true }),
         d1_reminder_scheduled: false,
         source: 'backend',
         ...context,
@@ -706,6 +718,7 @@ export const completeOnboarding = async (req: Request, res: Response): Promise<v
         completedAt: finalized.completedAt,
         alreadyCompleted: !finalized.claimed,
         hasCreatedTasks: finalized.insertedTasks.length > 0,
+        interviewHidden,
         aiTelemetry,
       }),
     );
@@ -894,13 +907,15 @@ const createWhatsappUser = async (phone: string, locale: Locale, campaign: strin
   const userId = uuidv4();
   const offer = await signupOffer(req.body?.offerVisit, getInternalTrialEndsAtIso(), req.body, req.headers['user-agent']);
   const email = placeholderEmailForPhone(phone);
+  const fbc = sanitizeString(req.body?.fbc, 500) || null;
+  const fbp = sanitizeString(req.body?.fbp, 500) || null;
 
   if (isPostgreSQL()) {
     await getPool().query(
       `INSERT INTO users (
          id, email, name, password, auth_provider, has_password, email_verified,
-         subscription_status, trial_ends_at, whatsapp_phone, whatsapp_verified, created_at, updated_at, overdue_recap_enabled, locale, signup_attribution_json, offer_v2_visit_id
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, FALSE, $14, $15, $16)`,
+         subscription_status, trial_ends_at, whatsapp_phone, whatsapp_verified, created_at, updated_at, overdue_recap_enabled, locale, signup_attribution_json, offer_v2_visit_id, meta_fbc, meta_fbp
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, FALSE, $14, $15, $16, $17, $18)`,
       [
         userId,
         email,
@@ -918,14 +933,16 @@ const createWhatsappUser = async (phone: string, locale: Locale, campaign: strin
         locale,
         campaign,
         offer.id,
+        fbc,
+        fbp,
       ]
     );
   } else {
     await getDatabase().run(
       `INSERT INTO users (
          id, email, name, password, auth_provider, has_password, email_verified,
-         subscription_status, trial_ends_at, whatsapp_phone, whatsapp_verified, created_at, updated_at, overdue_recap_enabled, locale, signup_attribution_json, offer_v2_visit_id
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, ?, ?, ?)`,
+         subscription_status, trial_ends_at, whatsapp_phone, whatsapp_verified, created_at, updated_at, overdue_recap_enabled, locale, signup_attribution_json, offer_v2_visit_id, meta_fbc, meta_fbp
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, ?, ?, ?, ?, ?)`,
       [
         userId,
         email,
@@ -943,6 +960,8 @@ const createWhatsappUser = async (phone: string, locale: Locale, campaign: strin
         locale,
         campaign,
         offer.id,
+        fbc,
+        fbp,
       ]
     );
   }
@@ -1080,6 +1099,7 @@ export const verifyOnboardingWhatsapp = async (req: Request, res: Response): Pro
       } catch (clickIdError) {
         console.error('Failed to persist OpenAI click ids during WhatsApp signup:', clickIdError);
       }
+      fireMetaCompleteRegistration(req, user);
       if (allowsAdConversionEvents(req.headers['user-agent'])) {
         void sendOpenAiRegistrationCompleted({
           eventId: `cr_${user.id}`,

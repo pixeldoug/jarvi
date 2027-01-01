@@ -73,6 +73,10 @@ try {
   const refused = body => newUser && (official ? body.offerVisit !== official.id : !!body.offerVisit);
   const changed = { status: 409, json: { code: 'OFFER_CHANGED', error: 'A oferta mudou. Confira as condições e tente de novo.' } };
   let checkout;
+  let checkouts = 0;
+  let checkoutDown = false;
+  let onboarded = null;
+  const completions = [];
   let account = { offerState: 'pending', status: 'none' };
   const prices = [
     { plan: 'monthly', amount: 3490, currency: 'BRL', interval: 'month' },
@@ -100,17 +104,25 @@ try {
           : { json: { token: 'local-test', isNewUser: newUser, user: { id: 'synthetic', name: 'Ana', authProvider: 'whatsapp', hasOffer: true, locale: 'pt-BR' } } });
       }
       if (path === '/api/subscriptions/checkout') {
+        checkouts++;
+        if (checkoutDown) return route.fulfill({ status: 503, json: {} });
         checkout = req.postDataJSON();
-        return route.fulfill({ json: { url: app + '/?checkout=success' } });
+        return route.fulfill({ json: { url: app + '/stripe-stand-in' } });
+      }
+      if (path === '/api/onboarding/complete') {
+        completions.push(req.postDataJSON());
+        onboarded = new Date().toISOString();
+        return route.fulfill({ json: { onboardingCompletedAt: onboarded } });
       }
       const fixtures = {
-        '/api/auth/profile': { id: 'synthetic', name: 'Ana', authProvider: 'email', hasOffer: true, locale: 'pt-BR', onboardingCompletedAt: null },
+        '/api/auth/profile': { id: 'synthetic', name: 'Ana', authProvider: 'email', hasOffer: true, locale: 'pt-BR', onboardingCompletedAt: onboarded },
         '/api/subscriptions/status': { offerVariant: 'C', trialEndsAt: null, isActive: false, ...account },
         '/api/subscriptions/prices': { currency: 'BRL', prices },
       };
       return route.fulfill({ json: fixtures[path] ?? [] });
     }
     if (url.origin !== app) return route.abort();
+    if (path === '/stripe-stand-in') return route.fulfill({ contentType: 'text/html', body: '<h1>Stripe</h1>' });
     if (req.isNavigationRequest()) return route.fulfill({ path: resolve('packages/web/dist/index.html') });
     if (path.startsWith('/assets/')) return route.fulfill({ path: resolve('packages/web/dist' + path) });
     return route.abort();
@@ -359,7 +371,9 @@ try {
   await page.getByRole('button', { name: 'Continuar', exact: true }).click();
   await page.waitForFunction(() => localStorage.getItem('jarvi_token'));
   assert.deepEqual([whatsapp.offerVisit, whatsapp.code], ['official:C', '123456']);
-  await page.waitForURL(url => !url.pathname.startsWith('/login'));
+  // A new account goes straight to Stripe, monthly when the site chose nothing.
+  await page.waitForURL('**/stripe-stand-in');
+  assert.deepEqual([checkout, checkouts], [prices[0], 1]);
   await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
   // With an account, signing in never brings up the terms.
   newUser = false;
@@ -370,37 +384,40 @@ try {
   await page.keyboard.type('123456');
   await page.waitForFunction(() => localStorage.getItem('jarvi_token'));
   assert.equal(whatsapp.offerVisit, undefined);
-  await page.waitForURL(url => !url.pathname.startsWith('/login'));
+  await page.waitForURL('**/stripe-stand-in');
   newUser = true;
   await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
 
-  // The price after the trial, of both plans or of the one chosen on the site.
+  // The card terms are on the Stripe page that opens next, not on the form.
+  const noTerms = async () => {
+    await page.locator('#account-email').waitFor();
+    await page.waitForLoadState('networkidle');
+    assert.equal(await page.getByText(/Oferta apenas do Pro|exige cartão de crédito|Depois do teste|requires a credit card/).count(), 0);
+  };
   await page.goto(app + '/criar-conta');
-  await page.getByText(/Depois do teste, R\$\s34,90 por mês ou R\$\s298,80 por ano\./).waitFor();
+  await noTerms();
   // The router takes this spelling of the address too.
   await page.goto(app + '/Criar-Conta/?plan=monthly#task=Regar+plantas');
-  await page.getByText(/Depois do teste, R\$\s34,90 por mês no plano mensal\./).waitFor();
   await page.getByText('“Regar plantas” está guardada.').waitFor();
   assert.ok(!page.url().includes('#'));
   await page.goto(app + '/criar-conta?plan=annual#task=Comprar+ra%C3%A7%C3%A3o');
-  await page.getByText(/Depois do teste, R\$\s298,80 por ano no plano anual\./).waitFor();
   await page.getByText('“Comprar ração” está guardada.').waitFor();
   assert.ok(!page.url().includes('#'));
   assert.equal(await page.getByRole('link', { name: 'Jarvi – ir para o site' }).getAttribute('href'), 'https://jarvi.life/');
-  await cardTerms.waitFor();
+  await noTerms();
   await checkLanguage();
   await shot('criar-conta-390');
   // The choice changes the page right away and stays for the next visit.
   await language.click();
   await page.getByRole('option', { name: 'English (US)' }).click();
-  await page.getByText(/requires a credit card for the 7-day trial/).waitFor();
-  await page.getByText(/After the trial, \$48\.00 per year on the annual plan\./).waitFor();
+  await page.getByText('It will be on your list.').waitFor();
+  await noTerms();
   assert.equal(await page.getByRole('link', { name: 'Terms of Use' }).getAttribute('href'), 'https://jarvi.life/en/terms');
   await page.goto(app + '/login');
   await page.getByRole('button', { name: 'English (US)', exact: true }).click();
   await page.getByRole('option', { name: 'Português (Brasil)' }).click();
   await page.goto(app + '/criar-conta');
-  await cardTerms.waitFor();
+  await noTerms();
   const submit = async email => {
     await page.locator('#account-email').fill(email);
     await page.locator('#account-password').fill('Synthetic-test-435!z');
@@ -414,7 +431,7 @@ try {
   await page.getByText(/sem cartão e sem cobrança automática/).waitFor();
   official = { id: 'official:C', variant: 'C' };
   await page.reload();
-  await page.getByText(/teste de 7 dias exige cartão de crédito/).waitFor();
+  await noTerms();
   await submit('new@jarvi.test');
   await page.waitForURL('**/verify-pending*');
   assert.equal(registration.offerVisit, 'official:C');
@@ -422,20 +439,19 @@ try {
   await page.evaluate(() => sessionStorage.clear());
   official = { id: 'official:C', variant: 'C', monthly: undefined, annual: undefined };
   await page.goto(app + '/criar-conta?plan=annual#task=Regar+plantas&task=Pagar+a+luz');
-  await cardTerms.waitFor();
-  assert.equal(await page.getByText(/Depois do teste/).count(), 0);
+  await noTerms();
   await page.getByText('2 tarefas estão guardadas.').waitFor();
   await submit('plan@jarvi.test');
   await page.waitForURL('**/verify-pending*');
   assert.equal(await page.evaluate(() => sessionStorage.getItem('jarvi:signup-plan')), 'annual');
-  // The offer is turned on while the form is open: no account before the terms show.
+  // The offer is turned on while the form is open: no account under another offer.
   official = null;
   await page.goto(app + '/criar-conta');
   await page.locator('#account-email').waitFor();
   await page.waitForLoadState('networkidle');
   official = { id: 'official:C', variant: 'C' };
   await submit('early@jarvi.test');
-  await page.getByText(/teste de 7 dias exige cartão de crédito/).waitFor();
+  await page.getByText(/A oferta mudou/).first().waitFor();
   assert.equal(registration.offerVisit, undefined);
   await submit('early@jarvi.test');
   await page.waitForURL('**/verify-pending*');
@@ -457,6 +473,7 @@ try {
   await page.getByRole('button', { name: 'Continuar', exact: true }).click();
   await page.waitForFunction(() => localStorage.getItem('jarvi_token'));
   assert.deepEqual([whatsapp.offerVisit, whatsapp.code], ['official:C', '123456']);
+  await page.waitForURL('**/stripe-stand-in');
   await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
   // Someone who already has an account signs in even if the visit was used in another tab.
   official = null;
@@ -472,6 +489,7 @@ try {
   await page.keyboard.type('123456');
   await page.waitForFunction(() => localStorage.getItem('jarvi_token'));
   assert.equal(whatsapp.offerVisit, visit, 'the terms on screen');
+  await page.waitForURL('**/stripe-stand-in');
   newUser = true;
   await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
   await page.context().clearCookies();
@@ -484,8 +502,70 @@ try {
   await page.waitForURL('**/verify-pending*');
   assert.equal(registration.offerVisit, undefined);
 
-  // Signed in, before the card: both periods, exact amounts, then Stripe.
+  // The whole way: sign-up with the annual plan and two tasks, Stripe, back, and the app with no questions.
+  const signIn = (flags = {}) => page.evaluate(values => {
+    localStorage.clear();
+    sessionStorage.clear();
+    localStorage.setItem('jarvi_token', 'local-test');
+    for (const [key, value] of Object.entries(values)) sessionStorage.setItem(key, value);
+  }, flags);
+  official = { id: 'official:C', variant: 'C' };
+  await page.goto(app + '/criar-conta?plan=annual#task=Regar+plantas&task=Pagar+a+luz');
+  await noTerms();
+  await submit('whole@jarvi.test');
+  await page.waitForURL('**/verify-pending*');
   await page.evaluate(() => localStorage.setItem('jarvi_token', 'local-test'));
+  checkout = undefined;
+  checkouts = 0;
+  await page.goto(app + '/');
+  await page.waitForURL('**/stripe-stand-in');
+  assert.deepEqual([checkout, checkouts], [prices[1], 1]);
+  assert.equal(completions.length, 0, 'nothing before the card');
+  await page.goto(app + '/?checkout=success');
+  await page.getByText('Liberando seu acesso à Jarvi…').waitFor();
+  assert.equal(await page.getByRole('button').count(), 0);
+  await shot('liberando-390');
+  account = { offerState: 'current', status: 'trialing', isActive: true, trialEndsAt: new Date(Date.now() + 604800000).toISOString() };
+  await page.waitForURL(app + '/');
+  assert.equal(completions.length, 1);
+  assert.equal(completions[0].interviewHidden, true);
+  assert.deepEqual(completions[0].firstTasks, [{ title: 'Regar plantas' }, { title: 'Pagar a luz' }]);
+  await page.waitForLoadState('networkidle');
+  await page.waitForTimeout(1200);
+  assert.equal(await page.getByRole('button', { name: /^(Pular|Gerenciar Plano)$/ }).count(), 0);
+  assert.equal(checkouts, 1);
+  await shot('app-390');
+  account = { offerState: 'pending', status: 'none' };
+  onboarded = null;
+
+  // Stripe does not answer: the plans, with the notice, and no second try by itself.
+  checkoutDown = true;
+  checkouts = 0;
+  await signIn();
+  await page.goto(app + '/');
+  await page.getByRole('button', { name: 'Continuar no Stripe' }).first().waitFor();
+  await page.getByRole('alert').waitFor();
+  assert.equal(checkouts, 1);
+  checkoutDown = false;
+  // Gave up on the Stripe page: the plans, to choose, and not Stripe again.
+  await signIn();
+  await page.goto(app + '/');
+  await page.waitForURL('**/stripe-stand-in');
+  checkouts = 0;
+  for (const address of ['/?checkout=cancel', '/']) {
+    await page.goto(app + address);
+    await page.getByRole('button', { name: 'Continuar no Stripe' }).first().waitFor();
+  }
+  await page.waitForTimeout(500);
+  assert.equal(checkouts, 0);
+  // The back button of the browser does not go to Stripe again either.
+  await signIn();
+  await page.goto(app + '/');
+  await page.waitForURL('**/stripe-stand-in');
+  await page.goBack();
+  await page.getByRole('button', { name: 'Continuar no Stripe' }).first().waitFor();
+
+  // Back from Stripe without the card: both periods, exact amounts, then Stripe.
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(app + '/tasks');
@@ -507,8 +587,11 @@ try {
   await page.getByText(/R\$\s298,80 por ano/).waitFor();
   assert.deepEqual(await order(), ['por ano', 'por mês']);
   await page.getByRole('button', { name: 'Continuar no Stripe' }).first().click();
-  await page.getByText(/Aguardando confirmação/).waitFor();
+  await page.waitForURL('**/stripe-stand-in');
   assert.deepEqual(checkout, prices[1]);
+  // The confirmation takes too long: the plans and the notice come back.
+  await page.goto(app + '/?checkout=success');
+  await page.getByText(/Aguardando confirmação/).waitFor({ timeout: 30000 });
   await page.evaluate(() => sessionStorage.removeItem('jarvi:signup-plan'));
 
   // The trial ends for this clock before the server's: the app asks again until it closes.
@@ -538,7 +621,7 @@ try {
   }
   checkout = undefined;
   await page.getByRole('button', { name: 'Assinar no Stripe' }).first().click();
-  await page.getByText(/Aguardando confirmação do pagamento/).waitFor();
+  await page.waitForURL('**/stripe-stand-in');
   assert.deepEqual(checkout, prices[0]);
   // An unpaid subscription is only settled in the Portal.
   account = { offerState: 'inactive', status: 'past_due' };

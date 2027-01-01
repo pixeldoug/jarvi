@@ -24,6 +24,8 @@ export interface OpenAiClickIds {
 
 export interface SendOpenAiRegistrationParams {
   eventId: string;
+  /** When it happened, if not now (Unix ms). */
+  timestampMs?: number;
   sourceUrl?: string | null;
   oppref?: string | null;
   user: {
@@ -170,7 +172,18 @@ export const persistOpenAiClickIds = async (
   );
 };
 
-export const sendOpenAiRegistrationCompleted = async (
+export const sendOpenAiRegistrationCompleted = (params: SendOpenAiRegistrationParams): Promise<boolean> =>
+  sendOpenAiEvent('registration_completed', { type: 'customer_action' }, params);
+
+/** The free trial began. `planId` is ours ("monthly" or "annual"); nothing was paid, so no amount. */
+export const sendOpenAiTrialStarted = (
+  params: SendOpenAiRegistrationParams & { planId?: string }
+): Promise<boolean> =>
+  sendOpenAiEvent('trial_started', { type: 'plan_enrollment', ...(params.planId && { plan_id: params.planId }) }, params);
+
+const sendOpenAiEvent = async (
+  type: 'registration_completed' | 'trial_started',
+  data: Record<string, unknown>,
   params: SendOpenAiRegistrationParams
 ): Promise<boolean> => {
   if (!isConfigured()) {
@@ -178,7 +191,7 @@ export const sendOpenAiRegistrationCompleted = async (
   }
 
   if (!shouldEmitExternalIntegrations()) {
-    console.debug('[dev] skipped OpenAI CAPI event: registration_completed');
+    console.debug('[dev] skipped OpenAI CAPI event:', type);
     return false;
   }
 
@@ -188,11 +201,11 @@ export const sendOpenAiRegistrationCompleted = async (
 
   const event: Record<string, unknown> = {
     id: params.eventId,
-    type: 'registration_completed',
-    timestamp_ms: Date.now(),
+    type,
+    timestamp_ms: params.timestampMs ?? Date.now(),
     action_source: 'web',
     source_url: resolveSourceUrl(params.sourceUrl),
-    data: { type: 'customer_action' },
+    data,
   };
 
   if (params.oppref) {

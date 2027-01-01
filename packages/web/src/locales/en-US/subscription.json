@@ -32,6 +32,8 @@
     "annual": "{{amount}} per year",
     "annualPerMonth": "Works out to {{amount}} per month.",
     "start": "Continue to Stripe",
+    "opening": "Opening Stripe…",
+    "unlocking": "Getting your Jarvi ready…",
     "ends": "Your trial ends on {{date}}. Your subscription starts billing automatically after the trial unless you cancel.",
     "cancel": "Cancel trial",
     "confirm": "Access will end immediately and you won’t be billed for the subscription. If you come back later, there won’t be another free trial. Cancel your trial?",

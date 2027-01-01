@@ -3,8 +3,8 @@
  * site hands them over in the URL fragment (`/criar-conta#task=…&task=…`, see
  * `withSignupTasks` in packages/marketing/app/lib/appLinks.ts): a fragment never
  * reaches a server. main.tsx moves them out of the address before any analytics
- * loads, and this tab keeps them until the last step of the sign-up, where they
- * show up as editable first tasks. Nothing is created without the person.
+ * loads, and this tab keeps them until the account is ready, when they are created.
+ * With the interview on (signupInterview.ts), they show up there to edit first.
  */
 const PARAM = 'task';
 const STORAGE_KEY = 'jarvi:signup-tasks';

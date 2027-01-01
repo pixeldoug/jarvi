@@ -358,6 +358,31 @@ describe('completeOnboarding', () => {
     assert.equal(lead.errorKey, 'errors.earlyAccess.trackingMethodRequired');
   });
 
+  it('opens the app with no interview, keeping only the tasks written on the site', async (t) => {
+    const events = await observe(t);
+    const followUp = t.mock.method(await import('../services/openaiService'), 'composeOnboardingFollowUp', async () => { throw new Error('no first message'); });
+    const db = getDatabase();
+    for (const [id, titles] of [['hidden-empty', []], ['hidden-tasks', ['Comprar ração', 'Dentista']]] as const) {
+      await addUser(id);
+      events.length = 0;
+      const body = { interviewHidden: true, firstTasks: titles.map((title) => ({ title })) };
+      const { status, data } = await complete(id, body);
+      assert.equal(status, 200);
+      assert.equal(data.followUp, undefined);
+      const done = events.find((event) => event.name === 'onboarding_completed');
+      assert.deepEqual([done?.props.interview_hidden, done?.props.skipped_steps, done?.props.task_count], [true, [], titles.length]);
+      assert.equal(events.some((event) => event.name.startsWith('onboarding_step_')), false);
+      const user = await db.get('SELECT * FROM users WHERE id = ?', [id]);
+      assert.ok(user.onboarding_completed_at && user.onboarding_journey_completed_at);
+      assert.equal(user.name, 'Ana Souza');
+      // Sent again after a lost answer: same account, same tasks.
+      assert.equal((await complete(id, body)).data.followUp, undefined);
+      const rows = await db.all('SELECT title FROM tasks WHERE user_id = ? ORDER BY title', [id]);
+      assert.deepEqual(rows.map((row: { title: string }) => row.title), [...titles]);
+    }
+    assert.equal(followUp.mock.callCount(), 0);
+  });
+
   it('finishes an empty interview once without changing the profile or opening a task journey', async () => {
     await addUser('empty');
     const db = getDatabase();

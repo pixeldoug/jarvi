@@ -15,7 +15,8 @@ import { shouldEmitExternalIntegrations } from '../config/environment';
 export type MetaEventName =
   | 'InitiateCheckout'
   | 'RegistrationSubmitted'
-  | 'CompleteRegistration';
+  | 'CompleteRegistration'
+  | 'StartTrial';
 
 export interface MetaUserData {
   email?: string | null;
@@ -49,10 +50,13 @@ const hash = (value: string | null | undefined): string | undefined => {
   return crypto.createHash('sha256').update(normalized).digest('hex');
 };
 
+/** WhatsApp accounts have no e-mail: ours is made up, and would match nobody. */
+const WHATSAPP_PLACEHOLDER_EMAIL_SUFFIX = '@users.jarvi.internal';
+
 const buildUserData = (userData: MetaUserData): Record<string, unknown> => {
   const data: Record<string, unknown> = {};
 
-  const em = hash(userData.email);
+  const em = userData.email?.endsWith(WHATSAPP_PLACEHOLDER_EMAIL_SUFFIX) ? undefined : hash(userData.email);
   if (em) data.em = [em];
 
   const externalId = hash(userData.externalId);

@@ -66,8 +66,8 @@
       "weakPassword": "Escolha uma senha mais forte.",
       "createFailed": "Não foi possível criar sua conta agora."
     },
-    "savedTasks_one": "“{{task}}” está guardada. Você confirma no fim do cadastro.",
-    "savedTasks_other": "{{count}} tarefas estão guardadas. Você confirma no fim do cadastro."
+    "savedTasks_one": "“{{task}}” está guardada. Ela já vai estar na sua lista.",
+    "savedTasks_other": "{{count}} tarefas estão guardadas. Elas já vão estar na sua lista."
   },
   "ideas": {
     "toggle": "Precisa de ideias?",

@@ -34,6 +34,8 @@ Severidade: **P0** não cria conta / não entra / dados de outra pessoa · **P1*
 
 Três formas de nascer conta, todas em `/criar-conta`:
 
+> Desde 01/01/2027 a entrevista está desligada no app web (`SHOW_INTERVIEW`): depois da conta e do cartão, o app abre direto. Os passos da entrevista abaixo valem quando ela voltar.
+
 1. **Email (caminho principal)** — email + senha → código de 6 dígitos em `/verify-pending` → entrevista → “Preparando…” → home com chat e tarefas.  
    O formulário não pede nome: a conta nasce com o nome provisório e a primeira pergunta da entrevista pede o nome.
 2. **Google** — “Criar com Google” (ou “Entrar com Google” em `/login`)  
