@@ -104,14 +104,14 @@ export default function ManifestoPage({
 
         <div className={styles.closingContent}>
           <h2 className={styles.closingTitle}>{tCta('title')}</h2>
-          <p className={styles.closingDescription}>{tHome('hero.guarantee')}</p>
+          <p className={styles.closingDescription}>{tCta('description')}</p>
           <Button
             href={signupHref}
             variant="primary"
             size="lg"
             onClick={(event) => goAttributed(event, 'manifesto_cta')}
           >
-            {tHome('cta')}
+            {tCta('button')}
           </Button>
         </div>
 

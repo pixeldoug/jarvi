@@ -1226,9 +1226,7 @@ export function CriarConta() {
                   {savedTasks.length > 0 && (
                     // Session replays leave out what the person wrote.
                     <p className={`${styles.stepSubtitle} ph-no-capture`}>
-                      {savedTasks.length === 1
-                        ? t('account.savedTask', { task: savedTasks[0] })
-                        : t('account.savedTasks', { count: savedTasks.length })}
+                      {t('account.savedTasks', { count: savedTasks.length, task: savedTasks[0] })}
                     </p>
                   )}
                 </div>

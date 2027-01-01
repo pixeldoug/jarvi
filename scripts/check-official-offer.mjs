@@ -251,6 +251,7 @@ try {
     }
   }
   await page.goto(site + '/manifesto');
+  await page.getByText('Anote suas tarefas em segundos, organize com calma. Teste 7 dias grátis.').waitFor();
   await page.getByRole('button', { name: 'Abrir menu' }).click();
   await page.locator('nav').getByRole('link', { name: 'Preço' }).click();
   await page.waitForURL(site + '/#v3-pricing');
@@ -417,6 +418,16 @@ try {
   await submit('new@jarvi.test');
   await page.waitForURL('**/verify-pending*');
   assert.equal(registration.offerVisit, 'official:C');
+  // Without the amounts on screen, the plan chosen on the site still gets to the plan screen.
+  await page.evaluate(() => sessionStorage.clear());
+  official = { id: 'official:C', variant: 'C', monthly: undefined, annual: undefined };
+  await page.goto(app + '/criar-conta?plan=annual#task=Regar+plantas&task=Pagar+a+luz');
+  await cardTerms.waitFor();
+  assert.equal(await page.getByText(/Depois do teste/).count(), 0);
+  await page.getByText('2 tarefas estão guardadas.').waitFor();
+  await submit('plan@jarvi.test');
+  await page.waitForURL('**/verify-pending*');
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('jarvi:signup-plan')), 'annual');
   // The offer is turned on while the form is open: no account before the terms show.
   official = null;
   await page.goto(app + '/criar-conta');

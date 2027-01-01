@@ -66,8 +66,8 @@
       "weakPassword": "Choose a stronger password.",
       "createFailed": "We couldn't create your account right now."
     },
-    "savedTask": "“{{task}}” is saved. You confirm it at the end of the sign-up.",
-    "savedTasks": "{{count}} tasks are saved. You confirm them at the end of the sign-up."
+    "savedTasks_one": "“{{task}}” is saved. You confirm it at the end of the sign-up.",
+    "savedTasks_other": "{{count}} tasks are saved. You confirm them at the end of the sign-up."
   },
   "ideas": {
     "toggle": "Need ideas?",
