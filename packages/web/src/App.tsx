@@ -8,7 +8,7 @@ import {
   useLocation,
 } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { TaskProvider } from './contexts/TaskContext';
 import { CategoryProvider } from './contexts/CategoryContext';
@@ -22,6 +22,7 @@ import { Login } from './pages/Login';
 import { WhatsAppLogin } from './pages/Login/WhatsAppLogin';
 import { OAuthConsentPage } from './pages/OAuthConsent';
 import { UpgradeDialog } from './components/features/subscription/UpgradeDialog/UpgradeDialog';
+import { trackPixelPage } from './lib/metaPixel';
 
 // Lazy load pages
 const VerifyPendingPage = lazy(() => import('./pages/VerifyPending'));
@@ -66,6 +67,8 @@ const AppRoutes: React.FC = () => {
 
 function AppSwitch() {
   const location = useLocation();
+
+  useEffect(() => trackPixelPage(location.pathname), [location.pathname]);
 
   return (
     <Routes location={location}>

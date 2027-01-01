@@ -8,7 +8,7 @@ import App from './App';
 import posthog from 'posthog-js';
 import { PostHogProvider } from 'posthog-js/react';
 import { restoreAttributionToUrl } from './lib/attribution';
-import { initMetaPixel } from './lib/metaPixel';
+import { trackPixelPage } from './lib/metaPixel';
 import { initOpenAiPixel } from './lib/openaiPixel';
 import { dropInAppBrowserExceptions } from './lib/dropInAppBrowserExceptions';
 import { takeSignupTasks } from './lib/signupTasks';
@@ -67,7 +67,7 @@ if (posthogKey) {
   registerAnalyticsLocale();
 }
 
-initMetaPixel();
+trackPixelPage(window.location.pathname);
 initOpenAiPixel();
 
 const AppWrapper = () => {
