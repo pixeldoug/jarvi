@@ -774,6 +774,9 @@ export function CriarConta() {
   const enteredFor = useRef<string | null>(null);
   const enterWithoutInterview = async () => {
     setEnterFailed(false);
+    // Not AbortSignal.timeout: Safari 15 does not have it.
+    const giveUp = new AbortController();
+    const timer = setTimeout(() => giveUp.abort(), 20_000);
     try {
       const response = await fetch(`${API_URL}/api/onboarding/complete`, {
         method: 'POST',
@@ -784,7 +787,7 @@ export function CriarConta() {
           locale: getCurrentLocale(),
           ...getTrafficAttribution(),
         }),
-        signal: AbortSignal.timeout(20_000),
+        signal: giveUp.signal,
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = (await response.json()) as { onboardingCompletedAt?: string };
@@ -794,6 +797,8 @@ export function CriarConta() {
       updateUser({ onboardingCompletedAt: data.onboardingCompletedAt || new Date().toISOString() });
     } catch {
       setEnterFailed(true);
+    } finally {
+      clearTimeout(timer);
     }
   };
   useEffect(() => {
