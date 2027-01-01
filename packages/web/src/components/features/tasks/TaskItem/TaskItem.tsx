@@ -2,7 +2,7 @@
  * TaskItem Component - Jarvi Web
  * 
  * Clean implementation based on Figma design
- * Layout: [checkbox] [date chip] [title] ... [app] [recurrence] [category]
+ * Layout: [checkbox] [date chip] [title] ... [app] [recurrence]
  * Editing and deleting live in the task details panel (no row buttons), and
  * in the row's right-click menu (Editar título, Ver detalhes, Excluir tarefa,
  * Perguntar pra Jarvi — each only when its handler is passed).
@@ -18,12 +18,8 @@ import { isComposing } from '../../../../lib/keyboard';
 import { Task } from '../../../../contexts/TaskContext';
 import { Chip, Dropdown, ListItem } from '../../../ui';
 import { TaskCheckbox } from '../TaskCheckbox';
-import { CategoryPicker } from '../CategoryPicker/CategoryPicker';
-import { getCategoryLabel } from '../CategoryPicker/categoryLabels';
 import { TaskDatePicker } from '../TaskDatePicker/TaskDatePicker';
 import { FrequencyPicker, type FrequencyValue } from '../FrequencyPicker';
-import { useCategories } from '../../../../contexts/CategoryContext';
-import { useMergedTaskCategories } from '../../../../hooks/useMergedTaskCategories';
 import { getTaskAppSource } from '../../../../lib/taskAppSource';
 import { getLocalDateKey } from '../../../../lib/taskDateGroup';
 import { capitalizeTaskTitle } from '../../../../lib/taskTitle';
@@ -83,7 +79,7 @@ export interface TaskItemProps {
   /** Where a dragged task would land, drawn as a line on this row's edge */
   insertionLine?: 'before' | 'after' | null;
   isActive?: boolean;
-  hideCategoryChip?: boolean;
+  hideRecurrenceChip?: boolean;
   showDayOfWeek?: boolean;
   /**
    * `false` where the list has a fixed order (e.g. a note's next steps): no
@@ -108,7 +104,7 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
   onAskJarvi,
   insertionLine = null,
   isActive = false,
-  hideCategoryChip = false,
+  hideRecurrenceChip = false,
   showDayOfWeek = false,
   sortable = true,
   isDragOverlay = false,
@@ -119,11 +115,9 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
   const navigate = useNavigate();
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleValue, setTitleValue] = useState<string | null>(null);
-  const [showCategoryPicker, setShowCategoryPicker] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showFrequencyPicker, setShowFrequencyPicker] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const categoryChipRef = useRef<HTMLDivElement>(null);
   const dateChipRef = useRef<HTMLDivElement>(null);
   const frequencyChipRef = useRef<HTMLDivElement>(null);
   const chipsRef = useRef<HTMLDivElement>(null);
@@ -131,9 +125,6 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
   // Right-click menu, anchored at the cursor
   const [contextMenuAt, setContextMenuAt] = useState<{ x: number; y: number } | null>(null);
   const contextMenuAnchorRef = useRef<HTMLSpanElement>(null);
-
-  const { createCategory } = useCategories();
-  const mergedTaskCategories = useMergedTaskCategories();
 
   const {
     attributes,
@@ -257,7 +248,6 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
       target.closest(`.${styles.dragHandle}`) ||
       target.closest(`.${styles.actionButton}`) ||
       target.closest(`.${styles.titleInput}`) ||
-      target.closest('[data-category-chip]') ||
       target.closest('[data-date-chip]') ||
       target.closest('[data-frequency-chip]') ||
       target.closest('[data-source-chip]');
@@ -409,7 +399,7 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
           </div>
         </div>
 
-        {/* Right: Actions + App chip + Recurrence + Category */}
+        {/* Right: Actions + App chip + Recurrence */}
         <div className={styles.taskMeta}>
           {/* Remove (draft note steps only) - appears on hover */}
           {onRemove && (
@@ -461,7 +451,7 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
             })()}
 
             {/* Recurrence chip — only shown when task has recurrence */}
-            {!hideCategoryChip && hasRecurrence && (
+            {!hideRecurrenceChip && hasRecurrence && (
               <div
                 ref={frequencyChipRef}
                 className={`${styles.chipWrapper} ${styles.frequencyChipWrapper}`}
@@ -490,46 +480,8 @@ const TaskItemComponent: React.FC<TaskItemProps> = ({
               />
             )}
 
-            {/* Category chip — only once set; hidden when details sidebar is open */}
-            {!hideCategoryChip && task.category && (
-              <div
-                ref={categoryChipRef}
-                className={`${styles.chipWrapper} ${styles.categoryChipWrapper}`}
-                data-category-chip="true"
-              >
-                <Chip 
-                  label={getCategoryLabel(task.category)}
-                  size="small"
-                  interactive
-                  active={showCategoryPicker}
-                  onClick={() => setShowCategoryPicker(prev => !prev)}
-                />
-              </div>
-            )}
           </div>
 
-          <CategoryPicker
-            isOpen={showCategoryPicker}
-            onClose={() => setShowCategoryPicker(false)}
-            categories={mergedTaskCategories}
-            selectedCategory={task.category || undefined}
-            onSelectCategory={async (cat) => {
-              try {
-                await onUpdateTask(task.id, { category: cat.name }, false);
-              } catch (error) {
-                console.error('Failed to update task category:', error);
-              }
-            }}
-            onCreateCategory={async (name) => {
-              try {
-                const created = await createCategory({ name });
-                await onUpdateTask(task.id, { category: created.name }, false);
-              } catch (error) {
-                console.error('Failed to create and assign category:', error);
-              }
-            }}
-            anchorRef={categoryChipRef}
-          />
         </div>
       </div>
 
@@ -581,7 +533,7 @@ export const TaskItem = memo(TaskItemComponent, (prevProps, nextProps) => {
   if (prevProps.isDragOverlay !== nextProps.isDragOverlay) return false;
   if (prevProps.isDropPlaceholder !== nextProps.isDropPlaceholder) return false;
   if (prevProps.section !== nextProps.section) return false;
-  if (prevProps.hideCategoryChip !== nextProps.hideCategoryChip) return false;
+  if (prevProps.hideRecurrenceChip !== nextProps.hideRecurrenceChip) return false;
   if (prevProps.showDayOfWeek !== nextProps.showDayOfWeek) return false;
   
   // Compare task properties that matter for rendering.

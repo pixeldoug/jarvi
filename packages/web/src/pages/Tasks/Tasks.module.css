@@ -527,3 +527,28 @@
 .futureWeekNav::-webkit-scrollbar {
   display: none;
 }
+
+/* Today's date in the header, in the same style as a task title */
+.currentDate {
+  font-family: var(--font-font-family-font-ui);
+  font-size: var(--typography-label-md-font-size);
+  font-weight: var(--typography-label-md-font-weight);
+  line-height: var(--typography-label-md-line-height);
+  letter-spacing: var(--typography-label-md-letter-spacing);
+  color: var(--semantic-content-primary);
+  white-space: nowrap;
+}
+
+.currentDateShort {
+  display: none;
+}
+
+@container main-panel (max-width: 660px) {
+  .currentDateLong {
+    display: none;
+  }
+
+  .currentDateShort {
+    display: inline;
+  }
+}

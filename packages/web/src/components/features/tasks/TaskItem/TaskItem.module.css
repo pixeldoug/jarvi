@@ -147,7 +147,7 @@
 
 /* Past the cap, the chips that don't fit drop whole instead of being cut:
    they wrap to a second line that the one-line height hides. Laid out right
-   to left, so the category (first by `order`) is the last to go: category,
+   to left, so the recurrence (first by `order`) is the last to go:
    recurrence, app. A chip alone on the line shrinks with an ellipsis (Chip).
    Dropped chips also leave the Tab order (useInertDroppedChips). The date
    chip is not here: it sits on the left and never drops. */
@@ -304,7 +304,7 @@
   }
 }
 
-/* Chip wrappers (date / category) — inline-flex so they can be hidden on mobile */
+/* Chip wrappers (date / recurrence) — inline-flex so they can be hidden on mobile */
 .chipWrapper {
   display: inline-flex;
   min-width: 0;
@@ -323,10 +323,6 @@
 }
 
 /* Which chips stay when they don't all fit (see .chips) */
-.categoryChipWrapper {
-  order: -2;
-}
-
 .frequencyChipWrapper {
   order: -1;
 }

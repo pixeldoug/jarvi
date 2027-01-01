@@ -58,9 +58,7 @@
     "modes": {
       "side": "Painel lateral",
       "full": "Página inteira"
-    },
-    "previous": "Tarefa anterior",
-    "next": "Próxima tarefa"
+    }
   },
   "item": {
     "menu": {
