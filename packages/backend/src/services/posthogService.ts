@@ -1,5 +1,6 @@
 import { PostHog } from 'posthog-node';
 import { shouldEmitExternalIntegrations } from '../config/environment';
+import { keepWordsOutOfAiEvents } from './aiEventPrivacy';
 
 /**
  * Server-side PostHog client.
@@ -16,7 +17,7 @@ const apiKey = process.env.POSTHOG_API_KEY;
 const host = process.env.POSTHOG_HOST ?? 'https://us.i.posthog.com';
 
 const client: PostHog | null = apiKey
-  ? new PostHog(apiKey, { host, flushAt: 1, flushInterval: 0 })
+  ? new PostHog(apiKey, { host, flushAt: 1, flushInterval: 0, before_send: keepWordsOutOfAiEvents })
   : null;
 
 export const isPostHogConfigured = (): boolean => client !== null;

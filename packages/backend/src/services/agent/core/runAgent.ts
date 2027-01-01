@@ -965,15 +965,13 @@ export async function runAgent(
       iterationOps.push(op);
 
       // One $ai_span per executed tool, attached to this turn's trace so
-      // tools show up nested under the generation in AI observability.
+      // tools show up nested under the generation in AI observability. Never
+      // its arguments or result: they hold the person's tasks and notes.
       if (observabilityEnabled) {
         captureServer(ctx.userId, '$ai_span', {
           $ai_trace_id: traceId,
           $ai_span_id: randomUUID(),
           $ai_span_name: tc.name,
-          $ai_input_state: parsedArgs,
-          // Never the raw row: a stored description may carry files as base64.
-          $ai_output_state: toModelVisible(result!),
           $ai_latency: (Date.now() - toolStartedAt) / 1000,
           $ai_is_error: !result!.success,
           iteration,
