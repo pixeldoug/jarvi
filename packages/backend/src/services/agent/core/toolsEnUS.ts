@@ -145,7 +145,7 @@ const TOOL_TEXT_EN: Partial<Record<ToolName, ToolTextOverlay>> = {
   },
   offer_choices: {
     description:
-      'Shows the question as a quick-reply artifact (tappable buttons) in the web chat. Use it ONLY when you need an answer now and already have 2 to 5 concrete options. One question per turn. Good for a due date, a reminder, insurance, which clinic, yes/no, today/this week/all. Do NOT write the options as bullets in the text. Do NOT use it to list tasks or facts, or as a form with several fields at once.',
+      'Shows the question as a quick-reply artifact (tappable buttons) in the web chat. Use it ONLY when you need an answer now and already have 2 to 5 concrete options. One question per turn. Good for a due date, a reminder, insurance, which clinic, yes/no. Do NOT write the options as bullets in the text. Do NOT use it to list tasks or facts, or as a form with several fields at once.',
     params: {
       question: 'The concrete question shown above the buttons (e.g. "In-network or out-of-pocket?").',
       choices:

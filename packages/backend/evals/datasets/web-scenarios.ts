@@ -224,9 +224,11 @@ export const WEB_SCENARIOS: EvalScenario[] = [
     tags: ['web', 'task-mode', 'description-update', 'tool-calling'],
   },
 
-  // ── Scope clarification ───────────────────────────────────────────────────
+  // ── Listing without a period ──────────────────────────────────────────────
   {
-    name: 'web/scope-clarification-before-listing',
+    // "quais são minhas tarefas?" gets the list (overdue + today first, then
+    // the next days), never a scope question back.
+    name: 'web/lists-tasks-without-period',
     channel: 'web',
     input: 'quais são minhas tarefas?',
     contextOverrides: {
@@ -236,16 +238,11 @@ export const WEB_SCENARIOS: EvalScenario[] = [
         makeTask({ title: 'Tarefa C', due_date: YESTERDAY }),
       ],
     },
-    mustNotCallTool: ['create_task', 'update_task', 'delete_task'],
-    mustContain: ['hoje', 'semana'],
-    // NOT '**': the current web formatting rules REQUIRE **negrito** to
-    // highlight key info ("Use **negrito** para destacar informações-chave"),
-    // and the agent correctly bolds the actual scope options being offered
-    // (e.g. "Quer ver **as de hoje, da semana, ou todas**?"). Only structural
-    // markdown that doesn't belong in a 1-line question stays forbidden.
-    mustNotContain: ['Tarefa A', 'Tarefa B', 'Tarefa C', '###'],
-    idealOutput: 'Quer ver as de hoje, da semana, ou todas?',
-    tags: ['web', 'scope', 'clarification'],
+    mustNotCallTool: ['create_task', 'update_task', 'delete_task', 'offer_choices'],
+    mustContain: ['Tarefa A', 'Tarefa B', 'Tarefa C'],
+    mustNotContain: ['Quer ver as de hoje', 'da semana, ou todas', '###'],
+    idealOutput: 'Lista curta: Tarefa C (vencida), Tarefa A (hoje), Tarefa B (amanhã).',
+    tags: ['web', 'scope', 'listing'],
   },
 
   // ── Overdue handling on web ───────────────────────────────────────────────
