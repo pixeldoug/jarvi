@@ -11,6 +11,7 @@ import { restoreAttributionToUrl } from './lib/attribution';
 import { trackPixelPage } from './lib/metaPixel';
 import { initOpenAiPixel } from './lib/openaiPixel';
 import { dropInAppBrowserExceptions } from './lib/dropInAppBrowserExceptions';
+import { readSignupPlan } from './lib/signupPlan';
 import { takeSignupTasks } from './lib/signupTasks';
 import { takeUrlSecrets } from './lib/urlSecrets';
 
@@ -20,6 +21,8 @@ import { takeUrlSecrets } from './lib/urlSecrets';
 takeUrlSecrets();
 takeSignupTasks();
 restoreAttributionToUrl();
+// Kept from the start: the sign-up may go on without the prices on screen.
+readSignupPlan();
 
 const posthogKey = import.meta.env.VITE_PUBLIC_POSTHOG_KEY;
 

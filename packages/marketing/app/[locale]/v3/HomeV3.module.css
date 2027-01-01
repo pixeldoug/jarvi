@@ -188,6 +188,25 @@
   transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.nav .navLocale {
+  margin: 0 0 0 calc(10 * var(--u));
+  border-color: rgb(255 255 255 / 0.32);
+}
+
+.navLocale a {
+  color: #fff;
+}
+
+.navWide,
+.navLogin {
+  display: contents;
+}
+
+.navMenu,
+.navMenuLogin {
+  display: none;
+}
+
 .navStuck {
   top: calc(16 * var(--u));
   width: max(520px, calc(560 * var(--u)));
@@ -318,6 +337,8 @@
   overflow: hidden;
   white-space: nowrap;
   pointer-events: none;
+  /* An example, not what the person wrote. */
+  color: #626b96;
 }
 
 .typed::after {
@@ -1432,11 +1453,17 @@
   margin-top: calc(16 * var(--u));
 }
 
+.refund,
 .stripe {
   margin-top: calc(10 * var(--u));
 }
 
+.refund {
+  text-wrap: balance;
+}
+
 .card,
+.refund,
 .stripe {
   font-size: max(14px, calc(16 * var(--u)));
   letter-spacing: -0.02em;
@@ -1660,6 +1687,11 @@
   font-size: max(16px, calc(18 * var(--u)));
   line-height: 1.45;
   letter-spacing: -0.01em;
+}
+
+.questions details p a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* The day ends in the blue it started with. */
@@ -1928,13 +1960,26 @@
 
   .nav {
     --pad: calc(8 * var(--u));
+    --nav-menu-inset: 12px;
     top: calc(14 * var(--u));
     width: 100%;
     padding: 0 calc(16 * var(--u));
   }
 
-  .navPricing {
+  .navWide {
     display: none;
+  }
+
+  .navMenu {
+    display: contents;
+  }
+
+  .navMenu > button {
+    margin-left: 3px;
+  }
+
+  .nav .navLocale {
+    margin: 0;
   }
 
   .navButton {
@@ -1945,14 +1990,20 @@
   /* On tablets the frame is a phone at twice the size; the pill is not. */
   .navStuck {
     --u: min(100vw / 390, 1.2px);
+    --nav-menu-inset: 0px;
     top: calc(10 * var(--u));
     width: calc(366 * var(--u));
     padding: calc(6 * var(--u)) calc(6 * var(--u)) calc(6 * var(--u)) calc(16 * var(--u));
   }
 
-  @media (max-width: 350px) {
-    .navButton {
-      padding: 0 10px;
+  /* Below 375px the log in goes to the menu. */
+  @media (max-width: 374px) {
+    .navLogin {
+      display: none;
+    }
+
+    .navMenuLogin {
+      display: contents;
     }
   }
 

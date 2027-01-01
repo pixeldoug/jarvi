@@ -31,12 +31,14 @@ export async function generateMetadata({ params }: Pick<PageProps, 'params'>): P
   const offer: PlanOffer | undefined = raw ? JSON.parse(raw) : undefined;
   const plans = await getTranslations({ locale, namespace: 'v2.plans' });
 
-  return buildPageMetadata({
+  const metadata = await buildPageMetadata({
     locale,
     href: '/precos',
     title: t('title'),
     description: offer && offer.variant !== 'A' ? plans(offer.variant === 'B' ? 'noCardIntro' : 'cardIntro') : t('description'),
   });
+  // Out of search: the prices people find are the ones on the home page.
+  return { ...metadata, alternates: undefined, robots: { index: false, follow: false } };
 }
 
 export default async function Page({ params, searchParams }: PageProps) {

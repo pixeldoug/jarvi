@@ -1,4 +1,4 @@
-import { landingOffer, officialOffer, OFFER_COOKIE, OFFER_HEADER, OFFER_PATHS } from './app/lib/chatgptOffer';
+import { landingOffer, officialOffer, OFFER_COOKIE, OFFER_HEADER, OFFER_PATHS, PRICING_PATHS } from './app/lib/chatgptOffer';
 import createMiddleware from 'next-intl/middleware';
 import { NextResponse, type NextRequest } from 'next/server';
 
@@ -99,6 +99,15 @@ export default async function proxy(request: NextRequest) {
   request.headers.delete(OFFER_HEADER);
   // The official offer replaces the experiment, including a visit drawn before.
   const official = await officialOffer(request);
+  // Its home page has the whole offer, so the pricing page sends people there.
+  // Permanent for search engines, never stored by browsers: another offer
+  // brings the page back.
+  if (official?.variant === 'C' && PRICING_PATHS.includes(nextUrl.pathname)) {
+    const url = nextUrl.clone();
+    url.pathname = nextUrl.pathname === '/precos' ? '/' : '/en';
+    url.hash = 'v3-pricing';
+    return NextResponse.redirect(url, { status: 308, headers: { 'Cache-Control': 'no-store' } });
+  }
   const running = !process.env.JARVI_OFFICIAL_OFFER?.trim() && process.env.JARVI_CHATGPT_OFFER_V2 === 'running';
   const offer = running ? await landingOffer(request) : undefined;
   if (official) request.headers.set(OFFER_HEADER, JSON.stringify(official));

@@ -10,6 +10,7 @@ import { DeleteAccountDialog } from '../account/SettingsDialog/DeleteAccountDial
 import { Button, Logo, toast } from '../../ui';
 import { SubscriptionActions } from './SubscriptionActions';
 import styles from './UpgradeDialog/UpgradeDialog.module.css';
+import { readSignupPlan } from '../../../lib/signupPlan';
 import type { UpsellPlanId } from './usePlanOptions';
 
 type Price = { plan: UpsellPlanId; currency: string; amount: number };
@@ -31,6 +32,10 @@ function OfferCheckout({ variant, again }: { variant: 'B' | 'C'; again: boolean 
     queryFn: () => withSession(() => apiClient.get<{ prices: Price[] }>('/api/subscriptions/prices')),
     retry: false,
   });
+
+  // The plan chosen on the site comes first.
+  const [chosen] = useState(readSignupPlan);
+  const prices = [...(query.data?.prices ?? [])].sort((a, b) => Number(b.plan === chosen) - Number(a.plan === chosen));
 
   async function checkout(price: Price) {
     setBusy(true);
@@ -55,7 +60,7 @@ function OfferCheckout({ variant, again }: { variant: 'B' | 'C'; again: boolean 
       {query.isLoading && <p role="status">{t('status.loading', { ns: 'common' })}</p>}
       {(query.isError || failed) && <p role="alert">{t('card.unavailable')}</p>}
       <div className={styles.plansGrid}>
-        {query.data?.prices.map((price) => (
+        {prices.map((price) => (
           <div key={price.plan} className={styles.planCard}>
             <div className={styles.planCardInfo}>
               <h2 className={styles.planCardTitle}>{t(`plans.names.${price.plan}`)}</h2>
@@ -68,7 +73,7 @@ function OfferCheckout({ variant, again }: { variant: 'B' | 'C'; again: boolean 
                 </p>
               )}
             </div>
-            <Button fullWidth disabled={busy} onClick={() => void checkout(price)}>{t(paysNow ? 'noCard.start' : 'card.start')}</Button>
+            <Button fullWidth variant={chosen && price.plan !== chosen ? 'secondary' : 'primary'} disabled={busy} onClick={() => void checkout(price)}>{t(paysNow ? 'noCard.start' : 'card.start')}</Button>
           </div>
         ))}
       </div>

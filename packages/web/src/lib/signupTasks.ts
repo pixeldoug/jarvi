@@ -19,12 +19,14 @@ const clean = (values: unknown[]): string[] =>
     .filter(Boolean)
     .slice(0, MAX_TASKS);
 
+/** Every spelling the router takes: `/Criar-Conta` and `/criar-conta/` too. */
+export const isSignupPath = (pathname: string): boolean => /^\/criar-conta\/*$/i.test(pathname);
+
 /** True when this address brought tasks. */
 export function takeSignupTasks(): boolean {
   const url = new URL(window.location.href);
   const params = new URLSearchParams(url.hash.slice(1));
-  // Every spelling the router takes: `/Criar-Conta` and `/criar-conta/` too.
-  if (!/^\/criar-conta\/*$/i.test(url.pathname) || !params.has(PARAM)) return false;
+  if (!isSignupPath(url.pathname) || !params.has(PARAM)) return false;
   try {
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(clean(params.getAll(PARAM))));
   } catch {

@@ -2,6 +2,7 @@
   "recovery": {
     "changed": "A oferta mudou em outra aba. Confira as condições e tente de novo.",
     "newAccounts": "Para contas novas",
+    "noAccount": "Ainda não existe conta com esse acesso. Para criar uma, confira as condições e continue.",
     "gmail": "Desconectar Gmail",
     "calendar": "Desconectar Google Calendar",
     "gmailConfirm": "A Jarvi deixará de consultar seu Gmail. Desconectar?",
@@ -21,7 +22,12 @@
   "card": {
     "title": "Teste o Jarvi Pro por 7 dias",
     "intro": "Oferta apenas do Pro. O teste de 7 dias exige cartão de crédito. Cancele antes do fim do teste para evitar a primeira cobrança.",
-    "terms": "O teste começa quando você confirma o cartão de crédito no Stripe. Durante os 7 dias, não há cobrança. Depois, a assinatura é cobrada automaticamente a cada mês ou ano, conforme sua escolha. Cancele em Gerenciar Plano antes do fim do teste para evitar a primeira cobrança. O cancelamento durante o teste encerra o acesso imediatamente.",
+    "afterTrial": {
+      "monthly": "Depois do teste, {{monthly}} por mês no plano mensal.",
+      "annual": "Depois do teste, {{annual}} por ano no plano anual.",
+      "both": "Depois do teste, {{monthly}} por mês ou {{annual}} por ano."
+    },
+    "terms": "O teste começa quando você confirma o cartão de crédito no Stripe. Durante os 7 dias, não há cobrança. Depois, a assinatura é cobrada automaticamente a cada mês ou ano, conforme sua escolha. Cancele em Gerenciar Plano antes do fim do teste para evitar a primeira cobrança. O cancelamento durante o teste encerra o acesso imediatamente. Se houver cobrança e você não quiser continuar, escreva para hello@jarvi.life e devolvemos o valor.",
     "monthly": "{{amount}} por mês",
     "annual": "{{amount}} por ano",
     "annualPerMonth": "Equivale a {{amount}} por mês.",

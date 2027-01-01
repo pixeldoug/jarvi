@@ -59,6 +59,14 @@
   z-index: 2;
 }
 
+/* In the corner, so the form never pushes it out of sight. */
+.language {
+  position: absolute;
+  top: var(--sizes-6);
+  right: var(--sizes-6);
+  z-index: 2;
+}
+
 .preparingPreviewBadge {
   position: absolute;
   top: var(--sizes-6);
@@ -202,7 +210,7 @@
 
 /* Same reason: on a short desktop window the panel gives the email sign-up
    part of its top and bottom padding (the logo still clears the title). */
-@media (min-width: 769px) and (max-height: 820px) {
+@media (min-width: 769px) and (max-height: 940px) {
   .panelAccount {
     padding-top: 88px;
     padding-bottom: 40px;
@@ -260,6 +268,12 @@
   font-size: var(--typography-body-md-font-size);
   line-height: var(--typography-body-md-line-height);
   color: var(--semantic-content-primary);
+}
+
+.accountNotes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sizes-2);
 }
 
 .helperText {

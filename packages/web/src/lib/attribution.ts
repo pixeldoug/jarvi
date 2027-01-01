@@ -1,3 +1,5 @@
+import type { Locale } from '@jarvi/shared';
+
 /**
  * Paid-traffic identifiers that must survive jarvi.life → app.jarvi.life.
  * Keep this list in sync with `packages/marketing/app/lib/attribution.ts`.
@@ -155,6 +157,8 @@ export interface OfferVisit {
   id: string;
   variant: string;
   campaign: string;
+  /** Official offer only, in the currency of the language on screen. */
+  prices?: { currency: string; monthly: number; annual: number };
 }
 
 /**
@@ -162,13 +166,16 @@ export interface OfferVisit {
  * brought the person here. null = standard Grátis/Pro; undefined = no answer
  * (sign-up still works, and the API applies the offer in force).
  */
-export async function fetchOfficialOffer(apiUrl: string): Promise<OfferVisit | null | undefined> {
+export async function fetchOfficialOffer(apiUrl: string, locale: Locale): Promise<OfferVisit | null | undefined> {
   try {
-    const response = await fetch(`${apiUrl}/api/subscriptions/official-offer`);
+    const response = await fetch(`${apiUrl}/api/subscriptions/official-offer?locale=${locale}`);
     if (response.status === 204) return null;
     if (!response.ok) return undefined;
-    const { id, variant } = (await response.json()) as Partial<OfferVisit>;
-    return id && (variant === 'B' || variant === 'C') ? { id, variant, campaign: 'official' } : undefined;
+    const { id, variant, currency, monthly, annual } =
+      (await response.json()) as Partial<OfferVisit & NonNullable<OfferVisit['prices']>>;
+    if (!id || (variant !== 'B' && variant !== 'C')) return undefined;
+    const prices = currency && monthly && annual ? { currency, monthly, annual } : undefined;
+    return { id, variant, campaign: 'official', prices };
   } catch {
     return undefined;
   }

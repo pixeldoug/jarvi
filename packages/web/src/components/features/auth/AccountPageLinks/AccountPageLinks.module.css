@@ -1,0 +1,20 @@
+.terms {
+  flex-shrink: 0;
+  margin: 0;
+  font-family: var(--font-font-family-font-ui);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--semantic-content-secondary);
+  text-align: center;
+  text-wrap: balance;
+}
+
+.terms a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.terms a:hover {
+  color: var(--semantic-content-primary);
+}

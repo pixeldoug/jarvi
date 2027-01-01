@@ -52,8 +52,9 @@ const nextConfig = {
         // sends an empty error shell. This afterFiles rewrite runs after
         // public files and static routes (robots.txt, sitemap.xml) are checked,
         // and sends it to a path no route matches, so app/global-not-found.tsx
-        // renders the 404 on the server.
-        source: '/:file([^/]*\\.[^/]*)',
+        // renders the 404 on the server. Not `/pt-BR.rsc` and the like: on Vercel
+        // that is the home page itself, being prefetched.
+        source: '/:file((?!(?:pt-BR|en-US)\\.)[^/]*\\.[^/]*)',
         destination: '/pt-BR/:file',
       },
     ];

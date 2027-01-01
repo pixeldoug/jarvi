@@ -70,8 +70,8 @@
   },
   "cta": {
     "title": "Ready to give it a try?",
-    "description": "Be one of the first to try Jarvi and help shape it with your feedback",
-    "button": "Create your account"
+    "description": "Jot down tasks in seconds, organize at your pace. Try 7 days free.",
+    "button": "Try 7 days free"
   },
   "footer": {
     "madeBy": "{year} – A company built by <link>Strides Digital</link>",
@@ -750,6 +750,7 @@
       "billedAnnual": "Billed yearly at {total}, or {monthly} on the monthly plan.",
       "billedMonthly": "On the yearly plan, it is {annual} a month.",
       "card": "Add your card and try it for 7\u00a0days without\u00a0paying\u00a0anything.",
+      "refund": "Forgot to cancel? Just write to us and we'll refund you.",
       "stripe": "Secure payment, processed by",
       "f1": "Create unlimited tasks and notes",
       "f2": "Record and let AI transcribe and summarize",
@@ -784,6 +785,10 @@
       "cancel": {
         "q": "What if I don't like it?",
         "a": "Cancel in Manage Plan during the trial and nothing is charged. Access ends right away."
+      },
+      "refund": {
+        "q": "I forgot to cancel. Now what?",
+        "a": "No worries. If you were charged, write to <mail>hello@jarvi.life</mail> and we'll give the money back. Your subscription is canceled and your Pro access ends."
       },
       "noAi": {
         "q": "Can I use it without AI?",

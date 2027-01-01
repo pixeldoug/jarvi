@@ -1,11 +1,12 @@
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Logo } from '../../components/ui';
+import { SiteLogo, TermsAcceptance } from '../../components/features/auth/AccountPageLinks';
 import { WhatsAppPhoneAuth } from '../../components/features/auth/WhatsAppPhoneAuth';
 import { useForceTheme } from '../../hooks/useForceTheme';
 import { readOAuthNext } from '../../lib/oauthNext';
 import { LanguageSelect } from '../../components/features/account/LanguageSelect';
 import { NewAccountTerms } from './NewAccountTerms';
+import { useNewAccountTerms } from './useNewAccountTerms';
 import styles from './Login.module.css';
 
 export const WhatsAppLogin: React.FC = () => {
@@ -13,16 +14,20 @@ export const WhatsAppLogin: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useTranslation('auth');
+  const terms = useNewAccountTerms();
 
   return (
     <div className={styles.container}>
       <div className={styles.loginWrapper}>
-        <Logo className={styles.logo} />
+        <SiteLogo className={styles.logo} />
+        <LanguageSelect variant="menu" dropdownTheme="light" className={styles.language} />
 
         <div className={styles.loginContent}>
-          <NewAccountTerms />
+          <NewAccountTerms {...terms} />
           <WhatsAppPhoneAuth
             source="login"
+            termsHeld={terms.held}
+            onTermsNeeded={terms.showTerms}
             onSuccess={(user) => {
               const next = readOAuthNext(location.search);
               if (next) {
@@ -55,9 +60,7 @@ export const WhatsAppLogin: React.FC = () => {
                   {t('login.withEmail')}
                 </button>
               </div>
-              <div className={styles.footer}>
-                <LanguageSelect variant="menu" dropdownTheme="light" />
-              </div>
+              <TermsAcceptance />
             </div>
           </WhatsAppPhoneAuth>
         </div>

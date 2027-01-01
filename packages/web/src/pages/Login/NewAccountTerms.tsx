@@ -1,15 +1,15 @@
 import { useTranslation } from 'react-i18next';
-import { useAuth } from '../../contexts/AuthContext';
+import { OfferTerms } from '../../components/features/subscription/OfferTerms';
+import type { NewAccountTermsState } from './useNewAccountTerms';
 import styles from './Login.module.css';
 
-export function NewAccountTerms() {
-  const { signupVisit, user } = useAuth();
+export function NewAccountTerms({ offer, noAccount }: NewAccountTermsState) {
   const { t } = useTranslation('subscription');
-  if (user || !signupVisit || signupVisit.variant === 'A') return null;
+  if (!offer) return null;
   return (
-    <p className={styles.offer}>
-      <strong>{t('recovery.newAccounts')}</strong><br />
-      {t(signupVisit.variant === 'B' ? 'noCard.intro' : 'card.intro')}
+    <p className={styles.offer} role={noAccount ? 'alert' : undefined}>
+      <strong>{t(noAccount ? 'recovery.noAccount' : 'recovery.newAccounts')}</strong><br />
+      <OfferTerms offer={offer} />
     </p>
   );
 }
