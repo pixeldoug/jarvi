@@ -1,6 +1,6 @@
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { LegalLinks, SiteLogo } from '../../components/features/auth/AccountPageLinks';
+import { SiteLogo, TermsAcceptance } from '../../components/features/auth/AccountPageLinks';
 import { WhatsAppPhoneAuth } from '../../components/features/auth/WhatsAppPhoneAuth';
 import { useForceTheme } from '../../hooks/useForceTheme';
 import { readOAuthNext } from '../../lib/oauthNext';
@@ -60,7 +60,7 @@ export const WhatsAppLogin: React.FC = () => {
                   {t('login.withEmail')}
                 </button>
               </div>
-              <LegalLinks />
+              <TermsAcceptance />
             </div>
           </WhatsAppPhoneAuth>
         </div>

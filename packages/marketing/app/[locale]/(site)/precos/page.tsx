@@ -49,7 +49,6 @@ export default async function Page({ params, searchParams }: PageProps) {
   return (
     <PricingPage
       offer={offer ? JSON.parse(offer) : undefined}
-      initialBilling={query.plan === 'annual' || query.plan === 'monthly' ? query.plan : undefined}
       initialLoginHref={withAttributionFromSearch(`${APP_URL}${APP_LOGIN_PATH}`, query, locale)}
       initialSignupHref={withAttributionFromSearch(`${APP_URL}${APP_SIGNUP_PATH}`, query, locale)}
     />

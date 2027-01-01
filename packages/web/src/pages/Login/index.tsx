@@ -4,7 +4,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Button, Input, PasswordInput, Divider } from '../../components/ui';
 import { GoogleLogin } from '../../components/features/auth';
-import { LegalLinks, SiteLogo } from '../../components/features/auth/AccountPageLinks';
+import { SiteLogo, TermsAcceptance } from '../../components/features/auth/AccountPageLinks';
 import { useForceTheme } from '../../hooks/useForceTheme';
 import { readOAuthNext } from '../../lib/oauthNext';
 import { LanguageSelect } from '../../components/features/account/LanguageSelect';
@@ -159,7 +159,7 @@ export const Login: React.FC = () => {
                   {t('login.withWhatsapp')}
                 </button>
               </div>
-              <LegalLinks />
+              <TermsAcceptance />
             </div>
           </div>
         </div>

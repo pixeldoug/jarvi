@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Button } from '../../components/Button/Button';
-import { withPlan } from '../../lib/appLinks';
 import type { OfferPrices } from '../../lib/chatgptOffer';
 import type { GoAttributed } from './SiteChrome';
 import { defaultBilling, formatMoney, type Billing } from './precos/pricingData';
@@ -39,8 +38,6 @@ export function ProOfferCard({ offer, billing, signupHref, goAttributed, childre
   const monthly = (billing ?? defaultBilling(offer)) === 'monthly';
   const money = (minor: number, months = 1) => formatMoney(minor / (100 * months), offer.currency, locale);
   const Title = billing ? 'h2' : 'h3';
-  // Only when the person picked the interval here.
-  const href = billing ? withPlan(signupHref, billing) : signupHref;
 
   return (
     <article className={styles.card}>
@@ -71,7 +68,7 @@ export function ProOfferCard({ offer, billing, signupHref, goAttributed, childre
               strong: (text) => <strong>{text}</strong>,
             })}
           </p>
-          <Button className={chrome.poppinsButton} href={href} size="lg" onClick={(e) => goAttributed(e, 'plan_pro')}>
+          <Button className={chrome.poppinsButton} href={signupHref} size="lg" onClick={(e) => goAttributed(e, 'plan_pro')}>
             {t('plans.tryPro')}
           </Button>
         </div>

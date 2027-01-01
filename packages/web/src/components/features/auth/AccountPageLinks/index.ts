@@ -1,1 +1,1 @@
-export { LegalLinks, SiteLogo } from './AccountPageLinks';
+export { SiteLogo, TermsAcceptance } from './AccountPageLinks';

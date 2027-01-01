@@ -27,7 +27,7 @@
       "annual": "After the trial, {{annual}} per year on the annual plan.",
       "both": "After the trial, {{monthly}} per month or {{annual}} per year."
     },
-    "terms": "Your trial starts when you confirm your credit card on Stripe. There is no charge for 7 days. After that, your subscription renews automatically each month or year, depending on your choice. Cancel under Manage Plan before the trial ends to avoid the first charge. Canceling during the trial ends access immediately.",
+    "terms": "Your trial starts when you confirm your credit card on Stripe. There is no charge for 7 days. After that, your subscription renews automatically each month or year, depending on your choice. Cancel under Manage Plan before the trial ends to avoid the first charge. Canceling during the trial ends access immediately. If you are charged and don't want to continue, write to hello@jarvi.life and we'll refund you.",
     "monthly": "{{amount}} per month",
     "annual": "{{amount}} per year",
     "annualPerMonth": "Works out to {{amount}} per month.",

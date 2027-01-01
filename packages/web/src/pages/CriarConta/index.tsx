@@ -13,7 +13,7 @@ import { Button, Divider, Input, Logo, PasswordInput } from '../../components/ui
 import { GoogleLogin } from '../../components/features/auth';
 import { WhatsAppPhoneAuth } from '../../components/features/auth/WhatsAppPhoneAuth';
 import { LanguageSelect } from '../../components/features/account/LanguageSelect';
-import { LegalLinks, SiteLogo } from '../../components/features/auth/AccountPageLinks';
+import { SiteLogo, TermsAcceptance } from '../../components/features/auth/AccountPageLinks';
 import { OfferTerms } from '../../components/features/subscription/OfferTerms';
 import { useForceTheme } from '../../hooks/useForceTheme';
 import { trackPixel, getFbCookies, generateEventId } from '../../lib/metaPixel';
@@ -837,7 +837,6 @@ export function CriarConta() {
             </button>
           </div>
         )}
-        <LegalLinks />
       </div>
     </WhatsAppPhoneAuth>
   );
@@ -914,7 +913,6 @@ export function CriarConta() {
             {t('account.withWhatsapp')}
           </button>
         </div>
-        <LegalLinks />
       </div>
     </div>
   );
@@ -1237,6 +1235,8 @@ export function CriarConta() {
               )}
               {step === 'email' ? renderEmailStep() : renderWhatsappStep()}
             </div>
+            {/* Outside the part that scrolls: in sight on any screen, before any button. */}
+            <TermsAcceptance />
             <StepperDots totalSteps={flowSteps.length} currentStep={currentStepIndex} />
           </div>
         )}

@@ -1,4 +1,4 @@
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { useLocale } from '../../../../i18n';
 import { siteLink } from '../../../../lib/siteLinks';
 import { Logo } from '../../../ui';
@@ -14,14 +14,23 @@ export function SiteLogo({ className }: { className?: string }) {
   );
 }
 
-/** Terms and privacy, in another tab so what was typed in the form stays. */
-export function LegalLinks() {
+/**
+ * Going on accepts the Terms (Google and WhatsApp can open an account from the
+ * sign-in screens too). In another tab, so what was typed in the form stays.
+ */
+export function TermsAcceptance() {
   const { t } = useTranslation('auth');
   const locale = useLocale();
   return (
-    <p className={styles.legal}>
-      <a href={siteLink('terms', locale)} target="_blank" rel="noreferrer">{t('siteLinks.terms')}</a>
-      <a href={siteLink('privacy', locale)} target="_blank" rel="noreferrer">{t('siteLinks.privacy')}</a>
+    <p className={styles.terms}>
+      <Trans
+        t={t}
+        i18nKey="siteLinks.accept"
+        components={{
+          terms: <a href={siteLink('terms', locale)} target="_blank" rel="noreferrer" />,
+          privacy: <a href={siteLink('privacy', locale)} target="_blank" rel="noreferrer" />,
+        }}
+      />
     </p>
   );
 }

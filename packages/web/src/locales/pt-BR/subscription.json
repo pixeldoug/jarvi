@@ -27,7 +27,7 @@
       "annual": "Depois do teste, {{annual}} por ano no plano anual.",
       "both": "Depois do teste, {{monthly}} por mês ou {{annual}} por ano."
     },
-    "terms": "O teste começa quando você confirma o cartão de crédito no Stripe. Durante os 7 dias, não há cobrança. Depois, a assinatura é cobrada automaticamente a cada mês ou ano, conforme sua escolha. Cancele em Gerenciar Plano antes do fim do teste para evitar a primeira cobrança. O cancelamento durante o teste encerra o acesso imediatamente.",
+    "terms": "O teste começa quando você confirma o cartão de crédito no Stripe. Durante os 7 dias, não há cobrança. Depois, a assinatura é cobrada automaticamente a cada mês ou ano, conforme sua escolha. Cancele em Gerenciar Plano antes do fim do teste para evitar a primeira cobrança. O cancelamento durante o teste encerra o acesso imediatamente. Se houver cobrança e você não quiser continuar, escreva para hello@jarvi.life e devolvemos o valor.",
     "monthly": "{{amount}} por mês",
     "annual": "{{amount}} por ano",
     "annualPerMonth": "Equivale a {{amount}} por mês.",

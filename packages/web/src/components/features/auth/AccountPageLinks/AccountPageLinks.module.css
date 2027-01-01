@@ -1,20 +1,20 @@
-.legal {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 4px 16px;
+.terms {
+  flex-shrink: 0;
   margin: 0;
   font-family: var(--font-font-family-font-ui);
   font-size: 13px;
   line-height: 20px;
+  color: var(--semantic-content-secondary);
+  text-align: center;
+  text-wrap: balance;
 }
 
-.legal a {
-  color: var(--semantic-content-secondary);
+.terms a {
+  color: inherit;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
-.legal a:hover {
+.terms a:hover {
   color: var(--semantic-content-primary);
 }
