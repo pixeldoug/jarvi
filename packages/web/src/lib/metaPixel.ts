@@ -147,7 +147,8 @@ function loadPixel(pixelId: string): void {
 /** Call with every address the app shows: counts the sign-in and sign-up ones, ignores the rest. */
 export function trackPixelPage(pathname: string): void {
   if (typeof window === 'undefined' || !PIXEL_ID) return;
-  const path = pathname.replace(/(.)\/+$/, '$1');
+  // The router takes `/Criar-Conta` and `/criar-conta/` too.
+  const path = pathname.replace(/(.)\/+$/, '$1').toLowerCase();
   if (path === lastPath) return;
   // An ad click may land on any address, so its id is kept even where the Pixel stays out.
   if (lastPath === null) ensureMetaCookies();
