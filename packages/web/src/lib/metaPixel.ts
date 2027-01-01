@@ -5,6 +5,10 @@
  * `eventID` (for browser↔CAPI deduplication), and reads the `_fbc`/`_fbp`
  * cookies so they can be forwarded to the backend for server-side matching.
  *
+ * It measures sign-ups, so it only runs on the sign-in and sign-up screens
+ * (`PIXEL_PATHS`) and only sends the events written in this repo. The rest of
+ * the app is the person's own content, out of reach of ad networks.
+ *
  * CompleteRegistration is intentionally NOT fired here — it is sent server-side
  * via the Conversions API because email verification can happen off-session or
  * on another device.
@@ -14,6 +18,8 @@ type FbqFn = ((...args: unknown[]) => void) & {
   queue?: unknown[];
   loaded?: boolean;
   version?: string;
+  disablePushState?: boolean;
+  allowDuplicatePageViews?: boolean;
 };
 
 declare global {
@@ -27,7 +33,20 @@ const PIXEL_ID = import.meta.env.VITE_PUBLIC_META_PIXEL_ID as string | undefined
 
 const COOKIE_MAX_AGE_SECONDS = 90 * 24 * 60 * 60;
 
+/**
+ * The only screens where the Pixel loads. On `/criar-conta` people write their
+ * name, answers and first tasks, so the automatic events stay off (`loadPixel`).
+ */
+const PIXEL_PATHS: ReadonlySet<string> = new Set([
+  '/login',
+  '/login/whatsapp',
+  '/criar-conta',
+  '/verify-pending',
+  '/verify-email',
+]);
+
 let initialized = false;
+let lastPath: string | null = null;
 
 function isJarviHost(hostname: string): boolean {
   return hostname === 'jarvi.life' || hostname.endsWith('.jarvi.life');
@@ -85,11 +104,7 @@ function ensureMetaCookies(): FbCookies {
   return { fbc, fbp };
 }
 
-export function initMetaPixel(): void {
-  if (initialized || typeof window === 'undefined' || !PIXEL_ID) return;
-
-  ensureMetaCookies();
-
+function loadPixel(pixelId: string): void {
   /* eslint-disable */
   (function (f: any, b: Document, e: string, v: string) {
     if (f.fbq) return;
@@ -117,9 +132,30 @@ export function initMetaPixel(): void {
         }`,
       }
     : {};
-  window.fbq?.('init', PIXEL_ID, {}, initOpts);
-  window.fbq?.('track', 'PageView');
+  if (window.fbq) {
+    // No automatic events: the script stays in memory after signing in, and must
+    // not watch clicks or address changes there. These go before `init`.
+    window.fbq.disablePushState = true;
+    // Without it only the first `PageView` of a load is sent.
+    window.fbq.allowDuplicatePageViews = true;
+    window.fbq('set', 'autoConfig', false, pixelId);
+    window.fbq('init', pixelId, {}, initOpts);
+  }
   initialized = true;
+}
+
+/** Call with every address the app shows: counts the sign-in and sign-up ones, ignores the rest. */
+export function trackPixelPage(pathname: string): void {
+  if (typeof window === 'undefined' || !PIXEL_ID) return;
+  // The router takes `/Criar-Conta` and `/criar-conta/` too.
+  const path = pathname.replace(/(.)\/+$/, '$1').toLowerCase();
+  if (path === lastPath) return;
+  // An ad click may land on any address, so its id is kept even where the Pixel stays out.
+  if (lastPath === null) ensureMetaCookies();
+  lastPath = path;
+  if (!PIXEL_PATHS.has(path)) return;
+  if (!initialized) loadPixel(PIXEL_ID);
+  window.fbq?.('track', 'PageView');
 }
 
 export interface TrackOptions {

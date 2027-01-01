@@ -4,6 +4,8 @@
  * Runs before React hydrates so (1) `_fbc`/`_fbp` exist on `.jarvi.life` and
  * are readable by app.jarvi.life, and (2) PageView fires even if the user
  * bounces before the app bundle loads.
+ *
+ * `autoConfig` off: the Pixel only sends the events written in this repo.
  */
 export function getMetaPixelBootstrapScript(pixelId: string): string {
   if (!/^\d+$/.test(pixelId)) return '';
@@ -39,6 +41,7 @@ export function getMetaPixelBootstrapScript(pixelId: string): string {
   t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script',
   'https://connect.facebook.net/en_US/fbevents.js');
   var opts=share?{cookieDomain:'jarvi.life',cookieFlags:'domain=.jarvi.life;samesite=lax'+(location.protocol==='https:'?';secure':'')}:{};
+  fbq('set','autoConfig',false,PIXEL_ID);
   fbq('init',PIXEL_ID,{},opts);
   fbq('track','PageView');
 })();`;

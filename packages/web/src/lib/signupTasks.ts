@@ -23,7 +23,8 @@ const clean = (values: unknown[]): string[] =>
 export function takeSignupTasks(): boolean {
   const url = new URL(window.location.href);
   const params = new URLSearchParams(url.hash.slice(1));
-  if (url.pathname !== '/criar-conta' || !params.has(PARAM)) return false;
+  // Every spelling the router takes: `/Criar-Conta` and `/criar-conta/` too.
+  if (!/^\/criar-conta\/*$/i.test(url.pathname) || !params.has(PARAM)) return false;
   try {
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(clean(params.getAll(PARAM))));
   } catch {
