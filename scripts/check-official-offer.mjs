@@ -116,14 +116,14 @@ try {
     return route.abort();
   });
 
-  async function checkCard(area, { home }) {
+  async function checkCard(area) {
     const card = area.getByRole('article');
     await card.getByRole('heading', { name: 'Pro', exact: true }).waitFor();
     assert.equal(await card.count(), 1);
     const copy = (await card.innerText()).replace(/\s+/g, ' ');
-    // Monthly is the default plan. The home card also gives the annual rate and its total.
+    // Monthly is the default plan. The card also gives the annual rate and its total.
     assert.match(copy, /R\$ 34,90 ?\/mês Cobrado todo mês/);
-    if (home) assert.match(copy, /Ou R\$ 24,90 por mês no anual \(R\$ 298,80 por ano\)/);
+    assert.match(copy, /Ou R\$ 24,90 por mês no anual \(R\$ 298,80 por ano\)/);
     assert.match(copy, /Cartão de crédito obrigatório/);
     assert.match(copy, /7 dias grátis ao confirmar o cartão/);
     assert.match(copy, /Cobrança e renovação automáticas após o teste/);
@@ -152,7 +152,7 @@ try {
     await shot('home-v3-' + width);
     // The previous one keeps its own address and shows the same offer.
     await page.goto(site + from.replace('/', '/home-v2'));
-    const card = await checkCard(page.locator('#planos'), { home: true });
+    const card = await checkCard(page.locator('#planos'));
     await noFreePlan();
     await page.getByRole('link', { name: /Veja tudo o que vem no Pro/ }).waitFor();
     const footer = page.locator('section[aria-labelledby="cta-title"]');
@@ -161,32 +161,27 @@ try {
     await shot('home-cta-' + width, footer);
     await card.waitFor();
     assert.ok(!(await page.context().cookies(site)).some(cookie => cookie.name === COOKIE), 'no experiment cookie');
-    await page.goto(site + '/precos');
-    const header = page.locator('main > header');
-    await checkCard(header, { home: false });
-    await noFreePlan();
-    assert.deepEqual(await header.getByRole('radio').allInnerTexts(), ['Mensal', 'Anual']);
-    assert.equal(await page.getByRole('radio', { name: 'Mensal' }).getAttribute('aria-checked'), 'true');
-    await shot('precos-mensal-' + width, page, { fullPage: true });
-    await page.getByRole('radio', { name: 'Anual' }).click();
-    await header.getByText(/Cobrado R\$\s298,80 por ano/).waitFor();
-    assert.match(await header.getByRole('article').innerText(), /R\$\s24,90/);
-    assert.match(await page.locator('meta[name="description"]').getAttribute('content'), /7 dias com cartão de crédito/);
-    await shot('precos-anual-' + width, header);
+    // The pricing page leads to the price on the home page, keeping the link's parameters.
+    await page.goto(site + '/precos?utm_source=synthetic');
+    await page.waitForURL(site + '/?utm_source=synthetic#v3-pricing');
+    await page.locator('#v3-pricing').getByText('Esqueceu de cancelar? É só escrever que a gente devolve.').waitFor();
+    await page.waitForFunction(() => Math.abs(document.querySelector('#v3-pricing').getBoundingClientRect().top) < 140);
   }
   assert.ok(paths.length > 0 && paths.every(path => path.startsWith('GET /api/subscriptions/official-offer')));
   assert.ok(paths.length <= 2, 'the quote is cached');
-  await page.goto(site + '/en/pricing');
-  await page.getByText('Billed monthly').waitFor();
-  await page.getByRole('radio', { name: 'Yearly' }).click();
-  await page.getByText('$48 per year').first().waitFor();
-  await page.getByText('Credit card required').waitFor();
+  for (const [from, to] of [['/precos', '/#v3-pricing'], ['/en/pricing', '/en#v3-pricing']]) {
+    const response = await page.request.get(site + from, { maxRedirects: 0 });
+    assert.equal(response.status(), 308);
+    assert.equal(response.headers()['cache-control'], 'no-store');
+    assert.equal(new URL(response.headers().location, site).href, site + to);
+  }
+  assert.doesNotMatch(await (await page.request.get(site + '/sitemap.xml')).text(), /precos|pricing/);
 
   // API down: same offer from the price table. API says Grátis/Pro: the standard site.
   await page.goto(offline + '/');
   await checkV3();
   await page.goto(offline + '/home-v2');
-  await checkCard(page.locator('#planos'), { home: true });
+  await checkCard(page.locator('#planos'));
   await page.goto(standard + '/');
   await page.getByText('Começar grátis').first().waitFor();
   assert.equal(await page.getByText(/Cadastre seu cartão/).count(), 0, 'v3 is not the home page without the card offer');
@@ -195,6 +190,8 @@ try {
   await page.goto(standard + '/precos');
   await page.getByText('Para sempre').first().waitFor();
   await page.getByText('Como funciona o plano Grátis?').waitFor();
+  assert.match(await page.locator('meta[name="robots"]').getAttribute('content'), /noindex/);
+  assert.equal(await page.locator('link[rel="canonical"]').count(), 0);
   assert.equal(await page.getByRole('radio', { name: 'Anual' }).getAttribute('aria-checked'), 'true');
 
   // The new home page shows what Stripe charges today, in its currency.
@@ -240,10 +237,10 @@ try {
     await page.context().clearCookies();
   }
 
-  // The three pages have the same menu, on a computer and on a phone.
+  // Both pages have the same menu, on a computer and on a phone.
   for (const [width, menu] of [[1280, false], [390, true]]) {
     await page.setViewportSize({ width, height: 800 });
-    for (const path of ['/', '/manifesto', '/precos']) {
+    for (const path of ['/', '/manifesto']) {
       await page.goto(site + path);
       const nav = page.locator('nav').first();
       if (menu) await nav.getByRole('button', { name: 'Abrir menu' }).click();
@@ -256,19 +253,20 @@ try {
   await page.goto(site + '/manifesto');
   await page.getByRole('button', { name: 'Abrir menu' }).click();
   await page.locator('nav').getByRole('link', { name: 'Preço' }).click();
-  await page.waitForURL(site + '/precos');
+  await page.waitForURL(site + '/#v3-pricing');
 
   // The plan on screen goes with the links of the pricing section.
-  for (const [button, value, period] of [['Mensal', 'monthly', 'Mensal'], ['Anual, 29% a menos', 'annual', 'Anual']]) {
+  for (const [button, value] of [['Mensal', 'monthly'], ['Anual, 29% a menos', 'annual']]) {
     await page.goto(site + '/');
     await plan.getByRole('button', { name: button }).click();
-    const href = async link => new URL(await link.getAttribute('href'), site).searchParams.get('plan');
-    assert.equal(await href(plan.getByRole('link', { name: 'Testar 7 dias grátis' })), value);
-    await plan.getByRole('link', { name: 'Veja tudo o que vem no Pro →' }).click();
-    await page.waitForURL(site + '/precos?plan=' + value);
-    await page.getByRole('radio', { name: period, checked: true }).waitFor();
-    assert.equal(await href(page.locator('[data-offer] article').getByRole('link', { name: 'Testar 7 dias grátis' })), value);
+    const link = await plan.getByRole('link', { name: 'Testar 7 dias grátis' }).getAttribute('href');
+    assert.equal(new URL(link).searchParams.get('plan'), value);
   }
+  assert.equal(await plan.getByRole('link', { name: /Veja tudo/ }).count(), 0);
+  // The refund has its own question, with the address to write to.
+  await page.getByText('Esqueci de cancelar. E agora?').click();
+  await page.getByRole('link', { name: 'hello@jarvi.life' }).first().waitFor();
+  assert.equal(await page.getByRole('link', { name: 'hello@jarvi.life' }).first().getAttribute('href'), 'mailto:hello@jarvi.life');
 
   // The example is not the person's: with nothing written, the field asks for a task.
   await page.goto(site + '/');
@@ -334,6 +332,12 @@ try {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }
     await page.setViewportSize({ width: 390, height: 844 });
+    // Going on accepts the Terms, one tap away.
+    const accept = page.getByText('Ao continuar, você concorda com os Termos de Uso e com a Política de Privacidade.');
+    const box = await accept.boundingBox();
+    assert.ok(box && box.y + box.height <= 844);
+    assert.equal(await accept.getByRole('link', { name: 'Termos de Uso' }).getAttribute('href'), 'https://jarvi.life/termos-de-uso');
+    assert.equal(await accept.getByRole('link', { name: 'Política de Privacidade' }).getAttribute('href'), 'https://jarvi.life/politica-de-privacidade');
   };
   // Signing in is not buying: the terms wait until the API says there is no account.
   for (const path of ['/login', '/login/whatsapp']) {
@@ -376,8 +380,6 @@ try {
   await page.getByText(/Depois do teste, R\$\s298,80 por ano no plano anual\./).waitFor();
   await page.getByText('“Comprar ração” está guardada.').waitFor();
   assert.ok(!page.url().includes('#'));
-  assert.equal(await page.getByRole('link', { name: 'Termos de Uso' }).getAttribute('href'), 'https://jarvi.life/termos-de-uso');
-  assert.equal(await page.getByRole('link', { name: 'Política de Privacidade' }).getAttribute('href'), 'https://jarvi.life/politica-de-privacidade');
   assert.equal(await page.getByRole('link', { name: 'Jarvi – ir para o site' }).getAttribute('href'), 'https://jarvi.life/');
   await cardTerms.waitFor();
   await checkLanguage();
@@ -474,6 +476,7 @@ try {
     await page.getByText(/R\$\s34,90 por mês/).waitFor();
     await page.getByText(/R\$\s298,80 por ano/).waitFor();
     await page.getByText(/Equivale a R\$\s24,90 por mês/).waitFor();
+    await page.getByText(/escreva para hello@jarvi\.life e devolvemos o valor/).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await shot('checkout-' + width);
   }
