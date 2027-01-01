@@ -366,7 +366,7 @@ export async function processDueWeeklyPlanning(now: Date = new Date()): Promise<
       await weeklyPlanningSender(user.whatsapp_phone as string, firstName, locale);
     } catch (error) {
       const detail = describeError(error);
-      console.error(`[weeklyPlanning] Delivery failed for user ${user.id} (${isoDate}): ${detail}`);
+      console.error(`[weeklyPlanning] Delivery failed for user ${user.id} (${isoDate}):`, error);
       await finalizeDelivery(deliveryId, 'failed', preview, detail);
       stats.failed += 1;
       continue;

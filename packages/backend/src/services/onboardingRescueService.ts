@@ -314,7 +314,7 @@ export async function processOnboardingRescues(now: Date = new Date()): Promise<
     } catch (error) {
       const detail = describeError(error);
       console.error(
-        `[onboardingRescue] Attempt ${decision.attempt} failed for user ${user.id}: ${detail}`,
+        `[onboardingRescue] Attempt ${decision.attempt} failed for user ${user.id}:`, error,
       );
       await finalizeAttempt(deliveryId, 'failed', body, detail);
       stats.failed += 1;

@@ -230,10 +230,10 @@ export const analyzeEmail = async (
         : null,
     };
 
-    console.log(`[gmailAnalysis] "${email.subject.slice(0, 60)}" → actionable=${result.isActionable} priority=${result.priority}`);
+    console.log(`[gmailAnalysis] email=${email.id} actionable=${result.isActionable} priority=${result.priority}`);
     return result;
   } catch (err) {
-    console.error('[gmailAnalysisService] Failed to parse AI response:', err, text);
+    console.error(`[gmailAnalysisService] Failed to parse AI response for email ${email.id}:`, err);
     return buildNonActionable();
   }
 };

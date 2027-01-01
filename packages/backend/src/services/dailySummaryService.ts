@@ -724,7 +724,7 @@ export async function processDueDailySummaries(now: Date = new Date()): Promise<
         await dailySummarySender(user.whatsapp_phone as string, message);
       } catch (error) {
         const detail = describeError(error);
-        console.error(`[dailySummary] Delivery failed for user ${user.id} (${isoDate}): ${detail}`);
+        console.error(`[dailySummary] Delivery failed for user ${user.id} (${isoDate}):`, error);
         await finalizeDelivery(deliveryId, 'failed', itemCount, message.preview, detail);
         stats.failed += 1;
         continue;
@@ -735,7 +735,7 @@ export async function processDueDailySummaries(now: Date = new Date()): Promise<
     } catch (error) {
       // Selection/build failed: record it so the day is not re-evaluated.
       const detail = describeError(error);
-      console.error(`[dailySummary] Failed to build summary for user ${user.id} (${isoDate}): ${detail}`);
+      console.error(`[dailySummary] Failed to build summary for user ${user.id} (${isoDate}):`, error);
       await finalizeDelivery(deliveryId, 'failed', 0, null, detail);
       stats.failed += 1;
     }
