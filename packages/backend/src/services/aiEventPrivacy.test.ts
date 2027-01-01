@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { it } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import type { AgentContext, ChannelProfile } from './agent/core/types';
+import { keepWordsOutOfAiEvents } from './aiEventPrivacy';
 
 // The real OpenAI and PostHog libraries run here, pointed at a local server:
 // what it receives is what would leave for PostHog.
@@ -126,4 +127,28 @@ it('sends PostHog the cost and speed of AI calls, never what people write or get
   // Product events are not AI events: they pass untouched.
   const created = sent.find(({ event }) => event === 'task_created')!;
   assert.deepEqual([created.properties.source, created.properties.task_id], ['web', 'task']);
+});
+
+it('leaves out of AI events any field that is not on the list', () => {
+  const event = {
+    distinctId: 'account',
+    event: '$ai_generation',
+    properties: {
+      $ai_model: 'mock-model', $ai_latency: 1.5, $ai_input_tokens: 12,
+      $ai_new_field: SECRET, notes: [SECRET], details: { text: SECRET },
+      // A field on the list still has to be a plain value.
+      channel: { text: SECRET },
+      $ai_model_parameters: { temperature: 0.2, stream: true, new_parameter: SECRET, language: [SECRET] },
+      $ai_error: { status: 400, code: SECRET + ' with spaces', message: SECRET, new_detail: SECRET },
+    },
+  };
+  assert.deepEqual(keepWordsOutOfAiEvents(event), {
+    distinctId: 'account',
+    event: '$ai_generation',
+    properties: {
+      $ai_model: 'mock-model', $ai_latency: 1.5, $ai_input_tokens: 12,
+      $ai_model_parameters: { temperature: 0.2, stream: true },
+      $ai_error: JSON.stringify({ status: 400 }),
+    },
+  });
 });
