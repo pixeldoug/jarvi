@@ -15,6 +15,7 @@ import { WhatsAppPhoneAuth } from '../../components/features/auth/WhatsAppPhoneA
 import { LanguageSelect } from '../../components/features/account/LanguageSelect';
 import { SiteLogo, TermsAcceptance } from '../../components/features/auth/AccountPageLinks';
 import { Loading } from '../../components/ui/Loading';
+import { useManageOffer } from '../../components/features/subscription/manageOfferContext';
 import { OfferTerms } from '../../components/features/subscription/OfferTerms';
 import { useForceTheme } from '../../hooks/useForceTheme';
 import { trackPixel, getFbCookies, generateEventId } from '../../lib/metaPixel';
@@ -769,6 +770,7 @@ export function CriarConta() {
   // No interview: saves that the sign-up ended, with the tasks written on the
   // site, and opens the app.
   const [enterFailed, setEnterFailed] = useState(false);
+  const manageOffer = useManageOffer();
   const enteredFor = useRef<string | null>(null);
   const enterWithoutInterview = async () => {
     setEnterFailed(false);
@@ -782,6 +784,7 @@ export function CriarConta() {
           locale: getCurrentLocale(),
           ...getTrafficAttribution(),
         }),
+        signal: AbortSignal.timeout(20_000),
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = (await response.json()) as { onboardingCompletedAt?: string };
@@ -1131,6 +1134,12 @@ export function CriarConta() {
           <Button variant="primary" size="medium" onClick={() => void enterWithoutInterview()}>
             {t('actions.retry', { ns: 'common' })}
           </Button>
+          {/* The card may be confirmed already: canceling cannot wait for the app to open. */}
+          {manageOffer && (
+            <Button variant="secondary" size="medium" onClick={manageOffer}>
+              {t('payments.managePlan', { ns: 'subscription' })}
+            </Button>
+          )}
         </div>
       </div>
     );

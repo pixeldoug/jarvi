@@ -274,7 +274,11 @@ it('gives every new web account the official offer, with no draw, and can be swa
   assert.equal(await deliver('evt_up_unknown', 'checkout.session.completed', yearly), 500);
   assert.equal(await access(upgraded), 403);
   current = { ...current, items: { data: [{ price: { id: 'price_year' } }] } };
+  // The prices changed while the page was open: the earlier ids are still listed.
+  const { STRIPE_PRICE_ID: monthlyIds, STRIPE_PRICE_ID_ANNUAL: annualIds } = process.env;
+  Object.assign(process.env, { STRIPE_PRICE_ID: 'price_month_new,' + monthlyIds, STRIPE_PRICE_ID_ANNUAL: 'price_year_new,' + annualIds });
   assert.equal(await deliver('evt_up', 'checkout.session.completed', yearly), 200);
+  Object.assign(process.env, { STRIPE_PRICE_ID: monthlyIds, STRIPE_PRICE_ID_ANNUAL: annualIds });
   assert.equal(await access(upgraded), 200);
   seen = await reported();
   assert.equal(seen.slack.length, 2);

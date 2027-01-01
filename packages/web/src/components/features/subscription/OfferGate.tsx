@@ -13,6 +13,7 @@ import { SubscriptionActions } from './SubscriptionActions';
 import styles from './UpgradeDialog/UpgradeDialog.module.css';
 import { checkoutWasOpened, rememberCheckoutOpened } from '../../../lib/directCheckout';
 import { readSignupPlan } from '../../../lib/signupPlan';
+import { ManageOfferContext } from './manageOfferContext';
 import { SHOW_INTERVIEW } from '../../../lib/signupInterview';
 import type { UpsellPlanId } from './usePlanOptions';
 
@@ -229,6 +230,7 @@ export function OfferGate({ children }: { children: ReactNode }) {
   const selling = state === 'pending' || again;
   const [direct, setDirect] = useState(() => !back && !checkoutWasOpened());
   const showPlans = useCallback(() => setDirect(false), []);
+  const openManage = useCallback(() => setManage(true), []);
   const opening = direct && state === 'pending' && variant === 'C' && !subscription?.checkoutRejected;
   const [late, setLate] = useState(false);
   const unlocking = selling && returning && !late && !subscription?.checkoutRejected;
@@ -289,10 +291,14 @@ export function OfferGate({ children }: { children: ReactNode }) {
   return (
     <>
       {/* Hidden, not removed: the sign-up keeps the answers behind the plan screen. */}
-      {open && <div className={manage ? styles.pageBehind : styles.page}>{children}</div>}
+      {open && (
+        <ManageOfferContext.Provider value={openManage}>
+          <div className={manage ? styles.pageBehind : styles.page}>{children}</div>
+        </ManageOfferContext.Provider>
+      )}
       {!open || manage ? gate : SHOW_INTERVIEW && !user.onboardingCompletedAt && (
         <div className={styles.manageOffer}>
-          <Button variant="secondary" size="small" onClick={() => setManage(true)}>{t('payments.managePlan')}</Button>
+          <Button variant="secondary" size="small" onClick={openManage}>{t('payments.managePlan')}</Button>
         </div>
       )}
     </>

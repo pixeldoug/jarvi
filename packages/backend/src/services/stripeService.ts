@@ -467,14 +467,14 @@ function matchesTrialTerms(variant: 'B' | 'C', session: Stripe.Checkout.Session,
 /**
  * The Stripe page opened on the monthly plan offers the annual one (the price's
  * upsell). Then the subscription has the annual price, while the session still
- * names the monthly one.
+ * names the monthly one. Any listed id counts: prices may change while the page is open.
  */
 function boughtOfferedPrice(session: Stripe.Checkout.Session, priceId: string) {
-  const opened = session.metadata?.price;
+  const opened = session.metadata?.price ?? '';
   if (priceId === opened) return true;
   return (['BRL', 'USD'] as const).some((currency) =>
     session.currency === currency.toLowerCase() &&
-    opened === envPriceId('monthly', currency) && priceId === envPriceId('annual', currency));
+    envPriceIds('monthly', currency).includes(opened) && envPriceIds('annual', currency).includes(priceId));
 }
 
 /**

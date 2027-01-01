@@ -76,6 +76,7 @@ try {
   let checkouts = 0;
   let checkoutDown = false;
   let onboarded = null;
+  let entryDown = false;
   const completions = [];
   let account = { offerState: 'pending', status: 'none' };
   const prices = [
@@ -111,6 +112,7 @@ try {
       }
       if (path === '/api/onboarding/complete') {
         completions.push(req.postDataJSON());
+        if (entryDown) return route.fulfill({ status: 503, json: {} });
         onboarded = new Date().toISOString();
         return route.fulfill({ json: { onboardingCompletedAt: onboarded } });
       }
@@ -535,6 +537,18 @@ try {
   assert.equal(await page.getByRole('button', { name: /^(Pular|Gerenciar Plano)$/ }).count(), 0);
   assert.equal(checkouts, 1);
   await shot('app-390');
+  // The app does not open: the person who confirmed the card can still cancel.
+  onboarded = null;
+  entryDown = true;
+  await page.goto(app + '/');
+  await page.getByRole('alert').waitFor();
+  await shot('falha-ao-entrar-390');
+  await page.getByRole('button', { name: 'Gerenciar Plano' }).click();
+  await page.getByRole('button', { name: 'Cancelar teste' }).waitFor();
+  await page.getByRole('button', { name: 'Voltar', exact: true }).click();
+  entryDown = false;
+  await page.getByRole('button', { name: 'Tentar de novo' }).click();
+  await page.getByText('Nenhuma tarefa', { exact: true }).waitFor();
   account = { offerState: 'pending', status: 'none' };
   onboarded = null;
 
