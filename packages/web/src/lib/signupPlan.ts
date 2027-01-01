@@ -1,3 +1,5 @@
+import { isSignupPath } from './signupTasks';
+
 /**
  * The plan the person was looking at on the site (`/criar-conta?plan=annual`,
  * see `withPlan` in packages/marketing/app/lib/appLinks.ts). The sign-up shows
@@ -14,7 +16,7 @@ const known = (value: string | null): SignupPlan | undefined =>
 
 export function readSignupPlan(): SignupPlan | undefined {
   const { pathname, search } = window.location;
-  const asked = pathname === '/criar-conta' ? known(new URLSearchParams(search).get(PARAM)) : undefined;
+  const asked = isSignupPath(pathname) ? known(new URLSearchParams(search).get(PARAM)) : undefined;
   try {
     if (asked) sessionStorage.setItem(STORAGE_KEY, asked);
     return asked ?? known(sessionStorage.getItem(STORAGE_KEY));

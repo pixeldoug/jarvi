@@ -376,6 +376,11 @@ try {
   // The price after the trial, of both plans or of the one chosen on the site.
   await page.goto(app + '/criar-conta');
   await page.getByText(/Depois do teste, R\$\s34,90 por mês ou R\$\s298,80 por ano\./).waitFor();
+  // The router takes this spelling of the address too.
+  await page.goto(app + '/Criar-Conta/?plan=monthly#task=Regar+plantas');
+  await page.getByText(/Depois do teste, R\$\s34,90 por mês no plano mensal\./).waitFor();
+  await page.getByText('“Regar plantas” está guardada.').waitFor();
+  assert.ok(!page.url().includes('#'));
   await page.goto(app + '/criar-conta?plan=annual#task=Comprar+ra%C3%A7%C3%A3o');
   await page.getByText(/Depois do teste, R\$\s298,80 por ano no plano anual\./).waitFor();
   await page.getByText('“Comprar ração” está guardada.').waitFor();
