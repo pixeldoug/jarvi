@@ -379,7 +379,6 @@ export const updateTask = async (
     res.json(updatedTask);
   } catch (error) {
     console.error('Error updating task:', error);
-    console.error('Error stack:', error instanceof Error ? error.stack : 'No stack trace');
     sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };

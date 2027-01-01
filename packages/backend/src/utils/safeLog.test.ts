@@ -39,6 +39,15 @@ test('JSON.parse errors, error.message fields and causes lose the content too', 
   assert.match(logged(caused), /fetch failed <- Error code=ECONNREFUSED/);
 });
 
+test('a loose stack, or one inside an object, keeps only the places in the code', () => {
+  const error = new Error(`date/time field value out of range: "${SECRET}"\n   at home ${SECRET}`);
+  for (const args of [['Error stack:', error.stack], [{ stack: error.stack }]]) {
+    const line = logged(...args);
+    assert.ok(!line.includes(SECRET), line);
+    assert.match(line, /at .*safeLog\.test/);
+  }
+});
+
 test('ids, counts and plain phrases go through untouched', () => {
   const args = ['[gmailQueue] scanned=%d', 3, { userId: 'u1', status: 'sent' }, null, undefined, ['a']];
   assert.deepEqual(keepWordsOutOfLog(args), args);
