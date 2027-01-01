@@ -185,9 +185,7 @@ const scanUserEmails = async (userId: string): Promise<void> => {
       `[gmailQueue] user=${userId} scanned=${emails.length} actionable=${actionable}`,
     );
   } catch (error) {
-    console.error(`[gmailQueue] Failed to scan emails for user ${userId}:`, {
-      error: error instanceof Error ? error.message : String(error),
-    });
+    console.error(`[gmailQueue] Failed to scan emails for user ${userId}:`, { error });
   }
 };
 
@@ -212,7 +210,7 @@ export const initializeGmailWorker = (): Worker => {
   gmailWorker.on('failed', (job, error) => {
     console.error('[gmailQueue] Job failed:', {
       jobId: job?.id,
-      error: error.message,
+      error,
     });
   });
 

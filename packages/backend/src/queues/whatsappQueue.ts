@@ -404,9 +404,8 @@ const processAggregatedInboxPayload = async (
         }
       } catch (mediaError) {
         console.error('Failed to process media item:', {
-          url,
           contentType,
-          error: mediaError instanceof Error ? mediaError.message : String(mediaError),
+          error: mediaError,
         });
         const label = contentType.startsWith('audio/')
           ? t(locale, 'whatsapp.markers.mediaLabels.audio')
@@ -440,10 +439,7 @@ const processAggregatedInboxPayload = async (
     });
     await sendTextMessage(from, agentResponse);
   } catch (error) {
-    console.error('Failed to process WhatsApp message:', {
-      from,
-      error: error instanceof Error ? error.message : String(error),
-    });
+    console.error('Failed to process WhatsApp message:', { from, error });
     const userMessage = isRequestTooLargeError(error)
       ? t(locale, 'whatsapp.errors.tooLarge')
       : isRateLimitError(error)
@@ -497,7 +493,7 @@ export const initializeWhatsappWorker = (): Worker<WhatsappMessageJob> => {
   whatsappWorker.on('failed', (job, error) => {
     console.error('WhatsApp worker job failed:', {
       jobId: job?.id,
-      error: error.message,
+      error,
     });
   });
 

@@ -2,14 +2,15 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import morgan from 'morgan';
 import { authenticateToken } from './middleware/auth';
 import rateLimit, { ipKeyGenerator, type Options as RateLimitOptions } from 'express-rate-limit';
+import { accessLog } from './middleware/accessLog';
 import { localeMiddleware } from './middleware/locale';
 import { sendError } from './i18n/http';
 import { LOCALE_HEADER } from './i18n/locale';
 import type { TranslationKey } from './i18n';
 import { createServer } from 'http';
+import { installSafeConsole } from './utils/safeLog';
 import { startOfferCleanup } from './services/stripeService';
 import { initializeDatabase } from './database';
 import taskRoutes from './routes/taskRoutes';
@@ -43,6 +44,8 @@ import { CALENDAR_NOTIFICATION_PATH, receiveCalendarNotification } from './servi
 import { startGoogleCalendarSyncScheduler } from './services/googleCalendar/sync';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { shutdownPostHog } from './services/posthogService';
+
+installSafeConsole();
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -157,7 +160,7 @@ app.use((req, res, next) => {
     next();
   }
 });
-app.use(morgan('combined'));
+app.use(accessLog());
 // Request language (req.locale) before any route or limiter can answer.
 app.use(localeMiddleware);
 

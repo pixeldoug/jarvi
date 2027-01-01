@@ -22,6 +22,9 @@ if (typeof window !== 'undefined' && isValidKey && !posthog.__loaded) {
     persistence: 'localStorage+cookie',
     cross_subdomain_cookie: true,
     before_send: dropInAppBrowserExceptions,
+    // What people type on the site stays out of the session recordings. Set
+    // here, it wins over the project settings in PostHog.
+    session_recording: { maskAllInputs: true },
     loaded: (ph) => {
       ph.capture('$pageview', { $current_url: window.location.href });
     },
