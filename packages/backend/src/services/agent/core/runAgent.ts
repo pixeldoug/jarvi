@@ -782,7 +782,7 @@ export async function runAgent(
           profile.id,
           iteration,
           finishReason,
-          pendingToolCalls.map((tc) => `${tc.name}(${tc.args})`).join(', ') || 'none',
+          pendingToolCalls.map((tc) => tc.name).join(', ') || 'none',
           ctx.userId,
         );
       }
@@ -800,7 +800,7 @@ export async function runAgent(
           model,
           iteration,
           status: (err as { status?: number })?.status,
-          message: getErrorMessage(err).slice(0, 500),
+          code: (err as { code?: string | null })?.code,
         }),
       );
       refGuard.flush();
@@ -879,10 +879,10 @@ export async function runAgent(
           rejected = true;
           reliability.invalidToolCalls++;
           console.warn(
-            '[Agent:%s] Invalid tool arguments tool=%s issues=%s userId=%s',
+            '[Agent:%s] Invalid tool arguments tool=%s fields=%s userId=%s',
             profile.id,
             tc.name,
-            formatValidationIssues(validation.issues),
+            validation.issues.map((issue) => issue.path).join(', '),
             ctx.userId,
           );
           result = {
@@ -922,9 +922,8 @@ export async function runAgent(
           const duplicateId = await findRecentDuplicateTitle(ctx.userId, title, profile);
           if (duplicateId) {
             console.warn(
-              '[Agent:%s] Dedup — skipping duplicate create_task title=%s userId=%s existingId=%s',
+              '[Agent:%s] Dedup — skipping duplicate create_task userId=%s existingId=%s',
               profile.id,
-              title,
               ctx.userId,
               duplicateId,
             );

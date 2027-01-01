@@ -148,7 +148,7 @@ export function resolveTaskRefs(text: string, known: KnownTasks, surface: Surfac
       return `{{task:${id}|${persisted.replace(/[|}]/g, ' ')}}}`;
     }
     if (surface === 'markdown' && !persisted) {
-      console.warn('[TaskRef] unknown id from model, downgraded to text id=%s title=%s', id, title);
+      console.warn('[TaskRef] unknown id from model, downgraded to text id=%s', id);
     }
     return title || persisted || '';
   });

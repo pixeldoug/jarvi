@@ -1048,7 +1048,7 @@ const recordDeliveryFailure = async (row: ReminderRow, error: unknown): Promise<
 
     console.warn(
       `[reminderService] Delivery attempt ${attempt}/${MAX_DELIVERY_ATTEMPTS} failed for reminder ` +
-        `${row.id} (${row.channel}); retrying in ${backoffMinutes}min: ${detail}`,
+        `${row.id} (${row.channel}); retrying in ${backoffMinutes}min:`, error,
     );
 
     if (isPostgreSQL()) {
@@ -1072,7 +1072,7 @@ const recordDeliveryFailure = async (row: ReminderRow, error: unknown): Promise<
 
   console.error(
     `[reminderService] Giving up on reminder ${row.id} (${row.channel}) after ${attempt} attempt(s) — ` +
-      `${transient ? 'retry budget exhausted' : 'permanent provider error'}: ${detail}`,
+      `${transient ? 'retry budget exhausted' : 'permanent provider error'}:`, error,
   );
 
   if (isPostgreSQL()) {

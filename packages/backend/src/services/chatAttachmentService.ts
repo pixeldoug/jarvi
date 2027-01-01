@@ -102,9 +102,8 @@ const describeAttachment = async (
     });
   } catch (error) {
     console.error('Failed to process chat attachment:', {
-      name,
       mimeType,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return t(locale, 'ai.attachments.failed', { name });
   }

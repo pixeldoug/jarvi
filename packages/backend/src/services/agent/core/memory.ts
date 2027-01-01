@@ -470,10 +470,7 @@ export function triggerMemoryReconciliation(userId: string): void {
       }
       await markReconciled(userId);
     } catch (error) {
-      console.error('[Memory reconciliation] failed:', {
-        userId,
-        error: error instanceof Error ? error.message : String(error),
-      });
+      console.error('[Memory reconciliation] failed:', { userId, error });
     }
   })();
 }

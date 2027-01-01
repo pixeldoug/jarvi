@@ -104,9 +104,6 @@ export const createTask = async (
     } = req.body;
     const userId = req.user?.id; // Will come from auth middleware
     
-    // Debug: log received data (simplified)
-    console.log('createTask - Creating task:', title);
-
     if (!userId) {
       sendError(res, req, 401, 'UNAUTHORIZED', 'errors.unauthorized');
       return;
@@ -382,7 +379,6 @@ export const updateTask = async (
     res.json(updatedTask);
   } catch (error) {
     console.error('Error updating task:', error);
-    console.error('Error stack:', error instanceof Error ? error.stack : 'No stack trace');
     sendError(res, req, 500, 'INTERNAL', 'errors.internal');
   }
 };
