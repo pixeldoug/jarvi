@@ -215,10 +215,11 @@ type Kind = 'signup' | 'trial_started' | 'checkout_started' | 'checkout_complete
   | 'checkout_unattributed' | 'direct_subscription'
   | 'checkout_closed' | 'payment' | 'cancel_scheduled' | 'canceled' | 'payment_failed';
 
+/** True only the first time: a repeated Stripe delivery records nothing. */
 export async function recordOfferEvent(
   id: string, kind: Kind, source: string, ms: number, amount?: number, currency?: string,
 ) {
-  await one(
+  return !!await one(
     `INSERT INTO chatgpt_offer_v2_events (visit_id, kind, source_id, occurred_ms, amount_minor, currency)
      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING kind`,
     [id, kind, source, ms, amount ?? null, currency?.toUpperCase() ?? null],

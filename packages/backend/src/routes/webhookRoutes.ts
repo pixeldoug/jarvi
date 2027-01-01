@@ -14,6 +14,7 @@ import {
 import { getDatabase, getPool, isPostgreSQL } from '../database';
 import { verifyCheckoutReference } from '../services/checkoutReference';
 import { captureServer } from '../services/posthogService';
+import { reportTrialStarted } from '../services/trialConversion';
 
 /**
  * Record a Stripe webhook `event.id` so we don't double-apply side-effects when
@@ -325,12 +326,16 @@ async function handleCheckoutSessionCompleted(
     // Delayed methods can complete Checkout before funds settle.
     if (offer.checkout_attempt === 'deleting') return;
     if (!failed && offer.variant === 'B' && session.payment_status === 'unpaid') return;
-    const started = await confirmOfferCheckout(
+    const confirmed = await confirmOfferCheckout(
       offer, user.id, session, subscriptionId, customerId, failed ? created * 1000 : undefined,
     );
-    if (started === undefined) return;
+    if (confirmed === undefined) return;
     await recordOfferEvent(offer.id, 'checkout_completed', subscriptionId, created * 1000);
-    if (started != null) await recordOfferEvent(offer.id, 'trial_started', offer.id, started);
+    const { startedMs } = confirmed;
+    if (startedMs != null && await recordOfferEvent(offer.id, 'trial_started', offer.id, startedMs)) {
+      // Not awaited: Stripe holds the person on its page until this webhook answers.
+      void reportTrialStarted({ userId: user.id, session, startedMs, plan: confirmed.plan, subscription: confirmed.subscription });
+    }
     return;
   }
   // Preserve the legacy linking fallback. Never attribute a conversion based on email.

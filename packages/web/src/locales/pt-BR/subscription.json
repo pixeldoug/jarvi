@@ -32,6 +32,8 @@
     "annual": "{{amount}} por ano",
     "annualPerMonth": "Equivale a {{amount}} por mês.",
     "start": "Continuar no Stripe",
+    "opening": "Abrindo o Stripe…",
+    "unlocking": "Liberando seu acesso à Jarvi…",
     "ends": "O teste termina em {{date}}. A cobrança da assinatura é automática após o teste, salvo cancelamento.",
     "cancel": "Cancelar teste",
     "confirm": "O acesso termina agora e a assinatura não será cobrada. Se você voltar depois, não haverá outro teste grátis. Quer cancelar o teste?",

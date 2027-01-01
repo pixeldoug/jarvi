@@ -1,5 +1,5 @@
 import { captureProductEvent } from '../../../lib/productAnalytics';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -8,14 +8,33 @@ import { useFormat } from '../../../i18n';
 import { apiClient } from '../../../lib/apiClient';
 import { DeleteAccountDialog } from '../account/SettingsDialog/DeleteAccountDialog';
 import { Button, Logo, toast } from '../../ui';
+import { Loading } from '../../ui/Loading';
 import { SubscriptionActions } from './SubscriptionActions';
 import styles from './UpgradeDialog/UpgradeDialog.module.css';
+import { checkoutWasOpened, rememberCheckoutOpened } from '../../../lib/directCheckout';
 import { readSignupPlan } from '../../../lib/signupPlan';
+import { ManageOfferContext } from './manageOfferContext';
+import { SHOW_INTERVIEW } from '../../../lib/signupInterview';
 import type { UpsellPlanId } from './usePlanOptions';
 
 type Price = { plan: UpsellPlanId; currency: string; amount: number };
 
-function OfferCheckout({ variant, again }: { variant: 'B' | 'C'; again: boolean }) {
+/** How long a confirmed card waits for Stripe's webhook before the plan screen comes back. */
+const UNLOCK_MS = 24_000;
+
+function Progress({ text }: { text: string }) {
+  return (
+    <>
+      <Loading size="lg" />
+      <p className={styles.description}>{text}</p>
+    </>
+  );
+}
+
+/** `direct` opens Stripe without a click; `onShown` says that the plans are on screen after all. */
+function OfferCheckout({ variant, again, direct, onShown }: {
+  variant: 'B' | 'C'; again: boolean; direct: boolean; onShown: () => void;
+}) {
   // Paid when confirming: B after its trial, and anyone coming back.
   const paysNow = variant === 'B' || again;
   const copy = again ? 'again' : paysNow ? 'noCard' : 'card';
@@ -37,21 +56,51 @@ function OfferCheckout({ variant, again }: { variant: 'B' | 'C'; again: boolean 
   const [chosen] = useState(readSignupPlan);
   const prices = [...(query.data?.prices ?? [])].sort((a, b) => Number(b.plan === chosen) - Number(a.plan === chosen));
 
-  async function checkout(price: Price) {
+  async function checkout(price: Price, automatic = false) {
     setBusy(true);
     setFailed(false);
     try {
       const { url } = await withSession(() => {
-        captureProductEvent('offer_checkout_clicked', { chatgpt_pro_v2: variant, plan: price.plan });
+        captureProductEvent('offer_checkout_clicked', { chatgpt_pro_v2: variant, plan: price.plan, automatic });
         return apiClient.post<{ url: string }>('/api/subscriptions/checkout', price);
       });
+      rememberCheckoutOpened();
       window.location.assign(url);
     } catch {
       setBusy(false);
       setFailed(true);
+      onShown();
       void query.refetch();
     }
   }
+
+  // Monthly unless the site said annual: the Stripe page offers the annual one too.
+  const first = prices.find((price) => price.plan === (chosen ?? 'monthly'));
+  const started = useRef(false);
+  useEffect(() => {
+    if (!direct || started.current) return;
+    if (first) {
+      started.current = true;
+      void checkout(first, true);
+    } else if (query.isError || query.isSuccess) {
+      onShown();
+    }
+    // Once, as soon as the prices arrive.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [direct, first, query.isError, query.isSuccess]);
+
+  // The browser's back button can bring this page back as it was left, still opening Stripe.
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      setBusy(false);
+      onShown();
+    };
+    window.addEventListener('pageshow', onPageShow);
+    return () => window.removeEventListener('pageshow', onPageShow);
+  }, [onShown]);
+
+  if (direct) return <Progress text={t('card.opening')} />;
 
   return (
     <>
@@ -179,12 +228,22 @@ export function OfferGate({ children }: { children: ReactNode }) {
   const ordinary = !!user && (!user.hasOffer || variant === 'A');
   const again = state === 'inactive' && !!subscription?.canResubscribe;
   const selling = state === 'pending' || again;
+  const [direct, setDirect] = useState(() => !back && !checkoutWasOpened());
+  const showPlans = useCallback(() => setDirect(false), []);
+  const openManage = useCallback(() => setManage(true), []);
+  const opening = direct && state === 'pending' && variant === 'C' && !subscription?.checkoutRejected;
+  const [late, setLate] = useState(false);
+  const unlocking = selling && returning && !late && !subscription?.checkoutRejected;
   useEffect(() => {
-    if (!selling || !returning) return;
+    if (!unlocking) return;
     // A redirect simply prompts a status refresh. Only the webhook links a subscription.
-    const timers = [1500, 4000, 9000].map((ms) => setTimeout(() => void refreshSubscription(), ms));
-    return () => timers.forEach(clearTimeout);
-  }, [selling, returning, refreshSubscription]);
+    const refresh = setInterval(() => void refreshSubscription(), 1500);
+    const giveUp = setTimeout(() => setLate(true), UNLOCK_MS);
+    return () => {
+      clearInterval(refresh);
+      clearTimeout(giveUp);
+    };
+  }, [unlocking, refreshSubscription]);
 
   // Back from another Stripe page: say so, and refresh while the webhook arrives.
   const notice = back === 'card' && user ? 'back.card' : back === 'success' && ordinary ? 'back.paid' : null;
@@ -200,35 +259,46 @@ export function OfferGate({ children }: { children: ReactNode }) {
   if (!user?.hasOffer || variant === 'A') return <>{children}</>;
   const singlePlan = variant === 'B' || variant === 'C';
   const open = singlePlan && state === 'current';
+  // On the way in or out of Stripe there is nothing to choose: only the progress.
+  const passing = opening || unlocking || (!state && !error && (direct || returning));
   const gate = (
     <main className={styles.offerScreen}>
       <section className={styles.body}>
         <Logo />
         {!state || !singlePlan ? <p role="status">{error ? t('card.unavailable') : t('status.loading', { ns: 'common' })}</p>
-          : selling ? <OfferCheckout variant={variant} again={again} /> : <ManageOffer />}
-        {selling && subscription?.checkoutRejected && (
-          <p role="alert">{t(variant === 'B' ? 'recovery.rejected' : 'recovery.credit')}</p>
+          : unlocking ? <Progress text={t('card.unlocking')} />
+          : selling ? <OfferCheckout variant={variant} again={again} direct={opening} onShown={showPlans} /> : <ManageOffer />}
+        {!passing && (
+          <>
+            {selling && subscription?.checkoutRejected && (
+              <p role="alert">{t(variant === 'B' ? 'recovery.rejected' : 'recovery.credit')}</p>
+            )}
+            {selling && returning && !subscription?.checkoutRejected && <p role="status">{t(variant === 'B' || again ? 'noCard.waiting' : 'card.waiting')}</p>}
+            {again && <ManageOffer />}
+            {state === 'current'
+              ? <Button variant="secondary" onClick={() => setManage(false)}>{t('actions.back', { ns: 'common' })}</Button>
+              : <Button variant="secondary" onClick={() => window.location.reload()}>{t('actions.retry', { ns: 'common' })}</Button>}
+            {subscription?.integrations?.gmail && <DisconnectIntegration key={user.id + 'gmail'} service="gmail" />}
+            {subscription?.integrations?.calendar && <DisconnectIntegration key={user.id + 'calendar'} service="calendar" />}
+            <Button variant="ghost" onClick={logout}>{t('actions.logout', { ns: 'common' })}</Button>
+            <Button variant="ghost" onClick={() => setDeleting(true)}>{t('profile.deleteAccount.button', { ns: 'account' })}</Button>
+            {deleting && <DeleteAccountDialog isOpen onClose={() => setDeleting(false)} onDeleted={logout} />}
+          </>
         )}
-        {selling && returning && !subscription?.checkoutRejected && <p role="status">{t(variant === 'B' || again ? 'noCard.waiting' : 'card.waiting')}</p>}
-        {again && <ManageOffer />}
-        {state === 'current'
-          ? <Button variant="secondary" onClick={() => setManage(false)}>{t('actions.back', { ns: 'common' })}</Button>
-          : <Button variant="secondary" onClick={() => window.location.reload()}>{t('actions.retry', { ns: 'common' })}</Button>}
-        {subscription?.integrations?.gmail && <DisconnectIntegration key={user.id + 'gmail'} service="gmail" />}
-        {subscription?.integrations?.calendar && <DisconnectIntegration key={user.id + 'calendar'} service="calendar" />}
-        <Button variant="ghost" onClick={logout}>{t('actions.logout', { ns: 'common' })}</Button>
-        <Button variant="ghost" onClick={() => setDeleting(true)}>{t('profile.deleteAccount.button', { ns: 'account' })}</Button>
-        {deleting && <DeleteAccountDialog isOpen onClose={() => setDeleting(false)} onDeleted={logout} />}
       </section>
     </main>
   );
   return (
     <>
       {/* Hidden, not removed: the sign-up keeps the answers behind the plan screen. */}
-      {open && <div className={manage ? styles.pageBehind : styles.page}>{children}</div>}
-      {!open || manage ? gate : !user.onboardingCompletedAt && (
+      {open && (
+        <ManageOfferContext.Provider value={openManage}>
+          <div className={manage ? styles.pageBehind : styles.page}>{children}</div>
+        </ManageOfferContext.Provider>
+      )}
+      {!open || manage ? gate : SHOW_INTERVIEW && !user.onboardingCompletedAt && (
         <div className={styles.manageOffer}>
-          <Button variant="secondary" size="small" onClick={() => setManage(true)}>{t('payments.managePlan')}</Button>
+          <Button variant="secondary" size="small" onClick={openManage}>{t('payments.managePlan')}</Button>
         </div>
       )}
     </>

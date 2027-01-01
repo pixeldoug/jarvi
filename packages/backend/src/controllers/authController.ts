@@ -44,7 +44,7 @@ export const signupLocale = (req: Request): Locale =>
  * Fires the deep-funnel Meta conversion (account verified/active) server-side.
  * Uses a deterministic event id (`cr_<userId>`) so repeated verify calls dedup.
  */
-const fireMetaCompleteRegistration = (
+export const fireMetaCompleteRegistration = (
   req: Request,
   user: { id: string; email: string; name?: string | null; meta_fbc?: string | null; meta_fbp?: string | null }
 ): void => {

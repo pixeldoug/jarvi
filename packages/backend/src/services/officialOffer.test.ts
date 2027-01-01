@@ -83,7 +83,10 @@ it('gives every new web account the official offer, with no draw, and can be swa
   t.mock.method(Object.getPrototypeOf(sdk.checkout.sessions), 'retrieve', async () => lastSession);
   const expired = t.mock.method(Object.getPrototypeOf(sdk.checkout.sessions), 'expire', async () => ({}));
   t.mock.method(await import('./emailService'), 'sendVerificationEmail', async () => {});
-  t.mock.method(await import('./metaCapiService'), 'sendMetaEvent', async () => {});
+  const meta = t.mock.method(await import('./metaCapiService'), 'sendMetaEvent', async () => true);
+  const openAiTrial = t.mock.method(await import('./openaiCapiService'), 'sendOpenAiTrialStarted', async () => true);
+  const slackTrial = t.mock.method(await import('./slackApprovalService'), 'postTrialStartedNotification', async () => { throw new Error('slack down'); });
+  const captured = t.mock.method(await import('./posthogService'), 'captureServer', () => {});
   t.mock.method(await import('./openaiCapiService'), 'sendOpenAiRegistrationCompleted', async () => {});
   t.mock.method(await import('../controllers/earlyAccessController'), 'notifyNewAccountCreated', async () => {});
   t.mock.method(await import('./agent/core/memory'), 'triggerMemoryReconciliation', () => {});
@@ -204,7 +207,7 @@ it('gives every new web account the official offer, with no draw, and can be swa
   // Both billing periods: card required, 7 days, nothing due today.
   const checkout = (row: { id: string }, plan: 'monthly' | 'annual', amount: number) => createCheckoutSession({
     userId: row.id, plan, uiLocale: 'pt-BR', clientReferenceId: createCheckoutReference(row.id),
-    quote: { amount, currency: 'BRL' }, successUrl: 'https://app.jarvi.test/', cancelUrl: 'https://app.jarvi.test/',
+    quote: { amount, currency: 'BRL' }, userAgent: browser, successUrl: 'https://app.jarvi.test/', cancelUrl: 'https://app.jarvi.test/',
   });
   await assert.rejects(checkout(direct, 'monthly', 2490));
   for (const [row, plan, amount, price] of [[other, 'annual', 29880, 'price_year'], [direct, 'monthly', 3490, 'price_month']] as const) {
@@ -236,6 +239,63 @@ it('gives every new web account the official offer, with no draw, and can be swa
   assert.equal(await deliver('evt_1', 'checkout.session.completed', session), 200);
   assert.equal(await access(direct), 200);
   assert.equal(await isProUser(direct.id), true);
+  // One conversion per account, sent to everyone even when Slack is down.
+  const reported = async () => {
+    await new Promise(resolve => setTimeout(resolve, 50));
+    return {
+      meta: meta.mock.calls.map(call => (call.arguments as unknown as [Record<string, any>])[0]).filter(event => event.eventName === 'StartTrial'),
+      openAi: openAiTrial.mock.calls.map(call => (call.arguments as unknown as [Record<string, any>])[0]),
+      slack: slackTrial.mock.calls.map(call => (call.arguments as unknown as [Record<string, any>])[0]),
+      posthog: captured.mock.calls.map(call => call.arguments as unknown as [string, string, Record<string, any>]).filter(([, name]) => name === 'trial_started'),
+    };
+  };
+  let seen = await reported();
+  assert.deepEqual([seen.meta.length, seen.openAi.length, seen.slack.length, seen.posthog.length], [1, 1, 1, 1]);
+  assert.equal(seen.meta[0].eventId, 'trial_' + direct.id);
+  assert.equal(seen.meta[0].userData.clientUserAgent, browser);
+  assert.ok(seen.meta[0].eventSourceUrl);
+  assert.equal(seen.meta[0].eventTime, stamp);
+  assert.deepEqual(seen.meta[0].customData, { value: 0, currency: 'BRL', content_name: 'monthly' });
+  assert.equal(seen.openAi[0].planId, 'monthly');
+  assert.match(seen.slack[0].planLabel, /^Mensal · R\$\s34,90$/);
+  assert.equal(seen.posthog[0][2].price, 34.9);
+  assert.equal(seen.posthog[0][2].platform, 'iOS web');
+  assert.equal(await deliver('evt_1_again', 'checkout.session.completed', session), 200);
+  assert.equal((await reported()).slack.length, 1);
+
+  // The Stripe page lets the person move from monthly to annual before confirming.
+  const signupTrial = { session, current };
+  const upgraded = await signup('upgraded@jarvi.test', { ...terms, utmSource: 'instagram', utmMedium: 'paid', utmCampaign: 'stories' });
+  await checkout(upgraded, 'monthly', 3490);
+  assert.equal(request.metadata?.userAgent, browser);
+  assert.equal(request.subscription_data?.metadata?.userAgent, undefined);
+  const yearly = { ...request, id: 'cs_' + sessions, created: stamp, status: 'complete', currency: 'brl', amount_total: 0, customer: 'cus_up', subscription: 'sub_up' };
+  current = { ...current, id: 'sub_up', customer: 'cus_up', metadata: request.subscription_data?.metadata, items: { data: [{ price: { id: 'price_unknown' } }] } };
+  assert.equal(await deliver('evt_up_unknown', 'checkout.session.completed', yearly), 500);
+  assert.equal(await access(upgraded), 403);
+  current = { ...current, items: { data: [{ price: { id: 'price_year' } }] } };
+  // The prices changed while the page was open: the earlier ids are still listed.
+  const { STRIPE_PRICE_ID: monthlyIds, STRIPE_PRICE_ID_ANNUAL: annualIds } = process.env;
+  Object.assign(process.env, { STRIPE_PRICE_ID: 'price_month_new,' + monthlyIds, STRIPE_PRICE_ID_ANNUAL: 'price_year_new,' + annualIds });
+  assert.equal(await deliver('evt_up', 'checkout.session.completed', yearly), 200);
+  Object.assign(process.env, { STRIPE_PRICE_ID: monthlyIds, STRIPE_PRICE_ID_ANNUAL: annualIds });
+  assert.equal(await access(upgraded), 200);
+  seen = await reported();
+  assert.equal(seen.slack.length, 2);
+  assert.match(seen.slack[1].planLabel, /^Anual · R\$\s298,80$/);
+  assert.deepEqual([seen.slack[1].utmSource, seen.slack[1].utmCampaign], ['instagram', 'stories']);
+  assert.equal(seen.posthog[1][2].utm_campaign, 'stories');
+
+  // Without a browser on record, ad networks hear nothing; the team and PostHog still do.
+  const quiet = await signup('quiet@jarvi.test', terms);
+  await createCheckoutSession({ userId: quiet.id, plan: 'monthly', uiLocale: 'pt-BR', clientReferenceId: createCheckoutReference(quiet.id),
+    quote: { amount: 3490, currency: 'BRL' }, successUrl: 'https://app.jarvi.test/', cancelUrl: 'https://app.jarvi.test/' });
+  current = { ...current, id: 'sub_quiet', customer: 'cus_quiet', metadata: request.subscription_data?.metadata, items: { data: [{ price: { id: 'price_month' } }] } };
+  assert.equal(await deliver('evt_quiet', 'checkout.session.completed',
+    { ...request, id: 'cs_' + sessions, created: stamp, status: 'complete', amount_total: 0, customer: 'cus_quiet', subscription: 'sub_quiet' }), 200);
+  seen = await reported();
+  assert.deepEqual([seen.meta.length, seen.openAi.length, seen.slack.length, seen.posthog.length], [2, 2, 3, 3]);
+  current = signupTrial.current;
   const trial = (await accountOffer(direct.id))!;
   assert.ok(Math.abs(new Date(trial.trial_ends_at!).getTime() - Date.now() - 7 * day) < 60_000);
 

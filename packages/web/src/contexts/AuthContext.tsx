@@ -4,6 +4,7 @@ import { trackRegistrationCompleted } from '../lib/openaiPixel';
 import { shouldEmitProductAnalytics, shouldTrackProductUser } from '../lib/productAnalytics';
 import { getFbCookies } from '../lib/metaPixel';
 import { clearOnboardingChatSeed } from '../lib/onboardingChatSeed';
+import { clearCheckoutOpened } from '../lib/directCheckout';
 import { clearSignupPlan } from '../lib/signupPlan';
 import { clearSignupTasks } from '../lib/signupTasks';
 import { fetchOfficialOffer, pauseOfferVisit, readOpenAiAdsContext, readOfferVisit, type OfferVisit } from '../lib/attribution';
@@ -397,6 +398,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     clearOnboardingChatSeed();
     clearSignupTasks();
     clearSignupPlan();
+    clearCheckoutOpened();
     window.location.href = '/login';
   };
 

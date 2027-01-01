@@ -1,5 +1,6 @@
 // Run after build:web. Serve the compiled app and fixtures entirely inside Playwright.
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright';
 
@@ -370,6 +371,55 @@ async function checkOnboarding(browser) {
   console.log('check:interactions OK onboarding');
 }
 
+/** With the interview off, a new account goes straight to the app, with the tasks written on the site. */
+async function checkDirectEntry(browser) {
+  const page = await browser.newPage({ locale: 'pt-BR', reducedMotion: 'reduce' });
+  page.setDefaultTimeout(8000);
+  const submissions = [];
+  let steps = 0;
+  let down = false;
+  await page.route('**/*', route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/api/auth/profile')) {
+      return route.fulfill({ json: { ...user, authProvider: 'email', onboardingCompletedAt: null } });
+    }
+    if (path.endsWith('/api/tasks')) return route.fulfill({ json: [] });
+    if (path.endsWith('/api/onboarding/step')) steps++;
+    if (path.endsWith('/api/onboarding/complete')) {
+      submissions.push(request.postDataJSON());
+      return down ? route.fulfill({ status: 503, json: {} }) : route.fulfill({ json: { onboardingCompletedAt: today } });
+    }
+    return mockApp(route);
+  });
+  await page.routeWebSocket('**/*', socket => socket.close());
+  await page.addInitScript(() => localStorage.setItem('jarvi_token', 'local-test'));
+  const saved = () => page.evaluate(() => sessionStorage.getItem('jarvi:signup-tasks'));
+
+  await page.goto(origin + '/criar-conta?utm_source=local&utm_campaign=mock');
+  await page.waitForURL(origin + '/');
+  await page.getByText('Nenhuma tarefa', { exact: true }).waitFor();
+  assert.equal(submissions.length, 1);
+  assert.deepEqual([submissions[0].interviewHidden, submissions[0].firstTasks], [true, []]);
+  assert.deepEqual([submissions[0].utmSource, submissions[0].utmCampaign], ['local', 'mock']);
+
+  // The API fails: the tasks wait in this tab, and the button tries again.
+  down = true;
+  await page.goto(origin + '/criar-conta#' + new URLSearchParams([['task', 'Pagar a luz & água'], ['task', 'Dentista']]));
+  await page.getByRole('alert').waitFor();
+  assert.ok(!page.url().includes('#'));
+  assert.deepEqual(JSON.parse(await saved()), ['Pagar a luz & água', 'Dentista']);
+  down = false;
+  await page.getByRole('button', { name: 'Tentar de novo' }).click();
+  await page.waitForURL(origin + '/');
+  assert.equal(submissions.length, 3);
+  assert.deepEqual(submissions[2].firstTasks, [{ title: 'Pagar a luz & água' }, { title: 'Dentista' }]);
+  assert.equal(await saved(), null);
+  assert.equal(steps, 0);
+  await page.close();
+  console.log('check:interactions OK direct entry');
+}
+
 async function checkChatOwnership(browser) {
   const page = await browser.newPage({ locale: 'pt-BR', reducedMotion: 'reduce' });
   page.setDefaultTimeout(8000);
@@ -389,9 +439,11 @@ async function checkChatOwnership(browser) {
   console.log('check:interactions OK chat ownership');
 }
 
+const interview = /SHOW_INTERVIEW: boolean = true/.test(
+  await readFile(new URL('../src/lib/signupInterview.ts', import.meta.url), 'utf8'));
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 try {
-  await checkOnboarding(browser);
+  await (interview ? checkOnboarding : checkDirectEntry)(browser);
   await checkChatOwnership(browser);
   await checkGroupedList(browser);
   for (const fallback of [false, true]) {

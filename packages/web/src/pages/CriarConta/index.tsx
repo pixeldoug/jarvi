@@ -14,6 +14,8 @@ import { GoogleLogin } from '../../components/features/auth';
 import { WhatsAppPhoneAuth } from '../../components/features/auth/WhatsAppPhoneAuth';
 import { LanguageSelect } from '../../components/features/account/LanguageSelect';
 import { SiteLogo, TermsAcceptance } from '../../components/features/auth/AccountPageLinks';
+import { Loading } from '../../components/ui/Loading';
+import { useManageOffer } from '../../components/features/subscription/manageOfferContext';
 import { OfferTerms } from '../../components/features/subscription/OfferTerms';
 import { useForceTheme } from '../../hooks/useForceTheme';
 import { trackPixel, getFbCookies, generateEventId } from '../../lib/metaPixel';
@@ -36,6 +38,7 @@ import {
   type OnboardingCreatedTask,
 } from '../../lib/onboardingChatSeed';
 import { clearSignupTasks, readSignupTasks } from '../../lib/signupTasks';
+import { SHOW_INTERVIEW } from '../../lib/signupInterview';
 import { useQueryClient } from '@tanstack/react-query';
 import { OnboardingPreparing } from './OnboardingPreparing';
 import {
@@ -348,7 +351,8 @@ export function CriarConta() {
   const { user, token, isLoading: authLoading, updateUser, register, signupVisit } = useAuth();
 
   const visit = !user ? signupVisit : undefined;
-  const singlePlan = visit?.variant === 'B' || visit?.variant === 'C';
+  // The card offer says its terms on the Stripe page, which opens right after the account.
+  const noCardTerms = visit?.variant === 'B';
   const formRef = useRef<HTMLFormElement>(null);
   const resumeAppliedRef = useRef(false);
   const startedFor = useRef<string | null>(null);
@@ -401,7 +405,7 @@ export function CriarConta() {
   }, []);
 
   useEffect(() => {
-    if (step !== 'interview' || !user || !token || user.onboardingCompletedAt || isPreparingPreview) return;
+    if (!SHOW_INTERVIEW || step !== 'interview' || !user || !token || user.onboardingCompletedAt || isPreparingPreview) return;
     if (startedFor.current === user.id) return;
     startedFor.current = user.id;
     captureStep('name', 'started', token);
@@ -423,7 +427,7 @@ export function CriarConta() {
   useEffect(() => {
     if (authLoading) return;
     if (user?.onboardingCompletedAt && preparingStatus === 'idle' && !isExiting && !isPreparingPreview) {
-      if (hasOnboardingChatSeedOrConsumed(user.id)) {
+      if (!SHOW_INTERVIEW || hasOnboardingChatSeedOrConsumed(user.id)) {
         navigate('/', { replace: true });
         return;
       }
@@ -763,6 +767,49 @@ export function CriarConta() {
   };
   completeOnboardingRef.current = handleCompleteOnboarding;
 
+  // No interview: saves that the sign-up ended, with the tasks written on the
+  // site, and opens the app.
+  const [enterFailed, setEnterFailed] = useState(false);
+  const manageOffer = useManageOffer();
+  const enteredFor = useRef<string | null>(null);
+  const enterWithoutInterview = async () => {
+    setEnterFailed(false);
+    // Not AbortSignal.timeout: Safari 15 does not have it.
+    const giveUp = new AbortController();
+    const timer = setTimeout(() => giveUp.abort(), 20_000);
+    try {
+      const response = await fetch(`${API_URL}/api/onboarding/complete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          interviewHidden: true,
+          firstTasks: savedTasks.map((title) => ({ title })),
+          locale: getCurrentLocale(),
+          ...getTrafficAttribution(),
+        }),
+        signal: giveUp.signal,
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = (await response.json()) as { onboardingCompletedAt?: string };
+      clearSignupTasks();
+      await queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      // The effect above goes to the app once the account says it is done.
+      updateUser({ onboardingCompletedAt: data.onboardingCompletedAt || new Date().toISOString() });
+    } catch {
+      setEnterFailed(true);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  useEffect(() => {
+    if (SHOW_INTERVIEW || step !== 'interview' || !user || !token || user.onboardingCompletedAt || isPreparingPreview) return;
+    if (enteredFor.current === user.id) return;
+    enteredFor.current = user.id;
+    void enterWithoutInterview();
+    // Once per account; the button tries again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, user, token, isPreparingPreview]);
+
   const handleContinue = async (skip = false) => {
     if (step !== 'interview' || isPreparing) return;
 
@@ -1082,6 +1129,27 @@ export function CriarConta() {
     );
   }
 
+  if (!SHOW_INTERVIEW && !isPreparingPreview && (step === 'interview' || user?.onboardingCompletedAt)) {
+    if (!enterFailed) return <Loading centered size="lg" />;
+    return (
+      <div className={styles.container}>
+        <div className={styles.panel}>
+          <Logo className={styles.logo} />
+          <p role="alert" className={styles.stepSubtitle}>{t('errors.completeFailed')}</p>
+          <Button variant="primary" size="medium" onClick={() => void enterWithoutInterview()}>
+            {t('actions.retry', { ns: 'common' })}
+          </Button>
+          {/* The card may be confirmed already: canceling cannot wait for the app to open. */}
+          {manageOffer && (
+            <Button variant="secondary" size="medium" onClick={manageOffer}>
+              {t('payments.managePlan', { ns: 'subscription' })}
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   if (isPreparing) {
     return (
       <div className={isExiting ? `${styles.preparingPage} ${styles.containerExiting}` : styles.preparingPage}>
@@ -1217,12 +1285,12 @@ export function CriarConta() {
           <div className={styles.form}>
             <div
               className={
-                step === 'email' || singlePlan ? `${styles.stepContent} ${styles.stepContentScroll}` : styles.stepContent
+                step === 'email' || noCardTerms ? `${styles.stepContent} ${styles.stepContentScroll}` : styles.stepContent
               }
             >
-              {((visit && singlePlan) || savedTasks.length > 0) && (
+              {(noCardTerms || savedTasks.length > 0) && (
                 <div className={styles.accountNotes}>
-                  {visit && singlePlan && <p className={styles.stepSubtitle}><OfferTerms offer={visit} /></p>}
+                  {visit && noCardTerms && <p className={styles.stepSubtitle}><OfferTerms offer={visit} /></p>}
                   {savedTasks.length > 0 && (
                     // Session replays leave out what the person wrote.
                     <p className={`${styles.stepSubtitle} ph-no-capture`}>
@@ -1235,7 +1303,7 @@ export function CriarConta() {
             </div>
             {/* Outside the part that scrolls: in sight on any screen, before any button. */}
             <TermsAcceptance />
-            <StepperDots totalSteps={flowSteps.length} currentStep={currentStepIndex} />
+            {SHOW_INTERVIEW && <StepperDots totalSteps={flowSteps.length} currentStep={currentStepIndex} />}
           </div>
         )}
       </div>

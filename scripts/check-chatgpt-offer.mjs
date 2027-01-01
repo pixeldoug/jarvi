@@ -96,6 +96,12 @@ try {
     if (path.startsWith('/assets/')) return route.fulfill({ path: resolve('packages/web/dist' + path) });
     return route.abort();
   });
+  const openPayments = async () => {
+    await page.goto(app + '/tasks');
+    await page.locator('[class*=expandedPanel] button[aria-haspopup=menu]').first().click();
+    await page.getByText('Minha Conta', { exact: true }).click();
+    await page.getByRole('dialog').getByText('Pagamentos', { exact: true }).first().click();
+  };
   async function checkSinglePlan(variant, home) {
     const region = page.locator(home ? '#planos' : 'main > header');
     await region.getByRole('heading', { name: 'Comece com Jarvi', exact: true }).waitFor();
@@ -162,7 +168,8 @@ try {
   }
   // Swap only the origin for the local Vite fixture. Ports share the visit cookie.
   await page.goto(app + href.pathname + href.search);
-  await page.getByText(/Oferta apenas do Pro/).waitFor();
+  await page.waitForLoadState('networkidle');
+  assert.equal(await page.getByText(/Oferta apenas do Pro/).count(), 0); // The Stripe page says the terms.
   // A second tab has finished signing up. Never silently create a free account.
   await page.locator('#account-email').fill('stale@jarvi.test');
   await page.locator('#account-password').fill('Synthetic-test-435!z');
@@ -172,7 +179,7 @@ try {
   assert.equal(registerCalls, 0);
   await page.context().addCookies([{ name: 'jarvi_chatgpt_pro_v2', value: id + '.C.synthetic', url: app }]);
   await page.reload();
-  await page.getByText(/Oferta apenas do Pro/).waitFor();
+  await page.waitForLoadState('networkidle');
   await page.locator('#account-email').fill('test@jarvi.test');
   await page.locator('#account-password').fill('Synthetic-test-435!z');
   await page.locator('form button[type="submit"]').click();
@@ -195,7 +202,8 @@ try {
   assert.equal(registration.utmCampaign, 'other');
   assert.equal(registration.offerVisit, undefined);
   assert.equal(await cookie(), id + '.paused');
-  await page.evaluate(() => localStorage.setItem('jarvi_token', 'local-test'));
+  // Already back from Stripe once: the plan screen, not Stripe again.
+  await page.evaluate(() => { localStorage.setItem('jarvi_token', 'local-test'); sessionStorage.setItem('jarvi:checkout-opened', '1'); });
   await page.goto(app + '/tasks');
   await page.getByRole('button', { name: 'Deletar Conta' }).click();
   await page.getByRole('dialog').waitFor();
@@ -216,30 +224,23 @@ try {
   await switchBeforeClick('Continuar no Stripe', 'changed-before-checkout');
   assert.equal(checkout, undefined);
   await page.getByRole('button', { name: 'Continuar no Stripe' }).click();
-  await page.getByText(/Aguardando confirmação/).waitFor();
+  await page.getByText('Liberando seu acesso à Jarvi…').waitFor();
   assert.deepEqual(checkout, quote);
   assert.equal(tasks, 0);
   state = 'current';
-  // The plan screen opens over the sign-up. What was written there stays.
+  // The app opens with no questions. The trial is canceled in the account settings.
   await page.goto(app + '/criar-conta');
-  const draft = page.getByRole('textbox', { name: 'Nova tarefa', exact: true });
-  for (let step = 0; step < 4; step += 1) {
-    await page.getByRole('button', { name: 'Pular', exact: true }).click();
-    await page.waitForTimeout(400);
-  }
-  await draft.fill('Comprar ração');
-  await page.getByRole('button', { name: 'Gerenciar Plano' }).click();
-  await draft.waitFor({ state: 'hidden' });
-  await page.getByRole('button', { name: 'Voltar', exact: true }).click();
-  assert.equal(await draft.inputValue(), 'Comprar ração');
-  await page.getByRole('button', { name: 'Gerenciar Plano' }).click();
+  await page.waitForURL(app + '/');
+  assert.equal(await page.getByRole('button', { name: /^(Pular|Gerenciar Plano)$/ }).count(), 0);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openPayments();
   await page.getByRole('button', { name: 'Cancelar teste' }).click();
   await switchBeforeClick('Cancelar teste', 'changed-before-cancel');
   assert.equal(state, 'current');
-  await page.getByRole('button', { name: 'Gerenciar Plano' }).click();
+  await openPayments();
   await page.getByRole('button', { name: 'Cancelar teste' }).click();
   await page.getByRole('button', { name: 'Cancelar teste' }).click();
-  await page.getByText(/Sua assinatura está inativa/).waitFor();
+  await page.getByText(/Sua assinatura está inativa/).first().waitFor();
   assert.equal(state, 'inactive');
   const disconnect = page.getByRole('button', { name: 'Desconectar Gmail' });
   await disconnect.click();
@@ -273,8 +274,7 @@ try {
   await page.evaluate(() => localStorage.setItem('jarvi_token', 'second-account'));
   await page.context().clearCookies();
   await page.context().addCookies([{ name: 'jarvi_chatgpt_pro_v2', value: id + '.C.synthetic', url: app }]);
-  await page.goto(app + '/tasks');
-  await page.getByRole('button', { name: 'Gerenciar Plano' }).click();
+  await openPayments();
   await page.getByText(/sem cobrança automática/).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Cancelar teste' }).count(), 0);
   assert.equal(checkout, undefined);
@@ -282,7 +282,7 @@ try {
   await page.reload();
   await page.getByText('Seu teste do Pro terminou').waitFor();
   await page.getByRole('button', { name: 'Assinar no Stripe' }).click();
-  await page.getByText(/Aguardando confirmação do pagamento/).waitFor();
+  await page.getByText('Liberando seu acesso à Jarvi…').waitFor();
   assert.deepEqual(checkout, quote);
   // A keeps its existing experience including the FAQ and free plan.
   accountVariant = 'A';
@@ -290,11 +290,11 @@ try {
   await page.goto(app + '/criar-conta');
   await page.waitForLoadState('networkidle');
   assert.equal(await page.getByText(/Seu teste do Pro terminou|O teste começa quando|Não foi possível confirmar os dados/).count(), 0);
-  await page.getByRole('button', { name: 'Pular' }).first().waitFor();
+  await page.waitForURL(app + '/');
   rejectStatus = false;
   state = 'current';
   await page.reload();
-  await page.getByRole('button', { name: 'Pular' }).first().waitFor();
+  await page.waitForURL(app + '/');
   await page.waitForLoadState('networkidle');
   const reloadA = page.waitForEvent('load');
   await page.evaluate(() => {
@@ -302,7 +302,7 @@ try {
     window.dispatchEvent(new CustomEvent('jarvi:subscription_required'));
   });
   await reloadA;
-  await page.getByRole('button', { name: 'Pular' }).first().waitFor();
+  await page.waitForURL(app + '/');
   assert.equal(await page.getByText('Seus 7 dias de Pro acabaram').count(), 0);
   onboarded = true;
   state = 'pending';
@@ -315,12 +315,6 @@ try {
   assert.equal(checkoutToken, 'Bearer changed-control');
   const shot = async (name) => {
     if (process.env.SHOTS) await page.screenshot({ path: resolve(process.env.SHOTS, name + '.png') });
-  };
-  const openPayments = async () => {
-    await page.goto(app + '/tasks');
-    await page.locator('[class*=expandedPanel] button[aria-haspopup=menu]').first().click();
-    await page.getByText('Minha Conta', { exact: true }).click();
-    await page.getByRole('dialog').getByText('Pagamentos', { exact: true }).first().click();
   };
   const paying = { offerVariant: 'A', status: 'active', isActive: true, plan: 'pro', planType: 'monthly', currentPeriodEnd: '2027-01-24T12:00:00.000Z' };
   billing = paying;

@@ -2,9 +2,9 @@ import { isSignupPath } from './signupTasks';
 
 /**
  * The plan the person was looking at on the site (`/criar-conta?plan=annual`,
- * see `withPlan` in packages/marketing/app/lib/appLinks.ts). The sign-up shows
- * its price and the plan screen puts it first; both plans stay there to choose.
- * Kept by this tab, because the plan screen comes after the account is created.
+ * see `withPlan` in packages/marketing/app/lib/appLinks.ts). Stripe
+ * opens on it and the plan screen puts it first; both plans stay there to choose.
+ * Kept by this tab, because both come after the account is created.
  */
 export type SignupPlan = 'monthly' | 'annual';
 

@@ -161,6 +161,7 @@ router.post('/checkout', authenticateToken, async (req: Request, res: Response) 
       quote: { amount: req.body?.amount, currency: req.body?.currency },
       customerEmail: user.email && !isPlaceholderWhatsappEmail(user.email) ? user.email : undefined,
       uiLocale: req.locale,
+      userAgent: req.get('user-agent'),
       successUrl: safeAppUrl(req.body?.successUrl, '/?checkout=success'),
       cancelUrl: safeAppUrl(req.body?.cancelUrl, '/?checkout=cancel'),
     });
