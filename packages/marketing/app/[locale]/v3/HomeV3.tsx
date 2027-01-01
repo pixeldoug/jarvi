@@ -26,7 +26,6 @@ import {
 
 import styles from './HomeV3.module.css';
 import type { Locale } from '../../../i18n/locale';
-import { getPathname } from '../../../i18n/navigation';
 import { SiteFooter } from '../../components/SiteFooter/SiteFooter';
 import { SiteNav } from '../../components/SiteNav/SiteNav';
 import { withPlan } from '../../lib/appLinks';
@@ -560,7 +559,6 @@ function Cases({ links }: { links: Links }) {
 /** Prices come from the API (Stripe), so they match the checkout; without an answer, from the published table. */
 function Pricing({ links, offer }: { links: Links; offer?: OfferPrices }) {
   const t = useTranslations('v3.pricing');
-  const tPlans = useTranslations('v2.plans');
   const locale = useLocale() as Locale;
   const [billing, setBilling] = useState<Billing>('annual');
   const currency = offer?.currency ?? currencyForLocale(locale);
@@ -599,6 +597,7 @@ function Pricing({ links, offer }: { links: Links; offer?: OfferPrices }) {
           </div>
           <Cta links={links} location="plan_pro" plan={billing} />
           <p className={styles.card}>{t('card')}</p>
+          <p className={styles.refund}>{t('refund')}</p>
           <p className={styles.stripe}>
             {t('stripe')}
             {'\u00a0'}
@@ -609,9 +608,6 @@ function Pricing({ links, offer }: { links: Links; offer?: OfferPrices }) {
               <li key={key}>{t(key)}</li>
             ))}
           </ul>
-          <a className={styles.allOfPro} href={`${getPathname({ locale, href: '/precos' })}?plan=${billing}`}>
-            {tPlans('moreSingle')}
-          </a>
         </div>
         <div className={styles.receipt} aria-hidden="true">
           <div>
@@ -651,13 +647,13 @@ function Faq() {
         <h2 id="v3-faq-title">{t('title')}</h2>
         <img src={`${A}/peixe.webp`} alt="" className={styles.fish} loading="lazy" />
         <div className={styles.questions}>
-          {(['card', 'cancel', 'noAi', 'devices'] as const).map((key, i) => (
+          {(['card', 'cancel', 'refund', 'noAi', 'devices'] as const).map((key, i) => (
             <details key={key} open={i === 0}>
               <summary>
                 {t(`${key}.q`)}
                 <Plus aria-hidden="true" />
               </summary>
-              <p>{t(`${key}.a`)}</p>
+              <p>{t.rich(`${key}.a`, { mail: (email) => <a href={`mailto:${email}`}>{email}</a> })}</p>
             </details>
           ))}
         </div>

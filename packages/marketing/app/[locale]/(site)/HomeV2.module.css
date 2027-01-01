@@ -167,23 +167,6 @@ a.localeOption:focus-visible {
   }
 }
 
-/* "Testar 7 dias grátis" is longer than "Criar conta". */
-@media (max-width: 480px) {
-  .navLongCta .navLogin {
-    display: none;
-  }
-
-  .navLongCta .navMenuLogin {
-    display: flex;
-  }
-}
-
-@media (max-width: 374px) {
-  .navLongCta .brand span {
-    display: none;
-  }
-}
-
 /* ── Hero ───────────────────────────────────────────── */
 
 .hero {

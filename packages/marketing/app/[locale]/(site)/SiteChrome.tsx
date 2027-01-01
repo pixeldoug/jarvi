@@ -130,37 +130,19 @@ export function SiteNav({
   loginHref,
   signupHref,
   goAttributed,
-  current,
-  likeHome = false,
-}: LinksProps & {
-  loginHref: string;
-  current?: 'pricing';
-  /** The same menu as the home page of the official offer (v3). */
-  likeHome?: boolean;
-}) {
+  showPricing = true,
+}: LinksProps & { loginHref: string; showPricing?: boolean }) {
   const t = useTranslations('v2.nav');
   const tNav = useTranslations('nav');
-  const tHome = useTranslations('v3');
-  const login = likeHome ? tHome('nav.login') : t('login');
-  // On the pricing page, Preço stays only where it keeps the menu like the home's.
-  const pages = [
-    ...(likeHome ? [] : [{ href: '/manifesto' as const, label: t('manifesto') }]),
-    ...(current === 'pricing' && !likeHome ? [] : [{ href: '/precos' as const, label: t('pricing') }]),
-  ];
-  const pageLinks = (className: string) =>
-    pages.map(({ href, label }) => (
-      <Link
-        key={href}
-        href={href}
-        className={className}
-        aria-current={current === 'pricing' && href === '/precos' ? 'page' : undefined}
-      >
-        {label}
-      </Link>
-    ));
+  const pageLinks = (className: string) => (
+    <>
+      <Link href="/manifesto" className={className}>{t('manifesto')}</Link>
+      {showPricing ? <Link href="/precos" className={className}>{t('pricing')}</Link> : null}
+    </>
+  );
 
   return (
-    <nav className={`${styles.nav} ${likeHome ? styles.navLongCta : ''}`} aria-label={t('ariaLabel')}>
+    <nav className={styles.nav} aria-label={t('ariaLabel')}>
       <Link href="/" className={styles.brand} aria-label={tNav('homeAriaLabel')}>
         <img src="/assets/v2/jarvi-mark.svg" alt="" width={22} height={25} />
         <span>Jarvi</span>
@@ -168,14 +150,14 @@ export function SiteNav({
       <div className={styles.navActions}>
         {pageLinks(`${styles.navLink} ${styles.hideOnMobile}`)}
         <a href={loginHref} className={`${styles.navLink} ${styles.navLogin}`} onClick={(e) => goAttributed(e, 'login')}>
-          {login}
+          {t('login')}
         </a>
         <Button
           className={styles.poppinsButton}
           href={signupHref}
           onClick={(e) => goAttributed(e, 'navbar')}
         >
-          {likeHome ? tHome('cta') : t('signup')}
+          {t('signup')}
         </Button>
         <LocaleToggle className={`${styles.hideOnMobile} ${styles.localeToggleEnd}`} />
         <NavMenu className={styles.navMenuSlot}>
@@ -186,7 +168,7 @@ export function SiteNav({
             className={`${navMenuLink} ${styles.navMenuLogin}`}
             onClick={(e) => goAttributed(e, 'login')}
           >
-            {login}
+            {t('login')}
           </a>
           <div className={navMenuLanguage}>
             <span>{t('language')}</span>

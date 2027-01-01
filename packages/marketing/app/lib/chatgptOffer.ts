@@ -4,7 +4,8 @@ import type { Locale } from '../../i18n/locale';
 
 export const OFFER_COOKIE = 'jarvi_chatgpt_pro_v2';
 export const OFFER_HEADER = 'x-jarvi-offer-prices';
-export const OFFER_PATHS = ['/', '/en', '/precos', '/en/pricing', '/home-v2', '/en/home-v2'];
+export const PRICING_PATHS = ['/precos', '/en/pricing'];
+export const OFFER_PATHS = ['/', '/en', ...PRICING_PATHS, '/home-v2', '/en/home-v2'];
 export type OfferPrices = {
   variant: 'B' | 'C'; monthly: number; annual: number; currency: 'USD' | 'BRL';
   /** The only offer on the site, not an arm of the experiment. */
@@ -77,7 +78,7 @@ export async function landingOffer(request: NextRequest): Promise<Assignment | u
   const origin = process.env.JARVI_CHATGPT_API_ORIGIN;
   if (process.env.JARVI_CHATGPT_OFFER_V2 !== 'running' || !key || !origin || request.method !== 'GET') return;
   const home = pathname === '/' || pathname === '/en';
-  if (!home && !['/precos', '/en/pricing'].includes(pathname)) return;
+  if (!home && !PRICING_PATHS.includes(pathname)) return;
   const [visit, state] = request.cookies.get(OFFER_COOKIE)?.value.split('.') ?? [];
   const tagged = ['utm_source', 'utm_medium', 'utm_campaign', 'campaign_id'].some((k) => query.has(k));
   const source = query.get('utm_source');

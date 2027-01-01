@@ -6,7 +6,6 @@ import { languageAlternates, localizedUrl } from './lib/seo';
 
 const PAGES: AppPathname[] = [
   '/',
-  '/precos',
   '/manifesto',
   '/termos-de-uso',
   '/politica-de-privacidade',
