@@ -3,7 +3,10 @@ import { useFormat } from '../../i18n';
 import styles from './Tasks.module.css';
 
 /** Today's date, written out, in the header of the "Tarefas" list. */
-export function CurrentDate() {
+export function CurrentDate({ crowded = false }: {
+  /** The header also has labelled buttons (Recap, Filter), so the long date needs a wider panel */
+  crowded?: boolean;
+}) {
   const { formatDate } = useFormat();
   const [now, setNow] = useState(() => new Date());
 
@@ -20,7 +23,7 @@ export function CurrentDate() {
 
   // Narrow panels get the short form, so the page title is not cut.
   return (
-    <span className={styles.currentDate}>
+    <span className={`${styles.currentDate} ${crowded ? styles.currentDateCrowded : ''}`}>
       <span className={styles.currentDateLong}>{formatDate(now, 'longDate')}</span>
       <span className={styles.currentDateShort}>{formatDate(now, 'dayMonth')}</span>
     </span>

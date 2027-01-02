@@ -1431,7 +1431,7 @@ export function Tasks() {
 
   const tableControls = (
     <>
-      {isGroupedList && <CurrentDate />}
+      {isGroupedList && <CurrentDate crowded={!isCompactHeader && overdueRecap.count > 0} />}
       <Tooltip label={toggleSectionsLabel} position="bottom">
         <Button
           type="button"

@@ -543,12 +543,23 @@
   display: none;
 }
 
-@container main-panel (max-width: 660px) {
+/* Room for the title, the buttons, the pinned view switch and the longest date */
+@container main-panel (max-width: 690px) {
   .currentDateLong {
     display: none;
   }
 
   .currentDateShort {
+    display: inline;
+  }
+}
+
+@container main-panel (max-width: 800px) {
+  .currentDateCrowded .currentDateLong {
+    display: none;
+  }
+
+  .currentDateCrowded .currentDateShort {
     display: inline;
   }
 }
