@@ -54,10 +54,6 @@ export interface TaskDetailsSidebarProps {
   /** The peek toolbar's default-open switch (Painel lateral / Página inteira) */
   peekMode?: TaskPeekMode;
   onPeekModeChange?: (mode: TaskPeekMode) => void;
-  /** The peek toolbar's arrows: undefined when there's no task before / after */
-  onPrevious?: () => void;
-  onNext?: () => void;
-  showNavigation?: boolean;
 }
 
 export function TaskDetailsSidebar(props: TaskDetailsSidebarProps) {
@@ -79,9 +75,6 @@ function TaskDetails({
   showCloseButton = false,
   peekMode,
   onPeekModeChange,
-  onPrevious,
-  onNext,
-  showNavigation,
 }: TaskDetailsSidebarProps) {
   const { t } = useTranslation('taskDetails');
   const { formatDate, formatTime } = useFormat();
@@ -650,9 +643,6 @@ function TaskDetails({
             onToggleSize={onCollapse}
             peekMode={peekMode}
             onPeekModeChange={onPeekModeChange}
-            onPrevious={onPrevious}
-            onNext={onNext}
-            showNavigation={showNavigation}
           />
           <div className={styles.topBarActions}>
             <TaskDetailsFooter task={task} />
@@ -739,9 +729,6 @@ function TaskDetails({
           onToggleSize={onExpand}
           peekMode={peekMode}
           onPeekModeChange={onPeekModeChange}
-          onPrevious={onPrevious}
-          onNext={onNext}
-          showNavigation={showNavigation}
         />
         {onOpenChat && (
           <Tooltip label={t('sidebar.openAssistant')} position="bottom" showDelay={300}>

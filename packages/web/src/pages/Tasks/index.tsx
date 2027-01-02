@@ -70,6 +70,7 @@ import {
 } from '@dnd-kit/sortable';
 import { useDroppable } from '@dnd-kit/core';
 import { daysSinceWeekStart, getCurrentWeekUpcomingBounds, getLocalDateKey, getNextWeekBounds, taskDateGroup } from '../../lib/taskDateGroup';
+import { CurrentDate } from './CurrentDate';
 import styles from './Tasks.module.css';
 
 /**
@@ -119,8 +120,8 @@ function readTaskPeekMode(): TaskPeekMode {
   }
 }
 
-/** The list's sections in screen order, for the peek toolbar's prev / next */
-const PEEK_NAVIGATION_SECTIONS = [
+/** The list's sections in screen order */
+const LIST_SECTIONS = [
   ['vencidas', 'vencidas'],
   ['hoje', 'hoje'],
   ['amanha', 'amanha'],
@@ -131,11 +132,11 @@ const PEEK_NAVIGATION_SECTIONS = [
   ['completadas', 'completadas'],
 ] as const;
 
-type GroupKey = (typeof PEEK_NAVIGATION_SECTIONS)[number][0];
+type GroupKey = (typeof LIST_SECTIONS)[number][0];
 
 /** List group id (`sectionId`) → its key in `categorizedTasks` */
 const GROUP_KEY_BY_SECTION_ID: Record<string, GroupKey> = Object.fromEntries(
-  PEEK_NAVIGATION_SECTIONS.map(([key, sectionId]) => [sectionId, key]),
+  LIST_SECTIONS.map(([key, sectionId]) => [sectionId, key]),
 );
 
 /** Manually ordered tasks first (drag and drop), then the rest in date order */
@@ -432,8 +433,11 @@ export function Tasks() {
     showChat || !!selectedPendingTask || (!!selectedTask && !showTaskInCenter);
 
   const isNarrowViewport = useMediaQuery('(max-width: 1440px)');
+  // The grouped list's header also carries today's date, so it runs out of room sooner.
+  const isDateHeaderNarrow =
+    useMediaQuery('(max-width: 1280px)') && selectedList === 'all' && !selectedCategoryName;
   const isCompactHeader =
-    useMediaQuery('(max-width: 824px)') || (isNarrowViewport && hasRightPanelContent);
+    useMediaQuery('(max-width: 824px)') || (isNarrowViewport && hasRightPanelContent) || isDateHeaderNarrow;
   const isMobile = useMediaQuery(MOBILE_BREAKPOINT);
   // Mobile-only: chat overlay opens on top of the task-details bottom sheet
   const [isMobileChatOverlayOpen, setIsMobileChatOverlayOpen] = useState(false);
@@ -1232,53 +1236,6 @@ export function Tasks() {
     setDroppedGroupOrder(null);
   }, [tasks]);
 
-  // The peek toolbar's prev / next walk the tasks the current view shows, in
-  // screen order, picked like the render below picks the view: the week's
-  // days, the calendar (no order: no arrows), a flat list (a list or a
-  // category), or the grouped "Tarefas". Closed groups are skipped, unless the
-  // open task sits in one.
-  const peekNavigation = useMemo(() => {
-    const groups: Array<{ open: boolean; tasks: Task[] }> | null =
-      selectedList === 'week'
-        ? weekViewData.map((day) => ({ open: weekSectionOpen[day.dateStr] ?? true, tasks: day.tasks }))
-        : selectedList === 'later'
-          ? null
-          : selectedList !== 'all' || selectedCategoryName
-            ? [{
-                open: true,
-                tasks: selectedCategoryName ? visibleTasks.filter((task) => !task.completed) : filteredTasks,
-              }]
-            : PEEK_NAVIGATION_SECTIONS.map(([key, sectionId]) => ({
-                open: !!openSections[sectionId],
-                tasks: categorizedTasks[key],
-              }));
-    const id = selectedTask?.id;
-    if (!groups || !id) return { available: !!groups, previous: undefined, next: undefined };
-    const inOrder = (onlyOpen: boolean) =>
-      groups.flatMap((group) => (onlyOpen && !group.open ? [] : group.tasks));
-    let order = inOrder(true);
-    if (!order.some((task) => task.id === id)) order = inOrder(false);
-    const index = order.findIndex((task) => task.id === id);
-    const open = (task: Task | undefined) =>
-      index >= 0 && task
-        ? () => {
-            setSelectedTaskId(task.id);
-            setSelectedPendingTask(null);
-          }
-        : undefined;
-    return { available: true, previous: open(order[index - 1]), next: open(order[index + 1]) };
-  }, [
-    selectedTask?.id,
-    selectedList,
-    selectedCategoryName,
-    weekViewData,
-    weekSectionOpen,
-    visibleTasks,
-    filteredTasks,
-    categorizedTasks,
-    openSections,
-  ]);
-
   const sidebarCategories = useMemo(
     () =>
       mergedTaskCategories
@@ -1474,6 +1431,7 @@ export function Tasks() {
 
   const tableControls = (
     <>
+      {isGroupedList && <CurrentDate crowded={!isCompactHeader && overdueRecap.count > 0} />}
       <Tooltip label={toggleSectionsLabel} position="bottom">
         <Button
           type="button"
@@ -1698,7 +1656,7 @@ export function Tasks() {
     /** Rows don't animate their layout (a drag and drop reorder is landing) */
     freezeRowLayout?: boolean;
     selectedTaskId?: string | null;
-    hideCategoryChip?: boolean;
+    hideRecurrenceChip?: boolean;
     showDayOfWeek?: boolean;
     // onQuickCreate?: (title: string, sectionId: string) => Promise<void>; // NOT USED IN MVP INITIAL
   }>>(() => memo(({ 
@@ -1719,7 +1677,7 @@ export function Tasks() {
     movingTask,
     freezeRowLayout = false,
     selectedTaskId,
-    hideCategoryChip = false,
+    hideRecurrenceChip = false,
     showDayOfWeek = false,
     // onQuickCreate, // NOT USED IN MVP INITIAL
   }) => {
@@ -1779,7 +1737,7 @@ export function Tasks() {
                         onUpdateTask={onUpdateTask}
                         onOpenDatePicker={onOpenDatePicker}
                         insertionLine="before"
-                        hideCategoryChip={hideCategoryChip}
+                        hideRecurrenceChip={hideRecurrenceChip}
                         showDayOfWeek={showDayOfWeek}
                         isDropPlaceholder
                       />
@@ -1834,7 +1792,7 @@ export function Tasks() {
                       onAskJarvi={onAskJarvi}
                       insertionLine={isOwnDropSlot && dropSlot?.task.id === task.id ? 'before' : null}
                       isActive={selectedTaskId === task.id}
-                      hideCategoryChip={hideCategoryChip}
+                      hideRecurrenceChip={hideRecurrenceChip}
                       showDayOfWeek={showDayOfWeek}
                     />
                   </motion.div>
@@ -1953,9 +1911,6 @@ export function Tasks() {
             onExpand={handleExpandTaskDetails}
             peekMode={taskPeekMode}
             onPeekModeChange={handlePeekModeChange}
-            showNavigation={peekNavigation.available}
-            onPrevious={peekNavigation.previous}
-            onNext={peekNavigation.next}
           />
         </motion.div>
       ) : null}
@@ -2032,9 +1987,6 @@ export function Tasks() {
               // no default-open switch; the task-mode chat is bound to this task
               peekMode={taskPeekMode}
               onPeekModeChange={isChatOpen ? undefined : handlePeekModeChange}
-              showNavigation={peekNavigation.available && !(isChatOpen && chatMode === 'task')}
-              onPrevious={peekNavigation.previous}
-              onNext={peekNavigation.next}
             />
           </motion.div>
         )}
@@ -2177,7 +2129,7 @@ export function Tasks() {
                         onDelete={handleDeleteTask}
                         onAskJarvi={handleAskJarviAboutTask}
                         isActive={selectedTask?.id === task.id}
-                        hideCategoryChip={!!selectedTask}
+                        hideRecurrenceChip={!!selectedTask}
                       />
                     ))}
                   </div>
@@ -2288,7 +2240,7 @@ export function Tasks() {
                   onDelete={handleDeleteTask}
                   onAskJarvi={handleAskJarviAboutTask}
                   isActive={selectedTask?.id === task.id}
-                  hideCategoryChip={!!selectedTask}
+                  hideRecurrenceChip={!!selectedTask}
                 />
               ))
             ) : (
@@ -2419,7 +2371,7 @@ export function Tasks() {
             movingTask={movingTask}
             freezeRowLayout={isCommittingReorder}
             selectedTaskId={selectedTask?.id}
-            hideCategoryChip={!!selectedTask}
+            hideRecurrenceChip={!!selectedTask}
           />
           )}
 
@@ -2443,7 +2395,7 @@ export function Tasks() {
             movingTask={movingTask}
             freezeRowLayout={isCommittingReorder}
             selectedTaskId={selectedTask?.id}
-            hideCategoryChip={!!selectedTask}
+            hideRecurrenceChip={!!selectedTask}
           />
           )}
 
@@ -2467,7 +2419,7 @@ export function Tasks() {
             movingTask={movingTask}
             freezeRowLayout={isCommittingReorder}
             selectedTaskId={selectedTask?.id}
-            hideCategoryChip={!!selectedTask}
+            hideRecurrenceChip={!!selectedTask}
           />
           )}
 
@@ -2491,7 +2443,7 @@ export function Tasks() {
             movingTask={movingTask}
             freezeRowLayout={isCommittingReorder}
             selectedTaskId={selectedTask?.id}
-            hideCategoryChip={!!selectedTask}
+            hideRecurrenceChip={!!selectedTask}
             showDayOfWeek={true}
           />
           )}
@@ -2516,7 +2468,8 @@ export function Tasks() {
             movingTask={movingTask}
             freezeRowLayout={isCommittingReorder}
             selectedTaskId={selectedTask?.id}
-            hideCategoryChip={!!selectedTask}
+            hideRecurrenceChip={!!selectedTask}
+            showDayOfWeek={true}
           />
           )}
 
@@ -2540,7 +2493,7 @@ export function Tasks() {
             movingTask={movingTask}
             freezeRowLayout={isCommittingReorder}
             selectedTaskId={selectedTask?.id}
-            hideCategoryChip={!!selectedTask}
+            hideRecurrenceChip={!!selectedTask}
           />
           )}
 
@@ -2564,7 +2517,7 @@ export function Tasks() {
             movingTask={movingTask}
             freezeRowLayout={isCommittingReorder}
             selectedTaskId={selectedTask?.id}
-            hideCategoryChip={!!selectedTask}
+            hideRecurrenceChip={!!selectedTask}
           />
           )}
 
@@ -2588,7 +2541,7 @@ export function Tasks() {
               movingTask={movingTask}
               freezeRowLayout={isCommittingReorder}
               selectedTaskId={selectedTask?.id}
-              hideCategoryChip={!!selectedTask}
+              hideRecurrenceChip={!!selectedTask}
             />
           )}
 
@@ -2606,7 +2559,10 @@ export function Tasks() {
               onToggleCompletion={handleToggleCompletion}
               onUpdateTask={handleUpdateTask}
               onOpenDatePicker={handleOpenDatePicker}
-              hideCategoryChip={!!selectedTask}
+              hideRecurrenceChip={!!selectedTask}
+              showDayOfWeek={[...categorizedTasks.estaSemana, ...categorizedTasks.proximaSemana].some(
+                (task) => task.id === activeTask.id,
+              )}
               isDragOverlay
             />
           ) : null}
